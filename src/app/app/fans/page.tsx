@@ -106,7 +106,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
         <>
           <p className="muted mb-2 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
             {text.count(total.toLocaleString("zh-TW"))}
-            {tag ? (
+            {tag && !q && !from ? (
               <Link href={`/app/broadcasts/new?tag=${encodeURIComponent(tag)}`} className="min-w-0 text-jade-deep underline underline-offset-2">
                 {t.broadcasts.toFans(tag)}
               </Link>
@@ -114,7 +114,8 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
           </p>
           <ul className="panel divide-line-soft divide-y">
             {rows.map((fan) => {
-              const email = fan.contact_points.find((c) => c.kind === "email")?.value;
+              const mail = fan.contact_points.find((c) => c.kind === "email");
+              const email = mail?.value;
               const reachable = fan.contact_points.some((c) => !c.opted_out_at);
               const name = fan.display_name || email || (fan.contacts[0] ? contactName(fan.contacts[0]) : "—");
               return (
@@ -127,6 +128,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
                     {fan.display_name && email ? `${email}　` : ""}
                     {formatDateTime(fan.first_reachable_at)}　{text.from(sourceName(fan.page?.title, fan.source))}
                   </p>
+                  {mail?.stop_reason ? <p className="muted text-[0.88rem]">{text.stopped[mail.stop_reason as keyof typeof text.stopped]}</p> : null}
                   {fan.contacts.length > 0 ? (
                     <p className="mt-0.5 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
                       {fan.contacts.map((contact) => (

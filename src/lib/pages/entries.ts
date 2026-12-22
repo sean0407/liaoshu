@@ -226,7 +226,7 @@ export async function confirmEntry({ slug, token }: { slug: string; token: strin
   if (data.result === "closed") return { ok: false, error: "closed" };
   const page = await loadPage(db, "id", data.page_id);
   if (!page) return { ok: false, error: "unavailable" };
-  const { data: entry, error: entryError } = await db.from("page_entries").select("id, gift, email, person_id, browser_hash").eq("token_hash", hashToken(token)).maybeSingle();
+  const { data: entry, error: entryError } = await db.from("page_entries").select("id, gift, email, person_id, browser_hash, line_code_at").eq("token_hash", hashToken(token)).maybeSingle();
   if (entryError) throw new Error(`無法讀取禮物內容：${entryError.message}`);
   // 只給當初送出的那個瀏覽器：這封信可能被轉寄，打開的不一定是本人。代碼過期了，再打開這封信會給新的。
   const self = Boolean(browser && entry?.browser_hash && hashToken(browser) === entry.browser_hash);

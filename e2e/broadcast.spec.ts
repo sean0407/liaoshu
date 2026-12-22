@@ -31,7 +31,7 @@ for (const [name, width] of [["320", 320], ["375", 375], ["desktop", 1200]] as c
 
     await page.goto("/app/broadcasts", { waitUntil: "networkidle" });
     await page.getByRole("link", { name: "寫一則消息" }).click();
-    await page.getByLabel("從哪個官方帳號傳").selectOption({ label: "LINE 模擬帳號" });
+    await page.getByLabel("用什麼傳").selectOption({ label: "LINE：LINE 模擬帳號" });
     await expect(page.getByText("會傳給 3 位粉絲。")).toBeVisible();
     await page.getByLabel("傳給誰").selectOption("新課程");
     await expect(page.getByText("會傳給 2 位粉絲。")).toBeVisible();

@@ -49,7 +49,7 @@ async function fan(tags: string[] = [], on = channel, workspaceId = a.workspaceI
   await admin.from("people").update({ tags }).eq("id", contact!.person_id!);
   return { user, contactId: data!.id, personId: contact!.person_id! };
 }
-const draft = (patch: Partial<Parameters<typeof sendBroadcastAction>[0]> = {}) => ({ id: crypto.randomUUID(), channelId: channel.id, tag: "", body: "新課程開放報名", button: null, expected: 1, ...patch });
+const draft = (patch: { tag?: string; body?: string; button?: { title: string; url: string } | null; channelId?: string; expected?: number } = {}) => ({ kind: "line" as const, id: crypto.randomUUID(), channelId: channel.id, tag: "", body: "新課程開放報名", button: null, expected: 1, ...patch });
 const flush = () => mocks.later!();
 const sentTo = () => line.sent().filter((c) => c.path === MULTICAST).map((c) => (c.body!.to as string[]).toSorted());
 const load = async (id: string) => (await admin.from("broadcasts").select("status, total, sent, failed, error").eq("id", id).single()).data;
@@ -85,6 +85,16 @@ describe("傳 LINE 消息", () => {
     await Promise.all([sendBroadcasts(admin), sendBroadcasts(admin), sendBroadcasts(admin)]);
     expect(sentTo()).toHaveLength(1);
     expect(await load(input.id)).toMatchObject({ total: 1, sent: 1 });
+  });
+
+  it("很多程序同時認領，同一批只有一個拿得到", async () => {
+    await fan();
+    for (let round = 0; round < 25; round += 1) {
+      const id = crypto.randomUUID();
+      await admin.rpc("create_broadcast", { p_id: id, p_workspace: a.workspaceId, p_user: a.userId, p_kind: "line", p_channel: channel.id, p_tag: null, p_subject: null, p_body: "嗨", p_button: null, p_expected: 99, p_batch: 500 } as never);
+      const claims = await Promise.all(Array.from({ length: 10 }, () => admin.rpc("claim_broadcast_batch", { p_kind: "line" })));
+      expect(claims.flatMap((c) => c.data!.map((row) => row.broadcast_id))).toEqual([id]);
+    }
   });
 
   it("連線中斷時用同一個代碼重送；LINE 說已經收過就算送到", async () => {
@@ -155,13 +165,37 @@ describe("傳 LINE 消息", () => {
     expect((await a.client.from("broadcasts").select("id")).data).toEqual([{ id: input.id }]);
   });
 
+  it("LINE 不接受其中一批，其他批照樣送", async () => {
+    await Promise.all([fan(), fan()]);
+    let calls = 0;
+    answer(() => (calls++ === 0 ? lineError(400, "The property, 'to', in the request body is invalid") : { json: {} }));
+    const id = crypto.randomUUID();
+    await admin.rpc("create_broadcast", { p_id: id, p_workspace: a.workspaceId, p_user: a.userId, p_kind: "line", p_channel: channel.id, p_tag: null, p_subject: null, p_body: "嗨", p_button: null, p_expected: 2, p_batch: 1 } as never);
+    await sendBroadcasts(admin);
+    expect(await load(id)).toMatchObject({ status: "done", sent: 1, failed: 1, error: expect.any(String) });
+  });
+
+  it("一份消息處理時出錯，不會拖住後面的", async () => {
+    await fan();
+    await join(await newPage(a.workspaceId));
+    const broken = crypto.randomUUID();
+    await admin.rpc("create_broadcast", { p_id: broken, p_workspace: a.workspaceId, p_user: a.userId, p_kind: "email", p_channel: null, p_tag: null, p_subject: "x", p_body: "x", p_button: null, p_expected: 99, p_batch: 100 } as never);
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const input = draft();
+    await sendBroadcastAction(input);
+    expect(await sendBroadcasts(admin, ["email", "line"])).toBe(1);
+    expect(await load(input.id)).toMatchObject({ status: "done", sent: 1 });
+    expect(await load(broken)).toMatchObject({ status: "sending", error: expect.stringContaining("稍後會再試") });
+  });
+
   it("送出途中移除官方帳號，不會一直卡在正在送出", async () => {
     await fan();
     const input = draft();
     await sendBroadcastAction(input);
     await admin.from("channels").delete().eq("id", channel.id);
     await sendBroadcasts(admin);
-    expect(await load(input.id)).toMatchObject({ status: expect.not.stringMatching("sending") });
+    expect(await load(input.id)).toMatchObject({ status: "stopped", sent: 0, error: expect.stringContaining("已經移除") });
     expect(line.sent()).toEqual([]);
   });
 });

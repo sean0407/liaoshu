@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { httpUrl } from "../flow/types";
 
-export const BROADCAST_MAX = { text: 1000, button: 20 } as const;
+export const BROADCAST_MAX = { text: 1000, email: 5000, subject: 100, address: 200, button: 20 } as const;
 
 export const broadcastButton = z.object({ title: z.string().trim().min(1).max(BROADCAST_MAX.button), url: httpUrl });
 export type BroadcastButton = z.infer<typeof broadcastButton>;

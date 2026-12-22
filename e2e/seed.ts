@@ -140,10 +140,12 @@ export async function seedHeavyWorkspace() {
     for (let i = 0; i < 6; i++) {
       const [status, sent] = [["sending", 500], ["done", 1234], ["failed", 0]][i % 3] as [string, number];
       await insert("public.broadcasts", {
-        id: randomUUID(), workspace_id: ws, created_by: userId, kind: "line", channel_id: i % 2 ? lineReady : line, tag: i % 2 ? null : TAGS[3], body: i % 2 ? `${WORD}\n${LONG}` : `${LONG}。`.repeat(8), status, total: 1234, sent, failed: status === "failed" ? 1234 : 0,
+        id: randomUUID(), workspace_id: ws, created_by: userId, kind: "line", channel_id: i % 2 ? lineReady : line, tag: i % 2 ? null : TAGS[3], body: i % 2 ? `${WORD}\n${LONG}` : `${LONG}。`.repeat(8), status, total: 1234, sent, failed: status === "failed" ? 1234 : i === 1 ? 34 : 0,
+        ...(i > 2 ? { kind: "email", channel_id: null, subject: `${WORD}${LONG}`, bounced: 12, complained: 3 } : {}),
         error: status === "failed" ? `這個月的 LINE 訊息額度用完了：${WORD}` : null, created_at: new Date(Date.now() - i * 3600_000),
       });
     }
+    await insert("public.email_pauses", { workspace_id: ws, reason: "bounced" });
     const openDraw = await page("openDraw", "進行中的抽獎活動名稱也可以很長很長很長", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { ends_at: soon });
     return { userId, ws, line, lineReady, lineContacts, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
   });

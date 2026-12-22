@@ -72,14 +72,14 @@ isOneToOne: false
                   ]
                 },"broadcast_recipients": {
                   Row: {
-                    "attempts": number,"batch": number,"broadcast_id": string,"contact_point_id": string,"sending_at": string | null,"status": string,"workspace_id": string
+                    "attempts": number,"batch": number,"broadcast_id": string,"contact_point_id": string,"first_tried_at": string | null,"sending_at": string | null,"status": string,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempts"?: number,"batch": number,"broadcast_id": string,"contact_point_id": string,"sending_at"?: string | null,"status"?: string,"workspace_id": string
+                    "attempts"?: number,"batch": number,"broadcast_id": string,"contact_point_id": string,"first_tried_at"?: string | null,"sending_at"?: string | null,"status"?: string,"workspace_id": string
                   }
                   Update: {
-                    "attempts"?: number,"batch"?: number,"broadcast_id"?: string,"contact_point_id"?: string,"sending_at"?: string | null,"status"?: string,"workspace_id"?: string
+                    "attempts"?: number,"batch"?: number,"broadcast_id"?: string,"contact_point_id"?: string,"first_tried_at"?: string | null,"sending_at"?: string | null,"status"?: string,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -98,14 +98,14 @@ isOneToOne: false
                   ]
                 },"broadcasts": {
                   Row: {
-                    "body": string,"button": Json | null,"channel_id": string | null,"created_at": string,"created_by": string | null,"error": string | null,"failed": number,"finished_at": string | null,"id": string,"kind": string,"sent": number,"status": string,"subject": string | null,"tag": string | null,"total": number,"touched_at": string,"workspace_id": string
+                    "address": string | null,"body": string,"bounced": number,"button": Json | null,"channel_id": string | null,"complained": number,"created_at": string,"created_by": string | null,"error": string | null,"failed": number,"finished_at": string | null,"id": string,"kind": string,"reply_to": string | null,"sent": number,"status": string,"subject": string | null,"tag": string | null,"total": number,"touched_at": string,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"button"?: Json | null,"channel_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id": string,"kind": string,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total": number,"touched_at"?: string,"workspace_id": string
+                    "address"?: string | null,"body": string,"bounced"?: number,"button"?: Json | null,"channel_id"?: string | null,"complained"?: number,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id": string,"kind": string,"reply_to"?: string | null,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total": number,"touched_at"?: string,"workspace_id": string
                   }
                   Update: {
-                    "body"?: string,"button"?: Json | null,"channel_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id"?: string,"kind"?: string,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total"?: number,"touched_at"?: string,"workspace_id"?: string
+                    "address"?: string | null,"body"?: string,"bounced"?: number,"button"?: Json | null,"channel_id"?: string | null,"complained"?: number,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id"?: string,"kind"?: string,"reply_to"?: string | null,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total"?: number,"touched_at"?: string,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -286,14 +286,14 @@ isOneToOne: false
                   ]
                 },"contact_points": {
                   Row: {
-                    "contact_id": string | null,"created_at": string,"id": string,"kind": string,"opted_out_at": string | null,"person_id": string,"value": string,"value_key": string,"verified_at": string | null,"workspace_id": string
+                    "contact_id": string | null,"created_at": string,"id": string,"kind": string,"opted_out_at": string | null,"person_id": string,"stop_reason": string | null,"value": string,"value_key": string,"verified_at": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"opted_out_at"?: string | null,"person_id": string,"value": string,"value_key": string,"verified_at"?: string | null,"workspace_id": string
+                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"opted_out_at"?: string | null,"person_id": string,"stop_reason"?: string | null,"value": string,"value_key": string,"verified_at"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"opted_out_at"?: string | null,"person_id"?: string,"value"?: string,"value_key"?: string,"verified_at"?: string | null,"workspace_id"?: string
+                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"opted_out_at"?: string | null,"person_id"?: string,"stop_reason"?: string | null,"value"?: string,"value_key"?: string,"verified_at"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -392,6 +392,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "flows"
       referencedColumns: ["workspace_id","id"]
+    }
+                  ]
+                },"email_pauses": {
+                  Row: {
+                    "notified_at": string | null,"paused_at": string,"reason": string,"released_at": string | null,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "notified_at"?: string | null,"paused_at"?: string,"reason": string,"released_at"?: string | null,"workspace_id": string
+                  }
+                  Update: {
+                    "notified_at"?: string | null,"paused_at"?: string,"reason"?: string,"released_at"?: string | null,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "email_pauses_workspace_id_fkey"
+      columns: ["workspace_id"]
+isOneToOne: true
+      referencedRelation: "workspaces"
+      referencedColumns: ["id"]
     }
                   ]
                 },"flows": {
@@ -684,14 +704,14 @@ isOneToOne: false
                   ]
                 },"workspaces": {
                   Row: {
-                    "created_at": string,"created_by": string,"id": string,"name": string,"plan": string
+                    "created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by": string,"id"?: string,"name": string,"plan"?: string
+                    "created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"id"?: string,"name"?: string,"plan"?: string
+                    "created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string
                   }
                   Relationships: [
                     
@@ -774,8 +794,8 @@ isOneToOne: false
             }[]
                            },
 "claim_broadcast_batch":
-{ Args: { "p_kind": string }; Returns: {
-              "attempts": number,"batch": number,"broadcast_id": string,"contact_point_ids": (string)[],"recipients": (string)[]
+{ Args: { "p_daily"?: number,"p_kind": string }; Returns: {
+              "attempts": number,"batch": number,"broadcast_id": string,"contact_point_ids": (string)[],"first_tried_at": string,"recipients": (string)[]
             }[]
                            },
 "claim_contact_link":
@@ -861,6 +881,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"confirm_broadcast_batch":
+{ Args: { "p_batch": number,"p_broadcast": string }; Returns: (string)[]
+                           },
 "confirm_line_entry":
 { Args: { "p_at": string,"p_code_hash": string,"p_contact": string }; Returns: {
               "entry_id": string,"result": string
@@ -880,7 +903,7 @@ isOneToOne: false
             }[]
                            },
 "create_broadcast":
-{ Args: { "p_batch": number,"p_body": string,"p_button": Json,"p_channel": string,"p_expected": number,"p_id": string,"p_kind": string,"p_subject": string,"p_tag": string,"p_user": string,"p_workspace": string }; Returns: {
+{ Args: { "p_address"?: string,"p_batch": number,"p_body": string,"p_button": Json,"p_channel": string,"p_expected": number,"p_id": string,"p_kind": string,"p_limit"?: number,"p_reply_to"?: string,"p_since"?: string,"p_subject": string,"p_tag": string,"p_user": string,"p_workspace": string }; Returns: {
               "result": string,"total": number
             }[]
                            },
@@ -934,6 +957,9 @@ isOneToOne: false
 "merge_people":
 { Args: { "p_from": string,"p_into": string }; Returns: boolean
                            },
+"monthly_emails":
+{ Args: { "p_since": string,"p_workspace": string }; Returns: number
+                           },
 "page_entry_counts":
 { Args: { "p_workspace": string }; Returns: {
               "page_id": string,"total": number
@@ -944,6 +970,9 @@ isOneToOne: false
                            },
 "purge_rate_limits":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"record_email_event":
+{ Args: { "p_at": string,"p_broadcast": string,"p_email_key": string,"p_event": string,"p_point": string }; Returns: string
                            },
 "release_rate_limits":
 { Args: { "p_keys": (string)[],"p_window_starts": (string)[] }; Returns: undefined
@@ -980,10 +1009,19 @@ isOneToOne: false
 "settle_broadcast":
 { Args: { "p_broadcast": string }; Returns: undefined
                            },
+"stop_broadcast":
+{ Args: { "p_broadcast": string,"p_error": string,"p_workspace": string }; Returns: undefined
+                           },
 "take_rate_limits":
 { Args: { "p_keys": (string)[],"p_maxes": (number)[],"p_windows": (number)[] }; Returns: {
               "exceeded": number,"window_starts": (string)[]
             }[]
+                           },
+"unsubscribe":
+{ Args: { "p_point": string }; Returns: undefined
+                           },
+"workspace_owner_emails":
+{ Args: { "p_workspace": string }; Returns: string[]
                            }
           }
           Enums: {

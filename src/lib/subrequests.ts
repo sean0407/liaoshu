@@ -30,5 +30,12 @@ export function hasRoom(cost: number): boolean {
   return enough;
 }
 
-/** 有沒有因為次數不夠而停下來，還要再執行一次 */
+/** 剛做完很花運算的事（免費版每次執行只有 10 毫秒）：其他的留給下一次執行。沒有限制時回傳 false。 */
+export function leaveRest(): boolean {
+  const current = store.getStore();
+  if (current) current.short = true;
+  return current !== undefined;
+}
+
+/** 有沒有提早停下來，還要再執行一次 */
 export const leftUnfinished = () => store.getStore()?.short ?? false;

@@ -15,6 +15,8 @@ export type Plan = {
   monthlyTriggers: number | null;
   /** 每月 AI 回覆則數 */
   monthlyAiReplies: number;
+  /** 每月電子報封數 */
+  monthlyEmails: number;
   highlights: string[];
 };
 
@@ -27,6 +29,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: 1,
     monthlyTriggers: 100,
     monthlyAiReplies: 0,
+    monthlyEmails: 1000,
     highlights: ["每個平台 1 個帳號", "1 個啟用中的活動", "每月 100 次留言觸發"],
   },
   starter: {
@@ -37,6 +40,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: 5,
     monthlyTriggers: null,
     monthlyAiReplies: 300,
+    monthlyEmails: 5000,
     highlights: ["每個平台 2 個帳號", "5 個啟用中的活動", "留言觸發不限次數", "每月 300 則 AI 回覆"],
   },
   pro: {
@@ -47,6 +51,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: null,
     monthlyTriggers: null,
     monthlyAiReplies: 2000,
+    monthlyEmails: 20000,
     highlights: ["每個平台 5 個帳號", "活動數不限", "留言觸發不限次數", "每月 2,000 則 AI 回覆"],
   },
   business: {
@@ -57,6 +62,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: null,
     monthlyTriggers: null,
     monthlyAiReplies: 10000,
+    monthlyEmails: 50000,
     highlights: ["社群帳號不限", "活動數不限", "留言觸發不限次數", "每月 10,000 則 AI 回覆"],
   },
 };

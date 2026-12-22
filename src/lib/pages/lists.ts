@@ -45,7 +45,7 @@ export async function listFans(db: Db, workspaceId: string, { q, tag, from, page
   };
   const { data, count, error } = await people()
     .select(
-      "id, display_name, tags, source, first_reachable_at, contact_points (kind, value, opted_out_at), contacts (id, username, display_name, external_user_id, channels (platform)), page_entries (id, answers, confirmed_at, activity_pages (title)), page:activity_pages (title)",
+      "id, display_name, tags, source, first_reachable_at, contact_points (kind, value, opted_out_at, stop_reason), contacts (id, username, display_name, external_user_id, channels (platform)), page_entries (id, answers, confirmed_at, activity_pages (title)), page:activity_pages (title)",
     )
     .order("first_reachable_at", { ascending: false })
     .order("id")

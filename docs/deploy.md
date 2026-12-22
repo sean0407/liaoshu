@@ -27,7 +27,12 @@
    - Secrets：`CLOUDFLARE_API_TOKEN`（範本選 Edit Cloudflare Workers）、`CLOUDFLARE_ACCOUNT_ID`、`DATABASE_URL`（Neon 的直連網址，主機名稱不能有 `-pooler`）。
    - Variables：`APP_URL`、`DATA_API_URL`（結尾是 `/rest/v1`）、`MAIL_FROM`。
    - **Deployment branches 選「Selected branches」，只允許 `main`**，並替 `main` 加上保護規則。少了這一步，任何有寫入權限的人都能在自己的分支改寫部署流程、拿到這些密鑰。有其他協作者時，再加上 Required reviewers。
-5. **寄信**：在 Cloudflare 的 Email Service 開通寄件網域。免費方案只能寄給自己驗證過的信箱，寄給任何人要付費方案；**還沒有能寄給任何人的寄信服務之前，不要對外開放註冊**，別人會收不到驗證信。改用其他寄信服務時，把 `SMTP_URL` 設成密鑰即可。
+5. **寄信**：用 [Resend](https://resend.com)。Cloudflare 的 Email Service 規定只能寄交易信，不能寄電子報。
+   - 在 Resend 驗證寄件網域，建立只能寄信（Sending access）的 API key，用 `npx wrangler secret put RESEND_API_KEY` 加入。`MAIL_FROM` 要用這個網域的地址。
+   - 電子報的寄件地址設在 `NEWSLETTER_FROM`，沒設就不開放電子報。用另一個子網域（例如 `news.` 開頭），有人檢舉時才不會拖累驗證信；Resend 免費方案只能驗證一個網域，升級後再分開。
+   - Webhooks 加入 `https://<網站>/api/webhooks/resend`，勾選 `email.bounced`、`email.complained`、`email.suppressed`，把簽章密鑰用 `npx wrangler secret put RESEND_WEBHOOK_SECRET` 加入。沒設這個就收不到退信與檢舉，網站不會開放電子報。
+   - 免費方案每天 100 封、每月 3,000 封，全部客戶共用；所以電子報一天最多寄 `NEWSLETTER_DAILY_LIMIT` 封（沒設是 50），其他的留給驗證信，沒寄完的隔天接著寄。升級方案後調高。開放給客戶用之前要評估升級。
+   - **還沒有能寄給任何人的寄信服務之前，不要對外開放註冊**，別人會收不到驗證信。
 6. 執行下面的「更新」，再把自己的帳號設成平台管理員（README「設定平台管理員」，在 Neon 的 SQL Editor 執行）。
 
 ## 更新

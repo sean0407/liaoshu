@@ -1,5 +1,5 @@
 import "server-only";
-import { randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { renderSVG } from "uqr";
 import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "../brand";
@@ -36,6 +36,14 @@ function invite(line: { name: string; id: string }, code: string, message: strin
 
 const newCode = () => Array.from({ length: CODE_LENGTH }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 
+/** 同一筆紀錄在同一段時間算出同一組代碼：重新整理確認頁時，已經寫在 LINE 裡的那組還能用。 */
+function linkCode(entryId: string, at: string): string {
+  const bytes = createHmac("sha256", `line-link:${process.env.TOKEN_ENCRYPTION_KEY}`).update(`${entryId}:${Date.parse(at)}`).digest();
+  return Array.from({ length: CODE_LENGTH }, (_, i) => ALPHABET[bytes.readUInt16BE(i * 2) % ALPHABET.length]).join("");
+}
+/** 代碼 30 分鐘有效；剩不到 10 分鐘就換新的 */
+const REUSE_CODE_MS = 20 * 60_000;
+
 export type LineEntryResult = { ok: true; invite: LineInvite } | { ok: false; error: FanErrorCode };
 
 /** 粉絲選擇用 LINE：先存答案，等代碼從 LINE 傳來才算完成 */
@@ -62,18 +70,19 @@ export async function startLineEntry(input: Omit<EntryInput, "email" | "consent"
 }
 
 /** am***@gmail.com。粉絲在 LINE 送出前看得到，收到轉傳連結的人會發現不是自己。 */
-export const maskEmail = (email: string) => email.replace(/^(..(?=[^@]{2})|.)[^@]*/, "$1***");
+export const maskEmail = (email: string) => email.replace(/^([^@]{2}(?=[^@]{2})|[^@])[^@]*/, "$1***");
 
 /** 用 Email 剛確認完的人也能加 LINE：代碼綁在他這次的紀錄上，傳來後兩邊合成同一位 */
-export async function offerLine(db: Db, page: LoadedPage, entry: { id: string; email: string | null; person_id: string | null }): Promise<LineInvite | null> {
+export async function offerLine(db: Db, page: LoadedPage, entry: { id: string; email: string | null; person_id: string | null; line_code_at: string | null }): Promise<LineInvite | null> {
   const line = lineOf(page);
   if (!line || !entry.email || !entry.person_id) return null;
   const { data: known, error } = await db.from("contact_points").select("id").eq("person_id", entry.person_id).eq("kind", "line").limit(1);
   if (error || known.length > 0) return null;
   const text = fanText(readLocale(page.locale));
   const { organizer } = page.content;
-  const code = newCode();
-  const saved = await db.from("page_entries").update({ line_code_hash: hashCode(code), line_code_at: new Date().toISOString(), line_consent_text: [text.line.offerConsent(organizer), text.line.consentDetail(organizer, BRAND.name)].join("\n") }).eq("id", entry.id).is("line_code_used_at", null).select("id");
+  const at = entry.line_code_at && Date.now() - Date.parse(entry.line_code_at) < REUSE_CODE_MS ? entry.line_code_at : new Date().toISOString();
+  const code = linkCode(entry.id, at);
+  const saved = await db.from("page_entries").update({ line_code_hash: hashCode(code), line_code_at: at, line_consent_text: [text.line.offerConsent(organizer), text.line.consentDetail(organizer, BRAND.name)].join("\n") }).eq("id", entry.id).is("line_code_used_at", null).select("id");
   // 代碼用過了（包括不能合併的）就不再給
   if (saved.error || saved.data.length === 0) return null;
   const message = text.line.linkMessage(maskEmail(entry.email));

@@ -34,17 +34,24 @@ export async function signInAs(context: BrowserContext, userId: string) {
 }
 
 /** 等這個信箱收到信，回傳信裡指向網站的連結 */
-export async function mailLink(to: string, subject: RegExp): Promise<string> {
+export async function mailLink(to: string, subject: RegExp, pattern = /https?:\/\/\S+/): Promise<string> {
   let link = "";
   await expect(async () => {
     const search = await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
     const found = search.messages.find((m: { Subject: string }) => subject.test(m.Subject));
     expect(found, `${to} 沒收到「${subject.source}」`).toBeTruthy();
     const { Text } = await (await fetch(`${MAILBOX}/api/v1/message/${found.ID}`)).json();
-    link = /https?:\/\/\S+/.exec(Text)![0];
+    link = pattern.exec(Text)![0];
   }).toPass({ timeout: 15_000 });
   expect(link.startsWith(baseURL)).toBe(true);
   return link;
+}
+
+/** 信的 HTML 內容，用來看版面 */
+export async function mailHtml(to: string, subject: RegExp): Promise<string> {
+  const search = await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+  const found = search.messages.find((m: { Subject: string }) => subject.test(m.Subject));
+  return (await (await fetch(`${MAILBOX}/api/v1/message/${found.ID}`)).json()).HTML;
 }
 
 /** 找出超出畫面的東西，以及被擠成一行一兩個字的文字 */

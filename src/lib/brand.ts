@@ -14,7 +14,7 @@ export const LEGAL = {
   contactEmail: null as string | null,
   /** 資料存放的地區（依實際使用的 Supabase 與 Vercel 區域填寫，例如「新加坡」） */
   dataRegion: null as string | null,
-  /** 寄活動驗證信的服務商名稱（SMTP_URL 指到的那一家） */
+  /** 寄驗證信與電子報的服務商名稱，例如「Resend」 */
   mailProvider: null as string | null,
   /** 條款生效日 */
   effectiveDate: "2026 年 12 月 7 日",

@@ -14,6 +14,7 @@ const COMPARISON: { label: string; value: (plan: Plan) => string }[] = [
   { label: "可連結的真實帳號", value: (plan) => orUnlimited(plan.channels, "個") },
   { label: "啟用中的留言回覆", value: (plan) => orUnlimited(plan.activeCampaigns, "個") },
   { label: "每月留言觸發", value: (plan) => orUnlimited(plan.monthlyTriggers, "次") },
+  { label: "每月電子報", value: (plan) => `${number(plan.monthlyEmails)} 封` },
   { label: "每月 AI 回覆", value: (plan) => `${number(plan.monthlyAiReplies)} 則` },
 ];
 

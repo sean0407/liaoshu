@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { sendBroadcasts } from "@/lib/broadcast/send";
+import { retryPauseNotices } from "@/lib/email/events";
 import { deliverStale } from "@/lib/engine/deliver";
 import { purgeAccounts } from "@/lib/accounts";
 import { processFreshEvents, retryPendingEvents } from "@/lib/engine/process";
@@ -30,7 +31,7 @@ const PARTS = {
   cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts },
   events: { events: retryPendingEvents },
   messages: { messages: deliverStale },
-  broadcasts: { broadcasts: sendBroadcasts },
+  broadcasts: { broadcasts: sendBroadcasts, pauseNotices: retryPauseNotices },
   fresh: { events: processFreshEvents, messages: (db: Db) => deliverStale(db, 0) },
 };
 

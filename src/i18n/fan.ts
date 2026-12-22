@@ -117,6 +117,22 @@ const zhTW = {
     drawButton: "確認參加",
     footer: (organizer: string, brand: string) =>
       `連結 24 小時內有效。如果不是你填的，忽略這封信就好，你的 Email 不會被加進名單。這封信由${name(brand)}代替${name(organizer)}寄出。`,
+    newsletter: {
+      why: (organizer: string) => `你收到這封信，是因為參加過${name(organizer)}的活動，並同意收到後續消息。`,
+      via: (brand: string) => `由${name(brand)}代為寄送`,
+      unsubscribe: "退訂",
+    },
+  },
+  unsubscribe: {
+    title: "退訂電子報",
+    body: (organizer: string, email: string) => `要讓${name(organizer)}停止寄電子報到 ${email} 嗎？`,
+    button: "確認退訂",
+    pending: "處理中…",
+    doneTitle: "已經退訂了",
+    doneBody: (organizer: string, email: string) => `${name(organizer)}不會再寄電子報到 ${email}。之後再參加活動並同意接收，才會重新開始。`,
+    failed: "暫時無法退訂，請再按一次。",
+    missingTitle: "找不到這筆訂閱",
+    missingBody: "這個信箱可能已經不在名單上了。如果還是收到信，請用最新一封信最下面的退訂連結。",
   },
 };
 
@@ -230,6 +246,22 @@ const en: FanText = {
     drawButton: "Confirm my entry",
     footer: (organizer, brand) =>
       `The link works for 24 hours. If this wasn’t you, just ignore this email and you won’t be added to any list. Sent by ${brand} on behalf of ${organizer}.`,
+    newsletter: {
+      why: (organizer) => `You’re receiving this because you joined an event from ${organizer} and agreed to get updates.`,
+      via: (brand) => `Sent by ${brand}`,
+      unsubscribe: "Unsubscribe",
+    },
+  },
+  unsubscribe: {
+    title: "Unsubscribe",
+    body: (organizer, email) => `Stop newsletters from ${organizer} to ${email}?`,
+    button: "Unsubscribe",
+    pending: "Working…",
+    doneTitle: "You’re unsubscribed",
+    doneBody: (organizer, email) => `${organizer} won’t send newsletters to ${email} anymore, unless you join another event and agree to updates.`,
+    failed: "That didn’t work. Please try again.",
+    missingTitle: "We couldn’t find this subscription",
+    missingBody: "This address may already be off the list. If you still get emails, use the unsubscribe link at the bottom of the latest one.",
   },
 };
 

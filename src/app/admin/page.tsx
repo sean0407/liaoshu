@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { WorkspacePlanForm } from "@/components/admin-plan-form";
 import { PageHeader, PageSkeleton } from "@/components/page";
+import { ReleaseEmail } from "@/components/release-email";
 import { estimateCostUsd } from "@/lib/ai/pricing";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { getPlan, monthStartIso, PLAN_ORDER, PLANS } from "@/lib/plans";
@@ -154,7 +155,10 @@ async function Content() {
 
   const number = (value: number) => value.toLocaleString("zh-TW");
 
-  const aiSummary = await db.rpc("ai_usage_summary", { p_since: since });
+  const [aiSummary, pauses] = await Promise.all([
+    db.rpc("ai_usage_summary", { p_since: since }),
+    db.from("email_pauses").select("workspace_id, reason, paused_at, workspaces (name)").is("released_at", null).order("paused_at"),
+  ]);
   const aiRows = (aiSummary.data ?? []).map((row) => {
     const totals = {
       inputTokens: row.input_tokens,
@@ -183,6 +187,26 @@ async function Content() {
         </p>
       ) : null}
 
+      {pauses.data?.length ? (
+        <section className="mb-8">
+          <h2 className="section-title mb-2">電子報暫停中</h2>
+          <ul className="panel divide-line-soft divide-y">
+            {pauses.data.map((pause) => (
+              <li key={pause.workspace_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <p className="font-medium">{pause.workspaces.name}</p>
+                  <p className="muted text-[0.88rem]">
+                    {pause.reason === "complained" ? "垃圾信檢舉太多" : "退信太多"}，{CREATED_AT.format(new Date(pause.paused_at))}開始
+                  </p>
+                </div>
+                <div>
+                  <ReleaseEmail workspaceId={pause.workspace_id} name={pause.workspaces.name} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section className="panel relative overflow-x-auto">
         {workspaces.length === 0 ? (
           <p className="muted px-5 py-8 text-center">還沒有任何工作區。</p>

@@ -392,6 +392,7 @@ describe("資料庫憑證與權限", () => {
           "is_member",
           "is_platform_admin",
           "is_workspace_admin",
+          "monthly_emails",
           "page_entry_counts",
           "search_people",
         ]

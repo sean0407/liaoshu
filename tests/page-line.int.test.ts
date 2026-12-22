@@ -219,10 +219,13 @@ describe("LINE 和 Email 合成同一位", () => {
     expect(data!.line_code_hash).toBeNull();
   });
 
-  it("沒趕上時間的，用同一個瀏覽器再打開確認信就有新代碼；舊代碼不能再用", async () => {
+  it("用同一個瀏覽器再打開確認信：還沒過期是同一組代碼，過期了才換新的，舊代碼不能再用", async () => {
     const page = await linePage();
     const { email, link } = await submit(page, undefined, [0], "phone");
     const first = await confirmEntry(link, admin, "phone");
+    // 代碼已經寫在 LINE 的輸入框裡，重新整理確認頁不能讓它失效
+    expect(await confirmEntry(link, admin, "phone")).toMatchObject({ invite: { code: first.ok && first.invite?.code } });
+    await admin.from("page_entries").update({ line_code_at: new Date(Date.now() - 25 * 60_000).toISOString() }).eq("email", email);
     const again = await confirmEntry(link, admin, "phone");
     if (!first.ok || !again.ok) throw new Error("沒有確認成功");
     expect(again.gift.again).toBe(true);
