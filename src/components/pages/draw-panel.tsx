@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { drawWinnersAction } from "@/app/actions/pages";
 import { t } from "@/i18n/app";
-import { winnerEmail, type DrawRecord } from "@/lib/pages/lists";
+import type { DrawRecord } from "@/lib/pages/lists";
 import { formatDateTime } from "../page";
 
 const text = t.draw;
@@ -39,7 +39,9 @@ export function DrawPanel({ pageId, winners, endsAt, ended, pool, draws }: {
     };
     timer = setTimeout(check, Math.min(Math.max(Date.parse(endsAt) - Date.now(), 0) + 500, 3600_000));
     const visible = () => {
-      if (document.visibilityState === "visible") check();
+      if (document.visibilityState !== "visible") return;
+      router.refresh(); // 手機時鐘不準也沒關係，由伺服器判斷有沒有截止
+      check();
     };
     document.addEventListener("visibilitychange", visible);
     return () => {
@@ -72,24 +74,21 @@ export function DrawPanel({ pageId, winners, endsAt, ended, pool, draws }: {
 
       {draws.map((record) => (
         <div key={record.id} className="border-line-soft mt-4 border-t pt-4 first-of-type:border-0">
-          <p className="font-medium">{(record.kind === "first" ? text.first : text.extraRecord)(record.page_draw_winners.length, record.pool)}</p>
+          <p className="font-medium">{(record.kind === "first" ? text.first : text.extraRecord)(record.winners.length, record.pool)}</p>
           <p className="faint text-[0.84rem]">{formatDateTime(record.drawn_at)}</p>
           <ol className="mt-2 list-decimal space-y-1 pl-6">
-            {record.page_draw_winners.map(({ id, people }) => {
-              const email = people && winnerEmail(people, pageId);
-              return (
-                <li key={id} className="[overflow-wrap:anywhere]">
-                  {people ? (
-                    <>
-                      {[people.display_name, email?.value].filter(Boolean).join(" ") || t.fans.unnamed}
-                      {people.contact_points.every((c) => c.opted_out_at) ? <span className="muted">（{text.optedOut}）</span> : null}
-                    </>
-                  ) : (
-                    <span className="muted">{text.deleted}</span>
-                  )}
-                </li>
-              );
-            })}
+            {record.winners.map(({ id, person }) => (
+              <li key={id} className="[overflow-wrap:anywhere]">
+                {person ? (
+                  <>
+                    {[person.name, person.email].filter(Boolean).join(" ") || t.fans.unnamed}
+                    {person.reachable ? null : <span className="muted">（{text.optedOut}）</span>}
+                  </>
+                ) : (
+                  <span className="muted">{text.deleted}</span>
+                )}
+              </li>
+            ))}
           </ol>
         </div>
       ))}

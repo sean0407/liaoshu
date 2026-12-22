@@ -69,27 +69,41 @@ export async function loadDraws(db: Db, workspaceId: string, pageId: string) {
     db
       .from("page_draws")
       .select(
-        "id, kind, pool, drawn_at, winner_tag, page_draw_winners (id, position, people (id, display_name, contact_points (kind, value, value_key, opted_out_at), page_entries (page_id, email_key)))",
+        "id, kind, pool, drawn_at, winner_tag, page_draw_winners (id, position, people (id, display_name, contact_points (kind, value, value_key, opted_out_at), page_entries (email_key)))",
       )
       .eq("workspace_id", workspaceId)
       .eq("page_id", pageId)
+      // 只取參加這個活動用的信箱，不帶出這個人參加過哪些別的活動。
+      .eq("page_draw_winners.people.page_entries.page_id", pageId)
       .order("drawn_at")
       .order("position", { referencedTable: "page_draw_winners" }),
   ]);
   const error = pool.error ?? draws.error;
   if (error) throw new Error(`無法讀取抽獎紀錄：${error.message}`);
-  return { pool: pool.data ?? 0, draws: draws.data ?? [] };
+  return {
+    pool: pool.data ?? 0,
+    draws: (draws.data ?? []).map(({ page_draw_winners, ...draw }) => ({
+      ...draw,
+      winners: page_draw_winners.map(({ id, position, people }) => ({ id, position, person: people && winnerContact(people) })),
+    })),
+  };
 }
+
 type Winner = {
+  display_name: string | null;
   contact_points: { kind: string; value: string; value_key: string; opted_out_at: string | null }[];
-  page_entries: { page_id: string; email_key: string }[];
+  page_entries: { email_key: string }[];
 };
 
 /** 聯絡得獎者用的信箱：先用他參加這個活動的那一個；已經退出就換其他還能聯絡的。 */
-export function winnerEmail({ contact_points, page_entries }: Winner, pageId: string) {
-  const used = new Set(page_entries.filter((e) => e.page_id === pageId).map((e) => e.email_key));
+export function winnerContact({ display_name, contact_points, page_entries }: Winner) {
+  const used = new Set(page_entries.map((e) => e.email_key));
   const emails = contact_points.filter((c) => c.kind === "email").sort((a, b) => Number(used.has(b.value_key)) - Number(used.has(a.value_key)));
-  return emails.find((c) => !c.opted_out_at) ?? emails[0] ?? null;
+  return {
+    name: display_name,
+    email: (emails.find((c) => !c.opted_out_at) ?? emails[0])?.value ?? null,
+    reachable: contact_points.some((c) => !c.opted_out_at),
+  };
 }
 
 export type DrawRecord = Awaited<ReturnType<typeof loadDraws>>["draws"][number];

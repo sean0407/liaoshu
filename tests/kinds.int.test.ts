@@ -6,7 +6,7 @@ import type { Json } from "@/lib/database.types";
 import { deadlineText } from "@/lib/pages/deadline";
 import { sample, switchKind, newDraft } from "@/lib/pages/draft";
 import { confirmEntry, getPublicPage, submitEntry } from "@/lib/pages/entries";
-import { loadDraws, winnerEmail } from "@/lib/pages/lists";
+import { loadDraws, winnerContact } from "@/lib/pages/lists";
 import { PAGE_KINDS, pageContentSchema, quizResult, resolveAnswers, tidyContent } from "@/lib/pages/types";
 import { address, admin, closePage as close, content, join, mails, newPage, randomIp, removeTenant, send, submit, tenant, type Tenant } from "./helpers/db";
 
@@ -153,8 +153,8 @@ describe("抽獎", () => {
 
     const { pool, draws } = await loadDraws(a.client, a.workspaceId, page.id);
     expect(pool).toBe(0);
-    expect(draws.map((d) => [d.kind, d.pool, d.page_draw_winners.length])).toEqual([["first", 5, 3], ["extra", 2, 1], ["extra", 1, 1]]);
-    const winners = draws.flatMap((d) => d.page_draw_winners.map((w) => w.people!.id));
+    expect(draws.map((d) => [d.kind, d.pool, d.winners.length])).toEqual([["first", 5, 3], ["extra", 2, 1], ["extra", 1, 1]]);
+    const winners = draws.flatMap((d) => d.winners.map((w) => w.person!.email));
     expect(new Set(winners)).toEqual(new Set(people));
     const { data } = await admin.from("people").select("tags").in("id", people);
     for (const { tags } of data!) expect(tags).toContain("得獎：週年抽獎");
@@ -202,7 +202,7 @@ describe("抽獎", () => {
     await draw(page.id);
     await admin.rpc("delete_person", { p_workspace: a.workspaceId, p_person: person }).throwOnError();
     const { draws } = await loadDraws(a.client, a.workspaceId, page.id);
-    expect(draws[0].page_draw_winners).toEqual([expect.objectContaining({ position: 1, people: null })]);
+    expect(draws[0].winners).toEqual([expect.objectContaining({ position: 1, person: null })]);
   });
 
   it("上線後不能換玩法；抽過獎不能改截止時間或重新上線，直接改資料庫也一樣", async () => {
@@ -240,7 +240,10 @@ describe("抽獎", () => {
     const page = await drawPage();
     const update = async (patch: object) => (await a.client.from("activity_pages").update(patch).eq("id", page.id)).error?.message;
     expect(await update({ ends_at: null })).toContain("draw_incomplete");
-    for (const key of ["rules", "organizer", "giftName"]) expect(await update({ content: { ...(page.content as object), [key]: " " } })).toContain("draw_incomplete");
+    // 上線過就不能退回草稿，成員本來也沒有改狀態的權限。
+    const back = await admin.from("activity_pages").update({ status: "draft" }).eq("id", page.id);
+    expect(back.error?.message).toContain("no_draft");
+    for (const key of ["rules", "organizer", "giftName"]) expect(await update({ content: { ...(page.content as object), [key]: " \n\t" } })).toContain("draw_incomplete");
     expect(await update({ ends_at: new Date(Date.now() - 1000).toISOString() })).toContain("draw_ends_past");
   });
 
@@ -290,9 +293,9 @@ describe("抽獎", () => {
 
   it("開獎區先顯示參加這個活動用的信箱，退出後換成還能聯絡的", () => {
     const point = (value: string, opted_out_at: string | null = null) => ({ kind: "email", value, value_key: value, opted_out_at });
-    const page_entries = [{ page_id: "p", email_key: "b@x.test" }, { page_id: "other", email_key: "a@x.test" }];
-    expect(winnerEmail({ page_entries, contact_points: [point("a@x.test"), point("b@x.test")] }, "p")?.value).toBe("b@x.test");
-    expect(winnerEmail({ page_entries, contact_points: [point("a@x.test"), point("b@x.test", "2026-01-01")] }, "p")?.value).toBe("a@x.test");
+    const page_entries = [{ email_key: "b@x.test" }];
+    expect(winnerContact({ display_name: null, page_entries, contact_points: [point("a@x.test"), point("b@x.test")] }).email).toBe("b@x.test");
+    expect(winnerContact({ display_name: null, page_entries, contact_points: [point("a@x.test"), point("b@x.test", "2026-01-01")] }).email).toBe("a@x.test");
   });
 
   it("換玩法後，上一種玩法沒填完的欄位不會讓活動存不了", () => {

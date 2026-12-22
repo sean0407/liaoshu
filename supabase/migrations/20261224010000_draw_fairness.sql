@@ -12,6 +12,7 @@
 --   再重新執行 20261224000000_draws.sql 裡的 guard_activity_page、draw_winners 與觸發器。
 
 alter table public.page_draws add column winner_tag text not null default '';
+alter table public.page_draws alter column winner_tag drop default;
 
 create or replace function public.guard_activity_page()
 returns trigger
@@ -22,9 +23,9 @@ as $$
 begin
   if new.status <> 'draft' and new.content ->> 'kind' = 'draw' and (
     new.ends_at is null
-    or btrim(coalesce(new.content ->> 'organizer', '')) = ''
-    or btrim(coalesce(new.content ->> 'giftName', '')) = ''
-    or btrim(coalesce(new.content ->> 'rules', '')) = ''
+    or coalesce(new.content ->> 'organizer', '') !~ '\S'
+    or coalesce(new.content ->> 'giftName', '') !~ '\S'
+    or coalesce(new.content ->> 'rules', '') !~ '\S'
   ) then
     raise exception 'draw_incomplete';
   end if;
@@ -32,6 +33,10 @@ begin
     return new;
   end if;
 
+  -- 退回草稿就能繞過下面的限制，所以上線過就不能退回。
+  if old.status <> 'draft' and new.status = 'draft' then
+    raise exception 'no_draft';
+  end if;
   if old.status <> 'draft' and new.content ->> 'kind' is distinct from old.content ->> 'kind' then
     raise exception 'kind_locked';
   end if;

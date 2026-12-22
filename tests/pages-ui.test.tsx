@@ -244,7 +244,7 @@ describe("三種玩法", () => {
     await click("抽出 2 位得獎者");
     const [first, second] = calls.draw.mock.calls.map(([input]) => input);
     expect(second).toEqual(first);
-    const record = { id: first.draw, kind: "first", pool: 5, drawn_at: "2026-01-01T00:00:00Z", winner_tag: "得獎：活動", page_draw_winners: [] } as unknown as DrawRecord;
+    const record = { id: first.draw, kind: "first", pool: 5, drawn_at: "2026-01-01T00:00:00Z", winner_tag: "得獎：活動", winners: [] } as unknown as DrawRecord;
     rerender(<DrawPanel {...props} pool={3} draws={[record]} />);
     await click("補抽 1 位");
     expect(calls.draw.mock.calls.at(-1)![0]).toMatchObject({ after: first.draw });
