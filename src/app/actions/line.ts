@@ -23,11 +23,11 @@ export async function connectLineAction(channelId: string, secret: string): Prom
   return result;
 }
 
-export async function checkLineAction(id: string, replace: boolean): Promise<LineResult> {
+export async function checkLineAction(id: string, replace: string | null): Promise<LineResult> {
   const ctx = await requireContext();
   if (!z.string().uuid().safeParse(id).success) return { ok: false, problem: t.line.problems.notFound };
   if (!(await allowed(ctx.workspace.id))) return busy;
-  const result = await checkLine(adminDb(), ctx.workspace.id, id, replace === true);
+  const result = await checkLine(adminDb(), ctx.workspace.id, id, typeof replace === "string" ? replace : null);
   revalidatePath("/app", "layout");
   return result;
 }

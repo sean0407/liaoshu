@@ -9,9 +9,13 @@ import { parseLineWebhook, readDestination, verifyLineSignature } from "@/lib/li
 
 export const maxDuration = 60;
 
+/** LINE 一次最多送 100 個事件，正常不會超過這個大小 */
+const MAX_BYTES = 1_000_000;
+
 const refused = () => new Response("Invalid signature", { status: 401 });
 
 export async function POST(request: Request) {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) return new Response("Payload too large", { status: 413 });
   const raw = await request.text();
   let body: unknown;
   try {

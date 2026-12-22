@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { drawWinnersAction } from "@/app/actions/pages";
@@ -82,6 +83,11 @@ export function DrawPanel({ pageId, winners, endsAt, ended, pool, draws }: {
                 {person ? (
                   <>
                     {[person.name, person.email].filter(Boolean).join(" ") || t.fans.unnamed}
+                    {person.lineContact ? (
+                      <Link href={`/app/inbox?c=${person.lineContact}`} className="ml-2 whitespace-nowrap text-jade-deep underline underline-offset-2">
+                        {text.openLine}
+                      </Link>
+                    ) : null}
                     {person.reachable ? null : <span className="muted">（{text.optedOut}）</span>}
                   </>
                 ) : (

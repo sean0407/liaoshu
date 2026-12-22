@@ -67,7 +67,7 @@ export async function loadDraws(db: Db, workspaceId: string, pageId: string) {
     db
       .from("page_draws")
       .select(
-        "id, kind, pool, drawn_at, winner_tag, page_draw_winners (id, position, people (id, display_name, contact_points (kind, value, value_key, opted_out_at), page_entries (email_key)))",
+        "id, kind, pool, drawn_at, winner_tag, page_draw_winners (id, position, people (id, display_name, contact_points (kind, value, value_key, opted_out_at, contact_id), page_entries (email_key)))",
       )
       .eq("workspace_id", workspaceId)
       .eq("page_id", pageId)
@@ -89,17 +89,18 @@ export async function loadDraws(db: Db, workspaceId: string, pageId: string) {
 
 type Winner = {
   display_name: string | null;
-  contact_points: { kind: string; value: string; value_key: string; opted_out_at: string | null }[];
-  page_entries: { email_key: string }[];
+  contact_points: { kind: string; value: string; value_key: string; opted_out_at: string | null; contact_id: string | null }[];
+  page_entries: { email_key: string | null }[];
 };
 
-/** 聯絡得獎者用的信箱：先用他參加這個活動的那一個；已經退出就換其他還能聯絡的。 */
+/** 聯絡得獎者用的信箱與 LINE 對話。信箱先用他參加這個活動的那一個；已經退出就換其他還能聯絡的。 */
 export function winnerContact({ display_name, contact_points, page_entries }: Winner) {
   const used = new Set(page_entries.map((e) => e.email_key));
   const emails = contact_points.filter((c) => c.kind === "email").sort((a, b) => Number(used.has(b.value_key)) - Number(used.has(a.value_key)));
   return {
     name: display_name,
     email: (emails.find((c) => !c.opted_out_at) ?? emails[0])?.value ?? null,
+    lineContact: contact_points.find((c) => c.kind === "line" && !c.opted_out_at)?.contact_id ?? null,
     reachable: contact_points.some((c) => !c.opted_out_at),
   };
 }

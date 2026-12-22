@@ -9,19 +9,22 @@ import { mailAddress } from "../email/address";
 import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
 import type { Db } from "../db/client";
-import { allow, ipBucket, limitKey, takeAll } from "../rate-limit";
+import { allow, ipBucket, limitKey, takeAll, type Quota } from "../rate-limit";
 import { PLATFORM_NAME } from "../platforms";
 import { claimedContact, purgeLinks } from "./contact-link";
+import { lineOf, offerLine, type LineInvite } from "./line-entry";
 import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
 
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。
 
-const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content" as const;
+const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content, line:channels!activity_pages_line_channel_fk (name, username, status)" as const;
 const SLUG = /^[a-z0-9]{6,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-async function loadPage(db: Db, column: "slug" | "id", value: string) {
+export type LoadedPage = NonNullable<Awaited<ReturnType<typeof loadPage>>>;
+
+export async function loadPage(db: Db, column: "slug" | "id", value: string) {
   const { data, error } = await db.from("activity_pages").select(PAGE_COLUMNS).eq(column, value).maybeSingle();
   if (error) throw new Error(`無法讀取活動頁：${error.message}`);
   // 草稿等於不存在：沒上線前外人打不開。
@@ -38,7 +41,7 @@ const isOpen = (page: { status: string; ends_at: string | null }, now: Date) =>
 export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean } | null> {
   if (!SLUG.test(slug)) return null;
   const row = await loadPage(db, "slug", slug);
-  return row ? { page: toPublicPage(row), open: isOpen(row, now) } : null;
+  return row ? { page: toPublicPage({ ...row, line: lineOf(row) !== null }), open: isOpen(row, now) } : null;
 }
 
 // ───────── 次數限制 ─────────
@@ -81,15 +84,13 @@ export type EntryResult = { ok: true; email: string } | { ok: false; error: FanE
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** 粉絲送出：檢查、存成待驗證，再寄驗證信。這時還不會進粉絲名單。 */
-export async function submitEntry(input: EntryInput, { db, send, ip, now = new Date() }: EntryDeps): Promise<EntryResult> {
-  const error = (code: FanErrorCode): EntryResult => ({ ok: false, error: code });
-  const email = entryEmail(input.email);
-  if (!email) return error("email");
-  if (!input.consent) return error("consent");
-  // 不讓機器人知道被擋下。
-  if (input.website) return { ok: true, email };
-
+/** 送出前的共同檢查：來源次數、活動還開不開、內容有沒有改過、答案對不對，再扣這次的次數。 */
+export async function checkEntry(
+  input: Pick<EntryInput, "slug" | "revision" | "picks" | "claim">,
+  { db, ip, now = new Date() }: Omit<EntryDeps, "send">,
+  more: (page: LoadedPage) => Quota<"email">[] = () => [],
+) {
+  const error = (code: FanErrorCode) => ({ ok: false as const, error: code });
   // 先擋來源再查資料，大量灌水時不會一直查活動頁。
   if (!(await allow(db, limitKey("ip", ipBucket(ip)), IP_LIMIT))) return error("busy");
   if (!SLUG.test(input.slug)) return error("ended");
@@ -99,46 +100,60 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
   const resolved = resolveAnswers(page.content, input.picks);
   if (!resolved) return error("stale");
 
-  const key = emailKey(email);
   const quota = await takeAll(db, [
-    { name: "email", key: limitKey("email-page", `${page.id}:${key}`), limit: EMAIL_PAGE_LIMIT },
-    { name: "email", key: limitKey("email", key), limit: EMAIL_LIMIT },
-    { name: "email", key: limitKey("email-day", key), limit: EMAIL_DAY_LIMIT },
+    ...more(page),
     { name: "活動每小時", key: `page:${page.id}`, limit: PAGE_LIMIT },
     { name: "同一來源每天", key: limitKey("ip-workspace", `${page.workspace_id}:${ipBucket(ip)}`), limit: IP_WORKSPACE_DAY_LIMIT },
     { name: "商家每天", key: `workspace:${page.workspace_id}`, limit: WORKSPACE_DAY_LIMIT },
   ]);
   if (quota.over === "email") return error("tooMany");
   if (quota.over) {
-    console.error(`[pages] 活動 ${page.id} 的驗證信達到「${quota.over}」上限`);
+    console.error(`[pages] 活動 ${page.id} 的送出次數達到「${quota.over}」上限`);
     return error("busy");
   }
-
-  const text = fanText(readLocale(page.locale));
-  const { organizer, giftName, thanks, kind } = page.content;
-  const giftUrl = giftUrlOf(page.content);
-  const token = randomBytes(32).toString("base64url");
   // 接不起來不影響參加
   const contact = await claimedContact(db, page.slug, input.claim).catch((err: Error) => {
     console.error("[pages]", err.message);
     return null;
   });
+  const { giftName, thanks } = page.content;
+  const base = {
+    workspace_id: page.workspace_id,
+    page_id: page.id,
+    answers: resolved.answers,
+    tags: [...new Set([...page.tags, ...resolved.tags])],
+    contact_id: contact?.contactId ?? null,
+    gift: { giftName, thanks, giftUrl: giftUrlOf(page.content) },
+  };
+  return { ok: true as const, page, base, contact, quota };
+}
+
+/** 粉絲送出：檢查、存成待驗證，再寄驗證信。這時還不會進粉絲名單。 */
+export async function submitEntry(input: EntryInput, { db, send, ip, now = new Date() }: EntryDeps): Promise<EntryResult> {
+  const error = (code: FanErrorCode): EntryResult => ({ ok: false, error: code });
+  const email = entryEmail(input.email);
+  if (!email) return error("email");
+  if (!input.consent) return error("consent");
+  // 不讓機器人知道被擋下。
+  if (input.website) return { ok: true, email };
+
+  const key = emailKey(email);
+  const checked = await checkEntry(input, { db, ip, now }, (page) => [
+    { name: "email", key: limitKey("email-page", `${page.id}:${key}`), limit: EMAIL_PAGE_LIMIT },
+    { name: "email", key: limitKey("email", key), limit: EMAIL_LIMIT },
+    { name: "email", key: limitKey("email-day", key), limit: EMAIL_DAY_LIMIT },
+  ]);
+  if (!checked.ok) return checked;
+  const { page, base, contact, quota } = checked;
+
+  const text = fanText(readLocale(page.locale));
+  const { organizer, giftName, kind } = page.content;
+  const token = randomBytes(32).toString("base64url");
   const consent = [text.consent(organizer), text.consentDetail(organizer, BRAND.name)];
   if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform], contact.name));
   const { data: entry, error: insertError } = await db
     .from("page_entries")
-    .insert({
-      workspace_id: page.workspace_id,
-      page_id: page.id,
-      email,
-      email_key: key,
-      answers: resolved.answers,
-      tags: [...new Set([...page.tags, ...resolved.tags])],
-      consent_text: consent.join("\n"),
-      contact_id: contact?.contactId ?? null,
-      token_hash: hashToken(token),
-      gift: { giftName, thanks, giftUrl },
-    })
+    .insert({ ...base, email, email_key: key, consent_text: consent.join("\n"), token_hash: hashToken(token) })
     .select("id")
     .single();
   if (insertError) {
@@ -197,7 +212,7 @@ export function confirmEmail(p: { to: string; organizer: string; giftName: strin
 const giftUrlOf = (content: PageContent) => (content.kind === "draw" ? "" : content.giftUrl);
 
 export type Gift = z.infer<typeof giftSchema> & { again: boolean };
-export type ConfirmResult = { ok: true; gift: Gift } | { ok: false; error: FanErrorCode };
+export type ConfirmResult = { ok: true; gift: Gift; /** 剛確認完的人，可以順便加 LINE */ invite: LineInvite | null } | { ok: false; error: FanErrorCode };
 
 /** 粉絲按下信裡的確認：進粉絲名單，並拿到禮物內容。活動之後才結束也照樣給。 */
 export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: Db): Promise<ConfirmResult> {
@@ -209,14 +224,19 @@ export async function confirmEntry({ slug, token }: { slug: string; token: strin
   if (data.result === "closed") return { ok: false, error: "closed" };
   const page = await loadPage(db, "id", data.page_id);
   if (!page) return { ok: false, error: "unavailable" };
-  const { data: entry, error: entryError } = await db.from("page_entries").select("gift").eq("token_hash", hashToken(token)).maybeSingle();
+  const { data: entry, error: entryError } = await db.from("page_entries").select("id, gift, email, person_id").eq("token_hash", hashToken(token)).maybeSingle();
   if (entryError) throw new Error(`無法讀取禮物內容：${entryError.message}`);
-  // 名稱沒變就給最新的內容，商家才能修正錯的連結；換成別的禮物時，給送出當下承諾的那一份。
-  const promised = giftSchema.safeParse(entry?.gift);
+  // 只在第一次確認時給：之後再打開這封信的，可能是收到轉寄的別人。
+  const invite = entry && data.result === "confirmed" ? await offerLine(db, page, entry) : null;
+  return { ok: true, gift: { ...giftOf(page, entry?.gift), again: data.result === "already" }, invite };
+}
+
+/** 名稱沒變就給最新的內容，商家才能修正錯的連結；換成別的禮物時，給送出當下承諾的那一份。 */
+export function giftOf(page: LoadedPage, saved: unknown): z.infer<typeof giftSchema> {
+  const promised = giftSchema.safeParse(saved);
   const current = { ...page.content, giftUrl: giftUrlOf(page.content) };
-  const source = promised.success && promised.data.giftName !== current.giftName ? promised.data : current;
-  const { giftName, thanks, giftUrl } = source;
-  return { ok: true, gift: { giftName, thanks, giftUrl, again: data.result === "already" } };
+  const { giftName, thanks, giftUrl } = promised.success && promised.data.giftName !== current.giftName ? promised.data : current;
+  return { giftName, thanks, giftUrl };
 }
 
 /** 沒驗證的送出紀錄只留 7 天，過期的次數限制一併清掉 */

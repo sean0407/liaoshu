@@ -117,7 +117,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
                   ) : null}
                   <ActionButton
                     action={removeChannelAction.bind(null, channel.id)}
-                    confirm={`確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
+                    confirm={channel.platform === "line" ? t.line.removeConfirm(channel.name) : `確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
                     className="btn btn-sm btn-danger"
                   >
                     移除

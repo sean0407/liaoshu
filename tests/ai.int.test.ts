@@ -345,7 +345,7 @@ describe("點哪句改哪句", () => {
 
   it("粉絲看得到的每一段字都改得到，而且只有那一段變", () => {
     for (const page of pages) {
-      const shown = toPublicPage({ slug: "x", locale: "zh-TW", updated_at: "", ends_at: null, ...page });
+      const shown = toPublicPage({ slug: "x", locale: "zh-TW", updated_at: "", ends_at: null, line: false, ...page });
       const editable = new Set(listTexts(page).map((item) => item.value));
       for (const text of [shown.title, shown.organizer, shown.intro, shown.giftName, page.content.thanks, ...(shown.draw ? [shown.draw.rules] : []), ...shown.questions.flatMap((q) => [q.prompt, ...q.options]), ...(shown.quiz?.results.flatMap((r) => [r.title, r.body]) ?? [])]) {
         expect(editable.has(text), text).toBe(true);

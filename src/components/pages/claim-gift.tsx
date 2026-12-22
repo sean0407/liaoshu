@@ -5,6 +5,7 @@ import { confirmEntryAction } from "@/app/actions/public-page";
 import { fanText } from "@/i18n/fan";
 import type { ConfirmResult } from "@/lib/pages/entries";
 import type { PublicPage } from "@/lib/pages/types";
+import { LineInviteCard } from "./line-invite";
 import { DrawJoined, FanError, FanShell, GiftBubble } from "./page-chat";
 
 // 驗證信連到這裡。代碼在網址 # 後面，要粉絲自己按下按鈕才會確認，
@@ -58,6 +59,15 @@ function ClaimForm({ token, page }: { token: string; page: PublicPage }) {
         ) : (
           <GiftBubble text={text} giftName={result.gift.giftName} thanks={result.gift.thanks} giftUrl={result.gift.giftUrl} />
         )}
+        {result.invite ? (
+          <div className="mt-6 flex flex-col gap-3">
+            <div className="fan-bubble fan-bubble-host">
+              <p className="font-bold">{text.line.offer(page.organizer)}</p>
+              <p className="mt-1">{text.line.offerHint}</p>
+            </div>
+            <LineInviteCard invite={result.invite} text={text} />
+          </div>
+        ) : null}
       </div>
     );
   }

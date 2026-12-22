@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { OutMessage } from "../flow/runner";
 import type { GraphResult, SendResult } from "../meta/client";
 import { countSubrequest } from "../subrequests";
-import { renderLine } from "./render";
+import { renderLine, type LineMessage } from "./render";
 
 // LINE Messaging API。客戶只要給 Channel ID 和 Channel secret，
 // 權杖每次用時再換（stateless token，15 分鐘有效，不限發行次數），不必請客戶產生長期權杖。
@@ -54,8 +54,11 @@ export async function lineRequest<T = Record<string, unknown>>(
 
 const tokens = new Map<string, { token: string; until: number }>();
 
-export async function lineToken({ channelId, secret }: LineCredentials): Promise<GraphResult<string>> {
-  const key = createHash("sha256").update(`${channelId}:${secret}`).digest("hex");
+const tokenKey = ({ channelId, secret }: LineCredentials) => createHash("sha256").update(`${channelId}:${secret}`).digest("hex");
+
+export async function lineToken(credentials: LineCredentials): Promise<GraphResult<string>> {
+  const { channelId, secret } = credentials;
+  const key = tokenKey(credentials);
   const kept = tokens.get(key);
   if (kept && kept.until > Date.now()) return { ok: true, data: kept.token };
   const res = await lineRequest<{ access_token: string; expires_in: number }>("POST", "/oauth2/v3/token", {
@@ -69,6 +72,17 @@ export async function lineToken({ channelId, secret }: LineCredentials): Promise
   if (tokens.size > 500) tokens.clear();
   tokens.set(key, { token: res.data.access_token, until: Date.now() + (res.data.expires_in - 120) * 1000 });
   return { ok: true, data: res.data.access_token };
+}
+
+/** 帶權杖呼叫 LINE。權杖提早失效時換一張再試一次，還是不行才算授權失效。 */
+async function withToken<T>(credentials: LineCredentials, call: (token: string) => Promise<GraphResult<T>>): Promise<GraphResult<T>> {
+  const token = await lineToken(credentials);
+  if (!token.ok) return token;
+  const res = await call(token.data);
+  if (res.ok || res.error.status !== 401) return res;
+  tokens.delete(tokenKey(credentials));
+  const fresh = await lineToken(credentials);
+  return fresh.ok ? call(fresh.data) : fresh;
 }
 
 /** 由訊息編號算出固定的重送代碼：同一則不管送幾次，LINE 只收一次 */
@@ -85,20 +99,25 @@ export async function sendLine(
   credentials: LineCredentials,
   to: string,
   messages: OutMessage[],
-  options: { id: string; replyToken?: string },
+  options: { id: string; replyToken?: string; /** 回覆代碼不能用時可不可以改用主動傳送；封鎖了就不行 */ push: boolean },
 ): Promise<SendResult> {
-  const token = await lineToken(credentials);
-  if (!token.ok) return token;
-  const rendered = messages.slice(0, LINE_BATCH).map(renderLine);
+  let rendered: LineMessage[];
+  try {
+    rendered = messages.slice(0, LINE_BATCH).map(renderLine);
+  } catch {
+    return { ok: false, error: { message: "按鈕的網址不正確，沒有送出", code: null, status: 0, transient: false, unsure: false } };
+  }
   const done = (data: { sentMessages?: { id: string }[] }): SendResult => ({ ok: true, externalId: data.sentMessages?.[0]?.id ?? null, degraded: false });
   if (options.replyToken) {
-    const res = await lineRequest("POST", "/v2/bot/message/reply", { token: token.data, json: { replyToken: options.replyToken, messages: rendered } });
+    const res = await withToken(credentials, (token) => lineRequest("POST", "/v2/bot/message/reply", { token, json: { replyToken: options.replyToken, messages: rendered } }));
     if (res.ok) return done(res.data);
-    // 只有「明確沒送出」才改用主動傳送，否則粉絲可能收到兩次
-    if (res.error.status !== 400) return res;
+    // 只有「回覆代碼不能用了」才改用主動傳送：其他錯誤改用主動傳送也一樣不行，連線中斷則可能已經送到。
+    if (!options.push || res.error.status !== 400 || !/reply token/i.test(res.error.message)) return res;
   }
   const push = (body: unknown[], part: string) =>
-    lineRequest("POST", "/v2/bot/message/push", { token: token.data, json: { to, messages: body }, headers: { "X-Line-Retry-Key": retryKey(options.id, part) } });
+    withToken(credentials, (token) =>
+      lineRequest("POST", "/v2/bot/message/push", { token, json: { to, messages: body }, headers: { "X-Line-Retry-Key": retryKey(options.id, part) } }),
+    );
   const settle = (res: GraphResult<Record<string, unknown>>): SendResult =>
     // 409：同一個代碼先前已經收下了
     res.ok ? done(res.data) : res.error.status === 409 ? { ok: true, externalId: null, degraded: false } : { ...res, again: true };

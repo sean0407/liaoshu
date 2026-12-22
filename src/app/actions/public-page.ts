@@ -6,6 +6,7 @@ import { clientIp } from "@/lib/client-ip";
 import { sendEmail } from "@/lib/email/send";
 import { confirmEntry, submitEntry, type ConfirmResult, type EntryResult } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/db/client";
+import { startLineEntry, type LineEntryResult } from "@/lib/pages/line-entry";
 import { claimByRef, claimLink, linkedFrom, type Linked } from "@/lib/pages/contact-link";
 import { fromCookie } from "@/lib/session-cookie";
 
@@ -33,6 +34,21 @@ export async function submitEntryAction(input: z.input<typeof entryInput>): Prom
     return await submitEntry({ ...entry, claim }, { db: adminDb(), send: sendEmail, ip: await clientIp() });
   } catch (err) {
     console.error("[pages] 送出失敗：", err instanceof Error ? err.message : err);
+    return { ok: false, error: "failed" };
+  }
+}
+
+const lineInput = entryInput.pick({ slug: true, revision: true, picks: true, from: true });
+
+export async function startLineEntryAction(input: z.input<typeof lineInput>): Promise<LineEntryResult> {
+  const parsed = lineInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "stale" };
+  try {
+    const { from, ...entry } = parsed.data;
+    const claim = from ? claimByRef(await fromCookie.read(), from) : undefined;
+    return await startLineEntry({ ...entry, claim }, { db: adminDb(), ip: await clientIp() });
+  } catch (err) {
+    console.error("[pages] 無法用 LINE 參加：", err instanceof Error ? err.message : err);
     return { ok: false, error: "failed" };
   }
 }

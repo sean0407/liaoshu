@@ -21,6 +21,7 @@ const calls = vi.hoisted(() => ({
   save: vi.fn(),
   status: vi.fn(),
   submit: vi.fn(),
+  line: vi.fn(),
   confirm: vi.fn(),
   draw: vi.fn(),
   saveCampaign: vi.fn(),
@@ -31,7 +32,7 @@ const calls = vi.hoisted(() => ({
   rewrite: vi.fn(),
 }));
 vi.mock("@/app/actions/pages", () => ({ savePageAction: calls.save, setPageStatusAction: calls.status, deletePageAction: vi.fn(), drawWinnersAction: calls.draw }));
-vi.mock("@/app/actions/public-page", () => ({ submitEntryAction: calls.submit, confirmEntryAction: calls.confirm }));
+vi.mock("@/app/actions/public-page", () => ({ submitEntryAction: calls.submit, startLineEntryAction: calls.line, confirmEntryAction: calls.confirm }));
 vi.mock("@/app/actions/campaigns", () => ({ saveCampaignAction: calls.saveCampaign, setCampaignStatusAction: vi.fn(async () => ({ ok: true })), deleteCampaignAction: vi.fn(), listPostsAction: vi.fn(async () => []) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: calls.replace, refresh: vi.fn(), push: calls.push }) }));
 vi.mock("@/app/actions/page-ai", () => ({ makePageAction: calls.make, fromTemplateAction: calls.template, rewriteTextAction: calls.rewrite }));
@@ -44,6 +45,7 @@ const DRAFT: PageDraft = {
   tags: "",
   endsAt: "",
   url: "https://liaoshu.test/p/abc",
+  lineChannelId: "",
   content: {
     kind: "claim",
     theme: "leaf",
@@ -75,6 +77,7 @@ const PAGE: PublicPage = {
     { prompt: "第二題", options: ["丙", "丁"] },
   ],
   giftName: "教學",
+  line: false,
 };
 
 const button = (name: string) => screen.getByRole("button", { name });

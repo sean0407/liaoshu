@@ -6,17 +6,23 @@ export type Database = {
           Tables: {
             "activity_pages": {
                   Row: {
-                    "content": NonNullable<Json>,"created_at": string,"ends_at": string | null,"id": string,"locale": string,"slug": string,"status": string,"tags": (string)[],"title": string,"updated_at": string,"workspace_id": string
+                    "content": NonNullable<Json>,"created_at": string,"ends_at": string | null,"id": string,"line_channel_id": string | null,"locale": string,"slug": string,"status": string,"tags": (string)[],"title": string,"updated_at": string,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "content": NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"locale"?: string,"slug": string,"status"?: string,"tags"?: (string)[],"title": string,"updated_at"?: string,"workspace_id": string
+                    "content": NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug": string,"status"?: string,"tags"?: (string)[],"title": string,"updated_at"?: string,"workspace_id": string
                   }
                   Update: {
-                    "content"?: NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"locale"?: string,"slug"?: string,"status"?: string,"tags"?: (string)[],"title"?: string,"updated_at"?: string,"workspace_id"?: string
+                    "content"?: NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug"?: string,"status"?: string,"tags"?: (string)[],"title"?: string,"updated_at"?: string,"workspace_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "activity_pages_line_channel_fk"
+      columns: ["workspace_id","line_channel_id"]
+isOneToOne: false
+      referencedRelation: "channels"
+      referencedColumns: ["workspace_id","id"]
+    },{
       foreignKeyName: "activity_pages_workspace_id_fkey"
       columns: ["workspace_id"]
 isOneToOne: false
@@ -454,19 +460,25 @@ isOneToOne: false
                   ]
                 },"page_entries": {
                   Row: {
-                    "answers": NonNullable<Json>,"confirmed_at": string | null,"consent_text": string,"contact_id": string | null,"created_at": string,"email": string,"email_key": string,"gift": Json | null,"id": string,"page_id": string,"person_id": string | null,"tags": (string)[],"token_hash": string,"workspace_id": string
+                    "answers": NonNullable<Json>,"confirmed_at": string | null,"consent_text": string,"contact_id": string | null,"created_at": string,"email": string | null,"email_key": string | null,"gift": Json | null,"id": string,"line_code_at": string | null,"line_code_hash": string | null,"line_contact_id": string | null,"page_id": string,"person_id": string | null,"tags": (string)[],"token_hash": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text": string,"contact_id"?: string | null,"created_at"?: string,"email": string,"email_key": string,"gift"?: Json | null,"id"?: string,"page_id": string,"person_id"?: string | null,"tags"?: (string)[],"token_hash": string,"workspace_id": string
+                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text": string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_contact_id"?: string | null,"page_id": string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text"?: string,"contact_id"?: string | null,"created_at"?: string,"email"?: string,"email_key"?: string,"gift"?: Json | null,"id"?: string,"page_id"?: string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string,"workspace_id"?: string
+                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text"?: string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_contact_id"?: string | null,"page_id"?: string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "page_entries_contact_fk"
       columns: ["workspace_id","contact_id"]
+isOneToOne: false
+      referencedRelation: "contacts"
+      referencedColumns: ["workspace_id","id"]
+    },{
+      foreignKeyName: "page_entries_line_contact_fk"
+      columns: ["workspace_id","line_contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
       referencedColumns: ["workspace_id","id"]
@@ -787,6 +799,11 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"confirm_line_entry":
+{ Args: { "p_at": string,"p_code_hash": string,"p_contact": string }; Returns: {
+              "entry_id": string,"result": string
+            }[]
+                           },
 "confirm_page_entry":
 { Args: { "p_slug": string,"p_token_hash": string }; Returns: {
               "page_id": string,"result": string
@@ -843,6 +860,9 @@ isOneToOne: false
                            },
 "line_fan":
 { Args: { "p_at": string,"p_contact": string,"p_friend": boolean }; Returns: undefined
+                           },
+"merge_people":
+{ Args: { "p_from": string,"p_into": string }; Returns: boolean
                            },
 "page_entry_counts":
 { Args: { "p_workspace": string }; Returns: {

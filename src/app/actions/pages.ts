@@ -19,6 +19,8 @@ const pageInput = z.object({
   locale: z.enum(PAGE_LOCALES),
   content: pageContentSchema,
   tags: z.array(z.string().trim().min(1).max(PAGE_LIMITS.tag, text.badTags)).max(10, text.badTags),
+  /** 用哪個 LINE 官方帳號領取 */
+  lineChannelId: uuid.nullable().optional(),
   endsAt: z
     .string()
     .nullable()
@@ -37,6 +39,7 @@ function guardMessage(message: string): string | null {
     draw_ends_past: text.endsPast,
     draw_terms_locked: text.drawTermsLocked,
     draw_record_kept: text.drawKept,
+    not_line_channel: text.wayGone,
   };
   return Object.entries(reasons).find(([code]) => message.includes(code))?.[1] ?? null;
 }
@@ -50,7 +53,7 @@ export async function savePageAction(input: PageInput): Promise<ActionState> {
   const parsed = pageInput.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const { id, title, locale, content, endsAt } = parsed.data;
-  const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt };
+  const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt, line_channel_id: parsed.data.lineChannelId };
   const ctx = await requireContext();
 
   const query = ctx.db.from("activity_pages").update(row).eq("id", id);

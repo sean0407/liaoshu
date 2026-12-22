@@ -734,6 +734,40 @@ body {
     opacity: 0.6;
     cursor: progress;
   }
+  /* 用 LINE 領取：手機按按鈕，有滑鼠的電腦掃 QR Code */
+  .fan-line {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .fan-line-qr {
+    display: none;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.93rem;
+  }
+  .fan-line-qr img {
+    flex-shrink: 0;
+    border-radius: 14px;
+    background: #fff;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .fan-line-open {
+      display: none;
+    }
+    .fan-line-qr {
+      display: flex;
+      flex-wrap: wrap;
+    }
+  }
+  .fan-code {
+    margin-left: 0.25rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    color: var(--color-ink);
+    user-select: all;
+  }
   .fan-consent {
     display: flex;
     align-items: flex-start;

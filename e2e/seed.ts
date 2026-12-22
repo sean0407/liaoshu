@@ -84,10 +84,19 @@ export async function seedHeavyWorkspace() {
     await page("ended", "已經暫停的活動", { kind: "claim" }, { status: "paused" });
     await page("english", "Free autumn skincare worksheet for sensitive skin types", { kind: "claim", organizer: "Little An Beauty Supply Company", intro: "Answer a few quick questions and get the full worksheet." }, { locale: "en" });
 
+    // 可以用 LINE 領取的活動，以及從 LINE 來的得獎者
+    const lineOn = await insert("public.channels", { workspace_id: ws, platform: "line", mode: "live", external_id: `U${randomBytes(16).toString("hex")}`, name: `${LONG}LINE`, username: "liaoshu_official_account_long", status: "connected" });
+    await page("line", "加 LINE 領取秋冬保養完整整理表", { kind: "claim", questions: questions.slice(0, 1) }, { line_channel_id: lineOn });
+    await page("lineDraw", "用 LINE 參加旗艦保養禮盒抽獎", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { line_channel_id: lineOn, ends_at: soon });
+    await page("lineEnglish", "Free autumn skincare worksheet on LINE", { kind: "claim", organizer: "Little An Beauty Supply Company", intro: "Hi!", giftName: "Full worksheet" }, { locale: "en", line_channel_id: lineOn });
     for (let i = 0; i < 45; i++) {
       const fanEmail = i % 7 ? `fan${i}@example.test` : `${WORD.toLowerCase()}${i}@example.test`;
       const person = await insert("public.people", { workspace_id: ws, display_name: i % 4 ? null : `${LONG}${i}`, tags: TAGS.slice(0, i % 9).map((t) => t.slice(0, 20)), first_reachable_at: new Date(Date.now() - i * 7200_000), source_page_id: i % 2 ? draw : pages.claim.id });
       await insert("public.contact_points", { workspace_id: ws, person_id: person, kind: "email", value: fanEmail, value_key: fanEmail, verified_at: new Date(), opted_out_at: i % 11 ? null : new Date() });
+      if (i % 3 === 0) {
+        const contact = await insert("public.contacts", { workspace_id: ws, channel_id: lineOn, external_user_id: `U${randomBytes(16).toString("hex")}`, display_name: `LINE 得獎${i}`, person_id: person });
+        await insert("public.contact_points", { workspace_id: ws, person_id: person, contact_id: contact, kind: "line", value: contact, value_key: contact, verified_at: new Date() });
+      }
       await insert("public.page_entries", { workspace_id: ws, page_id: draw, person_id: person, email: fanEmail, email_key: fanEmail, consent_text: "同意", token_hash: randomUUID(), confirmed_at: new Date() });
     }
     // 已經截止並抽過獎的活動

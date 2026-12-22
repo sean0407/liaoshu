@@ -2,7 +2,7 @@
 
 /** 抽獎規則的預設寫法 */
 const DRAW_RULES =
-  "1. 截止前完成信箱確認的人都有一次機會。\n2. 截止後由系統隨機抽出，每人最多得獎一次。\n3. 得獎者會收到 Email 通知，7 天內沒有回覆視為放棄，由補抽的人遞補。\n4. 獎品限寄送台灣地區，不能換現金。依法需要申報的稅金由得獎者負擔。";
+  "1. 截止前完成登記的人都有一次機會。\n2. 截止後由系統隨機抽出，每人最多得獎一次。\n3. 得獎者會收到 LINE 或 Email 通知，7 天內沒有回覆視為放棄，由補抽的人遞補。\n4. 獎品限寄送台灣地區，不能換現金。依法需要申報的稅金由得獎者負擔。";
 
 export const t = {
   notFound: {
@@ -25,7 +25,7 @@ export const t = {
     perDot: (n: number) => `每顆約 ${n} 位`,
     unit: "位",
     startTitle: "做一個活動，讓粉絲留下聯絡方式",
-    startBody: "寫一段開場白、問一個問題、準備一份小禮物。粉絲在手機上聊完並驗證信箱，就會進到你的名單。",
+    startBody: "寫一段開場白、問一個問題、準備一份小禮物。粉絲在手機上聊完，加 LINE 或留下 Email，就會進到你的名單。",
     startCta: "做第一個活動",
     allPages: "所有活動",
     autoReplySteps: "自動回覆留言的四個步驟",
@@ -35,7 +35,7 @@ export const t = {
   },
   pages: {
     title: "活動頁",
-    description: "粉絲在手機上玩完、留下 Email 並驗證信箱後，就會進到你的粉絲名單。",
+    description: "粉絲在手機上玩完，加 LINE 或留下 Email，就會進到你的粉絲名單。",
     create: "做一個活動",
     quizResult: "測驗結果",
     kinds: { claim: "限時領取", quiz: "測驗", draw: "抽獎" },
@@ -101,8 +101,12 @@ export const t = {
     submit: "連結並檢查",
     recheck: "再檢查一次",
     checking: "檢查中…",
-    relink: "換一組代碼",
-    checks: { endpoint: "訊息會送到聊熟", enabled: "Webhook 已經打開", delivery: "實際送一次，有收到" },
+    relink: "重新貼上代碼",
+    checks: {
+      endpoint: (ok: boolean) => (ok ? "訊息會送到聊熟" : "訊息還沒接到聊熟"),
+      enabled: (ok: boolean) => (ok ? "Webhook 已經打開" : "Webhook 還沒打開"),
+      delivery: (ok: boolean) => (ok ? "實際送一次，有收到" : "實際送一次，沒有收到"),
+    },
     connected: (name: string) => `「${name}」已經連好了。用你自己的 LINE 傳一句話給它，收件匣就會出現。`,
     almost: (name: string) => `「${name}」還差一步`,
     openInbox: "打開收件匣",
@@ -130,6 +134,8 @@ export const t = {
     },
     fanBlocked: "這位粉絲封鎖了你的 LINE 官方帳號，現在傳不過去。",
     replyRule: "LINE 沒有回覆期限。從這裡回覆會用掉官方帳號的訊息額度，一次一則。",
+    maybeNotFriend: "還不確定這位粉絲有沒有加你好友。沒有加好友的人，超過 7 天沒傳訊就收不到。",
+    removeConfirm: (name: string) => `確定要移除「${name}」嗎？它的對話紀錄會刪除，只能用 LINE 聯絡的粉絲也會從名單消失；用 Email 參加過活動的粉絲會留著。移除後無法復原。之後要接別的工具，請到 LINE 官方帳號後台把 Webhook 網址改成那個工具的。`,
   },
   /** 寄給平台管理員的通知 */
   ops: {
@@ -232,7 +238,7 @@ export const t = {
     canvasEdit: "點字修改",
     canvasPlay: "試玩",
     canvasNote: "點任何一句文字就能改。",
-    canvasGift: "粉絲確認信箱後看到的",
+    canvasGift: "粉絲領取時看到的",
     giftUrlEmpty: "還沒有禮物連結，點這裡加上",
     editText: (label: string, value: string) => `修改${label}：${value}`,
     apply: "換上",
@@ -258,7 +264,7 @@ export const t = {
     kind: "玩法",
     kindHints: {
       claim: "回答問題就能領一份小禮物。",
-      quiz: "答完看到自己屬於哪一型，再留信箱領完整內容。",
+      quiz: "答完看到自己屬於哪一型，再留下聯絡方式領完整內容。",
       draw: "登記參加，截止後由系統隨機抽出得獎者。",
     },
     kindLocked: "上線過的活動不能換玩法，要換請做一個新的。",
@@ -301,9 +307,18 @@ export const t = {
     sectionGift: "送什麼",
     giftName: "禮物名稱",
     giftUrl: "禮物連結",
-    giftUrlHint: "雲端檔案、影片或商品頁都可以。粉絲驗證信箱後才看得到。沒有連結就留空，把內容寫在下面。",
+    giftUrlHint: "雲端檔案、影片或商品頁都可以。粉絲確認 LINE 或信箱後才看得到。沒有連結就留空，把內容寫在下面。",
     thanks: "領取時的話",
     thanksHint: "折扣碼可以寫在這裡。",
+    sectionWay: "粉絲怎麼領",
+    wayHint: "粉絲加 LINE 或留 Email 之後，你才能再聯絡他。",
+    way: "領取方式",
+    wayEmail: "只用 Email",
+    wayLine: (name: string) => `LINE「${name}」`,
+    wayLineHint: "沒有用 LINE 的粉絲可以改用 Email。",
+    wayNoLine: "目前用 Email 領取。連結 LINE 官方帳號後，粉絲就能直接在 LINE 領。",
+    wayNotReady: (name: string) => `「${name}」的連結還沒完成，修好之前粉絲會看到 Email。`,
+    wayGone: "這個 LINE 官方帳號已經移除，請重新整理後再選一次。",
     sectionMore: "其他設定",
     tags: "完成的人都貼上",
     tagsHint: "用逗號分開，最多 10 個。",
@@ -424,6 +439,7 @@ export const t = {
     extraRecord: (n: number, pool: number) => `補抽：從剩下的 ${pool} 位裡抽出 ${n} 位`,
     deleted: "這位粉絲已經要求刪除資料",
     optedOut: "已退出聯絡",
+    openLine: "看 LINE 對話",
     tagNote: (tag: string) => `得獎的人都貼上了「${tag}」標籤，可以在粉絲名單裡找到他們。`,
     none: "沒有人完成登記，無法抽獎。",
     noMore: "所有登記的人都抽過了。",
@@ -474,7 +490,7 @@ export const t = {
     clear: "清除",
     count: (n: string) => `${n} 位粉絲`,
     empty: "還沒有粉絲",
-    emptyBody: "活動頁上線後，完成活動並驗證信箱的人會出現在這裡。",
+    emptyBody: "活動頁上線後，加 LINE 或驗證信箱的人會出現在這裡。",
     noMatch: "沒有符合的粉絲",
     noMatchBody: "換個關鍵字，或清除篩選條件。",
     reachable: "可以聯絡",
@@ -485,7 +501,7 @@ export const t = {
     more: "更多",
     from: (page: string) => `來自「${page}」`,
     delete: "刪除這位粉絲",
-    deleteConfirm: (name: string) => `會刪除 ${name} 的聯絡方式與所有活動答案，無法復原。確定要刪除嗎？`,
+    deleteConfirm: (name: string) => `會刪除 ${name} 的聯絡方式、所有活動答案和 LINE 對話，無法復原。確定要刪除嗎？`,
     deleteFailed: "無法刪除，請稍後再試。",
     notFound: "找不到這位粉絲。",
     loadError: "粉絲名單讀取失敗，請重新整理。",

@@ -36,7 +36,7 @@ export function LineSetupForm({ channel }: { channel: Existing | null }) {
             <>
               <h2 className="section-title">{text.otherTool(setup.otherTool)}</h2>
               <p className="muted mt-1">{text.otherToolBody}</p>
-              <button type="button" className="btn btn-primary mt-4" disabled={pending} onClick={() => run(() => checkLineAction(id, true))}>
+              <button type="button" className="btn btn-primary mt-4" disabled={pending} onClick={() => run(() => checkLineAction(id, setup.otherTool))}>
                 {pending ? text.checking : text.replace}
               </button>
             </>
@@ -46,7 +46,7 @@ export function LineSetupForm({ channel }: { channel: Existing | null }) {
               <ul className="mt-3 space-y-3">
                 {setup.checks.map((check) => (
                   <li key={check.step}>
-                    <p className={`status ${check.problem ? "status-alert" : "status-on"}`}>{text.checks[check.step]}</p>
+                    <p className={`status ${check.problem ? "status-alert" : "status-on"}`}>{text.checks[check.step](!check.problem)}</p>
                     {check.problem ? <p className="mt-0.5 text-[0.93rem]">{check.problem}</p> : null}
                   </li>
                 ))}
@@ -64,7 +64,7 @@ export function LineSetupForm({ channel }: { channel: Existing | null }) {
                 {text.openInbox}
               </Link>
             ) : (
-              <button type="button" className="btn" disabled={pending} onClick={() => run(() => checkLineAction(id, false))}>
+              <button type="button" className="btn" disabled={pending} onClick={() => run(() => checkLineAction(id, null))}>
                 {pending ? text.checking : text.recheck}
               </button>
             )}

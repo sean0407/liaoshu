@@ -27,7 +27,11 @@ export type PageDraft = {
   /** datetime-local 的值，台灣時間 */
   endsAt: string;
   url: string;
+  /** 用哪個 LINE 官方帳號，空字串就是只用 Email */
+  lineChannelId: string;
 };
+
+export type LineChannel = { id: string; name: string; ready: boolean };
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => ReactNode }) {
   const id = useId();
@@ -61,7 +65,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 }
 
 /** fresh：剛從「做一個活動」建立好，先帶客戶看預覽 */
-export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fresh?: boolean }) {
+export function PageEditor({ initial, lineChannels = [], fresh = false }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
@@ -138,6 +142,7 @@ export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fre
             .split(/[,，、\n]/)
             .map((s) => s.trim())
             .filter(Boolean),
+          lineChannelId: draft.lineChannelId || null,
           endsAt: draft.endsAt ? `${draft.endsAt}:00+08:00` : null,
         });
         if (result.error) return setState(result);
@@ -188,7 +193,9 @@ export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fre
     updated_at: "",
     ends_at: endsAt && !Number.isNaN(endsAt.getTime()) ? endsAt.toISOString() : null,
     content: { ...content, organizer: content.organizer || text.organizer, giftName: content.giftName || text.giftName },
+    line: lineChannels.some((c) => c.id === draft.lineChannelId && c.ready),
   });
+  const chosenLine = lineChannels.find((c) => c.id === draft.lineChannelId);
   const quiz = content.kind === "quiz";
   const draw = content.kind === "draw";
   const blanks = findBlanks(draft);
@@ -435,6 +442,31 @@ export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fre
             </Field>
           </Section>
 
+          <Section title={text.sectionWay} hint={text.wayHint}>
+            {lineChannels.length > 0 ? (
+              <Field label={text.way} hint={draft.lineChannelId ? text.wayLineHint : undefined}>
+                {(id) => (
+                  <select id={id} className="field" value={draft.lineChannelId} onChange={(e) => set({ lineChannelId: e.target.value })}>
+                    <option value="">{text.wayEmail}</option>
+                    {lineChannels.map((channel) => (
+                      <option key={channel.id} value={channel.id}>
+                        {text.wayLine(channel.name)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            ) : (
+              <p>
+                {text.wayNoLine}{" "}
+                <Link href="/app/channels/line" className="text-jade-deep underline underline-offset-2">
+                  {t.line.connect}
+                </Link>
+              </p>
+            )}
+            {chosenLine && !chosenLine.ready ? <p className="notice notice-warn">{text.wayNotReady(chosenLine.name)}</p> : null}
+          </Section>
+
           <Section title={text.sectionMore}>
             <fieldset>
               <legend className="label">{text.theme}</legend>
@@ -478,7 +510,7 @@ export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fre
             <div className="phone">
               <div className="phone-screen" data-fan-scroll data-open={play ? undefined : ""}>
                 {play ? (
-                <PageChat key={`${round}:${draft.locale}:${content.kind}:${content.questions.map((q) => q.options.length).join()}`} page={preview} preview={{ thanks: content.thanks, giftUrl: draw ? "" : content.giftUrl }} />
+                <PageChat key={`${round}:${preview.line}:${draft.locale}:${content.kind}:${content.questions.map((q) => q.options.length).join()}`} page={preview} preview={{ thanks: content.thanks, giftUrl: draw ? "" : content.giftUrl }} />
                 ) : (
                   <PageCanvas page={draft} onEdit={setEditing} />
                 )}

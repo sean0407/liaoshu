@@ -31,7 +31,11 @@ function inboxHref({ human, c }: { human?: boolean; c?: string | null }): string
  */
 function replyRule({ last_inbound_at: lastInboundAt, is_follower, channels }: { last_inbound_at: string | null; is_follower: boolean | null; channels: { platform: string; mode: string } | null }): { rule: string; blockedReason: string | null } {
   const simulated = channels?.mode === "simulated";
-  if (channels?.platform === "line") return { rule: simulated ? "" : t.line.replyRule, blockedReason: is_follower === false && !simulated ? t.line.fanBlocked : null };
+  if (channels?.platform === "line") {
+    if (simulated) return { rule: "", blockedReason: null };
+    const quiet = is_follower !== true && !(Date.now() - Date.parse(lastInboundAt ?? "") < 7 * WINDOW_MS);
+    return { rule: quiet ? `${t.line.replyRule}${t.line.maybeNotFriend}` : t.line.replyRule, blockedReason: is_follower === false ? t.line.fanBlocked : null };
+  }
   const rule = "平台規定只能在顧客最後一次傳訊後 24 小時內回覆。";
   const last = lastInboundAt ? Date.parse(lastInboundAt) : 0;
   if (!last) {

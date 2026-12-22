@@ -65,14 +65,14 @@ const contentShape = z.object({
   results: z.array(resultSchema).max(PAGE_LIMITS.results).default([]),
   giftName: line(t.editor.giftName, PAGE_LIMITS.gift),
   thanks: line(t.editor.thanks, PAGE_LIMITS.text),
-  /** 只有驗證過信箱的粉絲看得到 */
+  /** 只有確認過 LINE 或信箱的粉絲看得到 */
   giftUrl: httpUrl,
   /** 抽獎規則與名額，其他玩法不使用 */
   rules: z.string().trim().max(PAGE_LIMITS.rules, t.pageErrors.tooLong(t.editor.rules, PAGE_LIMITS.rules)).default(""),
   winners: z.number(t.pageErrors.badWinners).int(t.pageErrors.badWinners).min(1, t.pageErrors.badWinners).max(PAGE_LIMITS.winners, t.pageErrors.badWinners).default(1),
 });
 
-/** 粉絲確認信箱後才拿得到的部分 */
+/** 粉絲確認後才拿得到的部分 */
 export const giftSchema = contentShape.pick({ giftName: true, thanks: true, giftUrl: true });
 
 export const pageContentSchema = contentShape.superRefine((content, ctx) => {
@@ -118,6 +118,8 @@ export type PublicPage = {
   /** 測驗：每一題的每個選項各往哪個結果加分，以及結果的內容 */
   quiz: { scores: number[][]; results: { title: string; body: string }[] } | null;
   draw: { rules: string; winners: number } | null;
+  /** 可以用 LINE 領取 */
+  line: boolean;
 };
 
 export function toPublicPage(row: {
@@ -127,6 +129,7 @@ export function toPublicPage(row: {
   updated_at: string;
   ends_at: string | null;
   content: PageContent;
+  line: boolean;
 }): PublicPage {
   const { content } = row;
   return {
@@ -146,6 +149,7 @@ export function toPublicPage(row: {
         ? { scores: content.questions.map((q) => q.options.map((o) => o.result)), results: content.results.map(({ title, body }) => ({ title, body })) }
         : null,
     draw: content.kind === "draw" ? { rules: content.rules, winners: content.winners } : null,
+    line: row.line,
   };
 }
 

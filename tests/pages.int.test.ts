@@ -161,7 +161,7 @@ describe("AC01 活動頁到粉絲名單", () => {
     expect(before.data).toEqual([]);
 
     const result = await confirmEntry(linkOf(mails[0]), admin);
-    expect(result).toEqual({ ok: true, gift: { giftName: "底妝教學", thanks: "折扣碼 SECRET99", giftUrl: "https://gift.example.com/secret", again: false } });
+    expect(result).toEqual({ ok: true, gift: { giftName: "底妝教學", thanks: "折扣碼 SECRET99", giftUrl: "https://gift.example.com/secret", again: false }, invite: null });
 
     const { data } = await a.client
       .from("contact_points")

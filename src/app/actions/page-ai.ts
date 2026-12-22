@@ -27,9 +27,12 @@ function newSlug(): string {
 
 /** 網址代碼與狀態不開放客戶端指定，所以新增走伺服器連線，工作區固定用登入者自己的。 */
 async function saveDraft(workspaceId: string, page: MadePage): Promise<string | null> {
-  const { data, error } = await adminDb()
+  const db = adminDb();
+  // 只有一個連好的 LINE 官方帳號時直接用上，不用再去編輯器選。
+  const { data: line } = await db.from("channels").select("id").eq("workspace_id", workspaceId).eq("platform", "line").eq("mode", "live").eq("status", "connected").limit(2);
+  const { data, error } = await db
     .from("activity_pages")
-    .insert({ workspace_id: workspaceId, slug: newSlug(), title: page.title, locale: page.locale, ends_at: page.endsAt, content: page.content })
+    .insert({ line_channel_id: line?.length === 1 ? line[0].id : null, workspace_id: workspaceId, slug: newSlug(), title: page.title, locale: page.locale, ends_at: page.endsAt, content: page.content })
     .select("id")
     .single();
   if (error) {

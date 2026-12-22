@@ -67,7 +67,7 @@ describe("內容格式", () => {
     });
   });
 
-  const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", ...sample("claim", organizer) });
+  const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", lineChannelId: "", ...sample("claim", organizer) });
 
   it("換玩法：沒改過就換成新範例，改過就保留寫好的字並補上缺的部分", () => {
     const fresh = switchKind(newDraft("小安"), "quiz");
@@ -296,7 +296,7 @@ describe("抽獎", () => {
   });
 
   it("開獎區先顯示參加這個活動用的信箱，退出後換成還能聯絡的", () => {
-    const point = (value: string, opted_out_at: string | null = null) => ({ kind: "email", value, value_key: value, opted_out_at });
+    const point = (value: string, opted_out_at: string | null = null) => ({ kind: "email", value, value_key: value, opted_out_at, contact_id: null });
     const page_entries = [{ email_key: "b@x.test" }];
     expect(winnerContact({ display_name: null, page_entries, contact_points: [point("a@x.test"), point("b@x.test")] }).email).toBe("b@x.test");
     expect(winnerContact({ display_name: null, page_entries, contact_points: [point("a@x.test"), point("b@x.test", "2026-01-01")] }).email).toBe("a@x.test");

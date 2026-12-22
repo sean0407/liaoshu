@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { removeChannelAction } from "@/app/actions/channels";
 import { sendAgentReplyAction } from "@/app/actions/contacts";
+import { deleteFanAction } from "@/app/actions/pages";
 import { POST } from "@/app/api/webhooks/line/route";
 import { t } from "@/i18n/app";
 import { deliverQueued } from "@/lib/engine/deliver";
+import { processEvent } from "@/lib/engine/process";
 import { encodePayload } from "@/lib/flow/types";
 import { checkLine, connectLine, credentialProblem } from "@/lib/line/connect";
 import { lineCredentials } from "@/lib/line/credentials";
@@ -110,6 +112,40 @@ describe("接收訊息", () => {
     expect(await thread((await contactOf(mine, user))!.id)).toHaveLength(1);
   });
 
+  it("設定還沒全部檢查完，粉絲就傳訊來：照樣收下並回覆", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    await menuRule(channel);
+    await admin.from("channels").update({ status: "error", status_detail: t.line.unfinished }).eq("id", channel.id);
+    const line = fakeLine();
+    const user = lineUser();
+    await receive(channel, [lineText(user, "菜單")]);
+    expect(await thread((await contactOf(channel, user))!.id)).toHaveLength(4);
+    expect(line.sent()).toHaveLength(1);
+  });
+
+  it("官方帳號換到別的工作區：之前收到、還沒處理的訊息不會跑過去", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    fakeLine();
+    const user = lineUser();
+    const pending = () => admin.from("webhook_events").select("id").eq("channel_external_id", channel.external_id);
+    await POST(lineRequestTo(channel, [lineText(user, "給 A 的私訊")]));
+    const late = mocks.later!;
+    expect((await pending()).data).toHaveLength(1);
+    await removeChannelAction(channel.id);
+    expect((await pending()).data).toEqual([]);
+
+    // 移除的同時才寫進來的事件：比新的連結早收到，不處理
+    const { data: stray } = await admin
+      .from("webhook_events")
+      .insert({ dedupe_key: `stray-${user}`, platform: "line", channel_external_id: channel.external_id, kind: "message", from_id: user, created_at: new Date(Date.now() - 60_000).toISOString(), payload: { platform: "line", kind: "message", channelExternalId: channel.external_id, fromId: user, mid: `m-${user}`, text: "給 A 的私訊", timestamp: Date.now() - 60_000 } })
+      .select("id")
+      .single();
+    const { data: moved } = await admin.from("channels").insert({ workspace_id: b.workspaceId, platform: "line", mode: "live", external_id: channel.external_id, name: "搬家" }).select("id").single();
+    await late();
+    expect(await processEvent(admin, stray!.id)).toMatchObject({ status: "ignored" });
+    expect((await admin.from("contacts").select("id").eq("channel_id", moved!.id)).data).toEqual([]);
+  });
+
   it("群組與待命模式的事件不處理", async () => {
     const channel = await lineChannel(a.workspaceId);
     fakeLine();
@@ -190,6 +226,66 @@ describe("回覆", () => {
     expect((await thread(contact.id)).at(-1)).toMatchObject({ status: "failed", unsure: false, error: expect.stringContaining("訊息額度用完了") });
   });
 
+  it("回覆失敗的原因不是代碼過期，或粉絲已經封鎖，就不改用要扣額度的主動傳送", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    await menuRule(channel);
+    let problem = "The request body has 1 error(s)";
+    const line = fakeLine((call) => (call.path.endsWith("/reply") ? lineError(400, problem) : undefined));
+    const user = lineUser();
+    await receive(channel, [lineText(user, "菜單")]);
+    problem = "Invalid reply token";
+    // 封鎖的通知比較早的訊息先到
+    await receive(channel, [lineFollow(user, false)]);
+    await receive(channel, [lineText(user, "菜單", { timestamp: Date.now() - 5000 })]);
+    expect(line.sent().map((c) => c.path)).toEqual(["/v2/bot/message/reply", "/v2/bot/message/reply"]);
+  });
+
+  it("權杖提早失效時換一張再送，不會把帳號標成中斷", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    await menuRule(channel);
+    let expired = true;
+    const line = fakeLine((call) => {
+      if (!call.path.endsWith("/reply") || !expired) return undefined;
+      expired = false;
+      return lineError(401, "Authentication failed");
+    });
+    const user = lineUser();
+    await receive(channel, [lineText(user, "菜單")]);
+    expect((await thread((await contactOf(channel, user))!.id)).slice(1).map((m) => m.status)).toEqual(["sent", "sent", "sent"]);
+    expect(line.calls.filter((c) => c.path === "/oauth2/v3/token")).toHaveLength(2);
+    expect((await admin.from("channels").select("status").eq("id", channel.id).single()).data!.status).toBe("connected");
+  });
+
+  it("LINE 晚送到的訊息，回覆期限從收到時開始算；用過的回覆代碼不留在紀錄裡", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    await menuRule(channel);
+    const line = fakeLine();
+    const user = lineUser();
+    await receive(channel, [lineText(user, "菜單", { timestamp: Date.now() - 120_000 })]);
+    expect(line.sent().map((c) => c.path)).toEqual(["/v2/bot/message/reply"]);
+    expect(JSON.stringify(await thread((await contactOf(channel, user))!.id))).not.toContain(String(line.sent()[0].body!.replyToken));
+  });
+
+  it("沒辦法把同一次回覆的幾則一起領出來時，一則都不送，留著等下一次", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    await menuRule(channel);
+    const line = fakeLine();
+    const lineFetch = globalThis.fetch;
+    // 資料庫其實領走了，只是回應沒收到
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const res = await lineFetch(input, init);
+      return String(input).includes("/rpc/claim_message_batch") ? Response.json({ message: "timeout" }, { status: 400 }) : res;
+    });
+    const user = lineUser();
+    await receive(channel, [lineText(user, "菜單")]);
+    const contact = (await contactOf(channel, user))!;
+    expect(line.sent()).toEqual([]);
+    expect((await thread(contact.id)).slice(1).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+    vi.stubGlobal("fetch", lineFetch);
+    await deliverQueued(admin, contact.id);
+    expect(line.sent().map((c) => (c.body!.messages as unknown[]).length)).toEqual([3]);
+  });
+
   it("換過密鑰就標成要重新連結", async () => {
     const channel = await lineChannel(a.workspaceId);
     fakeLine((call) => (call.path === "/oauth2/v3/token" ? { status: 400, json: { error: "invalid_client", error_description: "invalid client_secret" } } : undefined));
@@ -239,6 +335,32 @@ describe("好友狀態", () => {
     await admin.from("contact_points").update({ opted_out_at: new Date().toISOString() }).eq("person_id", person_id!);
     await receive(channel, [lineText(quitter, "再問一下")]);
     expect((await contactOf(channel, quitter))!.people!.contact_points[0].opted_out_at).not.toBeNull();
+  });
+
+  it("漏掉解除封鎖的通知：之後傳來的訊息會恢復，更早的舊訊息不會", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    fakeLine();
+    const user = lineUser();
+    const at = Date.now() - 60_000;
+    await receive(channel, [lineFollow(user, true, { timestamp: at - 2000 }), lineFollow(user, false, { timestamp: at })]);
+    const before = await reachable(a);
+    await receive(channel, [lineText(user, "晚到的舊訊息", { timestamp: at - 1000 })]);
+    expect((await contactOf(channel, user))!.is_follower).toBe(false);
+    await receive(channel, [lineText(user, "我回來了")]);
+    expect((await contactOf(channel, user))!.is_follower).toBeNull();
+    expect(await reachable(a)).toBe(before + 1);
+  });
+
+  it("刪除粉絲：LINE 對話一起刪掉，別人的不受影響", async () => {
+    const channel = await lineChannel(a.workspaceId);
+    fakeLine();
+    const [gone, other] = [lineUser(), lineUser()];
+    await receive(channel, [lineText(gone, "嗨"), lineText(other, "嗨")]);
+    const { person_id } = (await contactOf(channel, gone))!;
+    expect(await deleteFanAction(person_id!)).toMatchObject({ ok: true });
+    expect(await contactOf(channel, gone)).toBeNull();
+    expect((await admin.from("webhook_events").select("id").eq("from_id", gone)).data).toEqual([]);
+    expect(await contactOf(channel, other)).not.toBeNull();
   });
 
   it("移除官方帳號：只有 LINE 的粉絲一起移除，另外留過 Email 的留著", async () => {
@@ -325,7 +447,12 @@ describe("連結官方帳號", () => {
     expect(result.setup.otherTool).toBe("bot.other.example");
     expect(line.state.endpoint).toBe("https://bot.other.example/hook");
     expect((await statusOf(result.setup.id))!.status).toBe("error");
-    expect(await checkLine(admin, a.workspaceId, result.setup.id, true)).toMatchObject({ ok: true, setup: { otherTool: null } });
+    // 看到提示之後又改接到另一個工具：再問一次，不直接換掉
+    line.state.endpoint = "https://newer.example/hook";
+    expect(await checkLine(admin, a.workspaceId, result.setup.id, "bot.other.example")).toMatchObject({ ok: true, setup: { otherTool: "newer.example" } });
+    expect(line.state.endpoint).toBe("https://newer.example/hook");
+    line.state.endpoint = "https://bot.other.example/hook";
+    expect(await checkLine(admin, a.workspaceId, result.setup.id, "bot.other.example")).toMatchObject({ ok: true, setup: { otherTool: null } });
     expect(line.state.endpoint).toBe("https://liaoshu.test/api/webhooks/line");
   });
 

@@ -17,7 +17,8 @@ import { decodePayload, parseFlowDefinition, parseFlowState, usesFollowerCheck, 
 import { fetchProfile, type Profile } from "../meta/client";
 import { fetchLineName } from "../line/client";
 import { dedupeKey, type CommentEvent, type FollowEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
-import type { Platform } from "../platforms";
+import { claimByLine } from "../pages/line-entry";
+import { channelActive, type Platform } from "../platforms";
 import { fanText } from "@/i18n/fan";
 import { pageUrl } from "../pages/contact-link";
 import { readLocale } from "../pages/types";
@@ -148,7 +149,7 @@ export async function processEvent(db: Db, eventId: string, deps: EngineDeps = {
 
   let outcome: Outcome;
   try {
-    outcome = await handle(db, row.payload as unknown as InboundEvent, deps);
+    outcome = await handle(db, row.payload as unknown as InboundEvent, row.created_at, deps);
     const finish = () => finishEvent(db, row.id, outcome);
     // 狀態沒寫成功就再寫一次。還是失敗的話事件會停在處理中，5 分鐘後由排程重新領取；
     // 重跑時留言靠觸發紀錄、私訊靠「這則已回覆過」的檢查，不會重複回覆。
@@ -182,18 +183,20 @@ const finishEvent = (db: Db, eventId: string, outcome: Outcome) =>
     p_note: (outcome.status === "ignored" ? (outcome.reason ?? null) : null) as string,
   });
 
-async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
+async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: EngineDeps): Promise<Outcome> {
   const { data: channel, error: channelError } = await db
     .from("channels")
     .select(
-      "id, workspace_id, platform, mode, name, external_id, status, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
+      "id, workspace_id, platform, mode, name, external_id, status, created_at, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
     )
     .eq("platform", event.platform)
     .eq("external_id", event.channelExternalId)
     .maybeSingle();
   // 讀取失敗要當成錯誤，事件才會重試；當成「找不到」的話這則就永遠沒人回了。以下幾處相同。
   if (channelError) throw new Error(`無法讀取社群帳號：${channelError.message}`);
-  if (!channel || channel.status !== "connected") return ignored("找不到已連結的社群帳號");
+  if (!channel || !channelActive(channel)) return ignored("找不到已連結的社群帳號");
+  // 帳號移除後又被別的工作區連結：之前收到的事件不是給現在這個工作區的。
+  if (Date.parse(receivedAt) < Date.parse(channel.created_at)) return ignored("事件是在連結這個帳號之前收到的");
   if (event.fromId === channel.external_id) return ignored("帳號自己的留言或訊息");
 
   const now = deps.now?.() ?? new Date();
@@ -203,7 +206,7 @@ async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Ou
     if (event.kind === "follow") return processed(contact.id, event.friend ? "加好友" : "封鎖");
     // 這次處理排出的訊息先保留（held），整個事件處理成功才放行送出；
     // 中途失敗或要重來時直接刪掉，不會在撤回之前被別的處理程序先送出去。
-    const batch: Batch = { ids: [], ...("replyToken" in event && event.replyToken ? { reply: { token: event.replyToken, at: event.timestamp } } : {}) };
+    const batch: Batch = { ids: [], ...("replyToken" in event && event.replyToken ? { reply: { token: event.replyToken, at: Date.parse(receivedAt) } } : {}) };
     try {
       const outcome =
         event.kind === "comment"
@@ -243,7 +246,7 @@ async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): 
 async function registerLineFan(db: Db, channel: ChannelRow, contact: ContactRow, event: MessageEvent | PostbackEvent | FollowEvent, now: Date) {
   if (channel.mode === "simulated") return;
   const follow = event.kind === "follow" ? event.friend : null;
-  if (follow === null && contact.person_id) return;
+  if (follow === null && contact.person_id && contact.is_follower !== false) return;
   if (!contact.display_name && follow !== false) {
     const { data: secret, error } = await db.from("channel_secrets").select("access_token_enc, meta").eq("channel_id", channel.id).maybeSingle();
     if (error) throw new Error(`無法讀取帳號設定：${error.message}`);
@@ -714,6 +717,15 @@ async function handleMessage(
       .filter("payload->>reply_to", "eq", replyTo)
       .limit(1);
     if (replied && replied.length > 0) return processed(contact.id, "這則訊息已經回覆過");
+  }
+
+  // 0. 粉絲在活動頁選了用 LINE 領取，傳來一次性代碼
+  if (channel.platform === "line" && channel.mode === "live" && event.kind === "message") {
+    const replies = await claimByLine(db, contact, text, sentAt);
+    if (replies) {
+      await queue(db, batch, contact, replies.map((message) => ({ kind: "dm" as const, message, source: "system" as const })), replyAt, replyTo);
+      return processed(contact.id, "從活動頁用 LINE 領取");
+    }
   }
 
   // 1. 顧客點了按鈕或快速回覆：接到該選項指向的步驟

@@ -46,6 +46,7 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
   }
   if (!row) notFound();
   const content = pageContentSchema.parse(row.content);
+  const { data: line } = await ctx.db.from("channels").select("id, name, status").eq("workspace_id", ctx.workspace.id).eq("platform", "line").eq("mode", "live").order("created_at");
   return (
     <>
       <header className="mb-6">
@@ -67,7 +68,9 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
           tags: row.tags.join("，"),
           endsAt: toTaipeiInput(row.ends_at),
           url: `${appUrl()}/p/${row.slug}`,
+          lineChannelId: row.line_channel_id ?? "",
         }}
+        lineChannels={(line ?? []).map((c) => ({ id: c.id, name: c.name, ready: c.status === "connected" }))}
       />
     </>
   );

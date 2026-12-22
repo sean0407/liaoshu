@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
+import { claimLinkAction, startLineEntryAction, submitEntryAction } from "@/app/actions/public-page";
 import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
 import type { Linked } from "@/lib/pages/contact-link";
 import { deadlineText } from "@/lib/pages/deadline";
 import { quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
+import type { LineInvite } from "@/lib/pages/line-entry";
 import { PLATFORM_NAME } from "@/lib/platforms";
+import { LineInviteCard } from "./line-invite";
 
 // 粉絲看到的活動頁：整頁就是一段對話。主辦人在左邊說話，粉絲的回答在右邊。
 // 編輯器的預覽用同一個元件，差別只在不會真的送出。
@@ -99,6 +101,11 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   const [pending, startTransition] = useTransition();
   const [claimed, setClaimed] = useState<Linked | null>(null);
   const [notMe, setNotMe] = useState(false);
+  const [byEmail, setByEmail] = useState(false);
+  /** 選了 LINE 之後拿到的代碼；預覽不會真的產生 */
+  const [invite, setInvite] = useState<LineInvite | "preview" | null>(null);
+  const line = page.line && !byEmail;
+  const wording = page.draw ? { ask: text.line.drawAsk, submit: text.line.drawSubmit } : { ask: text.line.ask(page.giftName), submit: text.line.submit };
   const from = notMe ? undefined : (claimed ?? linked);
 
   // 從留言後的私訊過來：領走網址上的一次性代碼，再從網址拿掉，轉傳網址時才不會帶到別人那裡。
@@ -122,7 +129,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   const result = page.quiz && done ? page.quiz.results[quizResult(page.quiz.scores, answered, page.quiz.results.length)] : undefined;
 
   // 對話往下長時跟著捲到最新的一句；剛打開頁面時不捲。
-  const progress = `${answered.length}:${sentTo ?? ""}`;
+  const progress = `${answered.length}:${sentTo ?? ""}:${invite ? "line" : ""}:${line}`;
   const seenProgress = useRef(progress);
   useEffect(() => {
     if (progress === seenProgress.current) return;
@@ -133,12 +140,12 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
     const scroller = end.current?.closest("[data-fan-scroll]");
     const smooth = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     // 剛出現測驗結果時停在結果開頭，不要一路捲到表單，結果才看得到。
-    const card = sentTo ? null : resultCard.current;
+    const card = sentTo || invite || byEmail ? null : resultCard.current;
     if (card && scroller) scroller.scrollTo({ top: card.offsetTop - 16, behavior: smooth });
     else if (card) card.scrollIntoView({ block: "start", behavior: smooth });
     else if (scroller) scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth });
     else end.current?.scrollIntoView({ block: "end", behavior: smooth });
-  }, [progress, sentTo]);
+  }, [progress, sentTo, invite, byEmail]);
 
   function send() {
     setError(null);
@@ -154,6 +161,37 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
       else setError(result.error);
     });
   }
+
+  function openLine() {
+    setError(null);
+    if (preview) return setInvite("preview");
+    startTransition(async () => {
+      const result = await startLineEntryAction({ slug: page.slug, revision: page.revision, picks: answered, from: from?.ref }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (result.ok) setInvite(result.invite);
+      else setError(result.error);
+    });
+  }
+
+  const linkedNote = from ? (
+    <p className="fan-soft">
+      {text.linked(page.organizer, PLATFORM_NAME[from.platform], from.name)}{" "}
+      <button type="button" className="fan-link" disabled={pending} onClick={() => setNotMe(true)}>
+        {text.notMe}
+      </button>
+    </p>
+  ) : null;
+  const dataNote = (detail: string) => (
+    <details className="fan-details">
+      <summary>{text.consentMore}</summary>
+      <p>
+        {detail}{" "}
+        <a href="/privacy" target="_blank" rel="noopener">
+          {text.privacy}
+        </a>
+      </p>
+    </details>
+  );
+  const outcome = preview && (page.draw ? <DrawJoined page={page} thanks={preview.thanks} /> : <GiftBubble text={text} giftName={page.giftName} thanks={preview.thanks} giftUrl={preview.giftUrl} />);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -183,7 +221,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
           {i < answered.length ? (
             <div className="fan-reply fan-in">
               <p className="fan-bubble fan-bubble-me">{question.options[answered[i]]}</p>
-              {!sentTo && !pending ? (
+              {!sentTo && !invite && !pending ? (
                 <button type="button" className="fan-link" onClick={() => setPicks(answered.slice(0, i))}>
                   {text.change}
                 </button>
@@ -211,11 +249,52 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
 
       {done ? (
         <Host fresh={page.questions.length > 0}>
-          <p id={`${fieldId}-ask`}>{page.draw ? text.draw.askEmail : text.askEmail(page.giftName)}</p>
+          <p id={`${fieldId}-ask`}>{line ? wording.ask : page.draw ? text.draw.askEmail : text.askEmail(page.giftName)}</p>
         </Host>
       ) : null}
 
-      {done && !sentTo ? (
+      {done && line && !invite ? (
+        <div ref={setLatest} role="group" aria-labelledby={`${fieldId}-ask`} tabIndex={-1} className="fan-form fan-in fan-stop">
+          {linkedNote}
+          {error ? <FanError>{text.errors[error]}</FanError> : null}
+          <button type="button" className="fan-button" disabled={pending} onClick={openLine}>
+            {pending ? text.line.preparing : wording.submit}
+          </button>
+          <p className="fan-soft">{text.line.consent(page.organizer)}</p>
+          {dataNote(text.line.consentDetail(page.organizer, BRAND.name))}
+          <button
+            type="button"
+            className="fan-link self-start"
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              setByEmail(true);
+            }}
+          >
+            {text.line.useEmail}
+          </button>
+        </div>
+      ) : null}
+
+      {invite === "preview" ? (
+        <>
+          <p className="fan-aside">{text.previewLine}</p>
+          {outcome}
+        </>
+      ) : invite ? (
+        <div role="status" ref={setLatest} tabIndex={-1} className="fan-form fan-in fan-stop">
+          <Host>
+            <p>{(page.draw ? text.line.drawReady : text.line.ready)(invite.name)}</p>
+            <p className="fan-soft mt-2">{text.line.readyHint}</p>
+          </Host>
+          <LineInviteCard invite={invite} text={text} />
+          <button type="button" className="fan-link self-start" onClick={() => setInvite(null)}>
+            {text.back}
+          </button>
+        </div>
+      ) : null}
+
+      {done && !line && !sentTo ? (
         <form onSubmit={submit} ref={setLatest} aria-labelledby={`${fieldId}-ask`} tabIndex={-1} className="fan-form fan-in fan-stop">
           <label className="sr-only" htmlFor={`${fieldId}-email`}>
             {text.emailLabel}
@@ -242,27 +321,25 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
             <input type="checkbox" checked={consent} disabled={pending} onChange={(e) => setConsent(e.target.checked)} />
             <span>{text.consent(page.organizer)}</span>
           </label>
-          {from ? (
-            <p className="fan-soft">
-              {text.linked(page.organizer, PLATFORM_NAME[from.platform], from.name)}{" "}
-              <button type="button" className="fan-link" disabled={pending} onClick={() => setNotMe(true)}>
-                {text.notMe}
-              </button>
-            </p>
-          ) : null}
-          <details className="fan-details">
-            <summary>{text.consentMore}</summary>
-            <p>
-              {text.consentDetail(page.organizer, BRAND.name)}{" "}
-              <a href="/privacy" target="_blank" rel="noopener">
-                {text.privacy}
-              </a>
-            </p>
-          </details>
+          {linkedNote}
+          {dataNote(text.consentDetail(page.organizer, BRAND.name))}
           {error ? <FanError>{text.errors[error]}</FanError> : null}
           <button type="submit" className="fan-button" disabled={pending}>
             {pending ? text.sending : page.draw ? text.draw.submit : text.submit}
           </button>
+          {page.line ? (
+            <button
+              type="button"
+              className="fan-link self-start"
+              disabled={pending}
+              onClick={() => {
+                setError(null);
+                setByEmail(false);
+              }}
+            >
+              {text.line.useLine}
+            </button>
+          ) : null}
         </form>
       ) : null}
 
@@ -274,11 +351,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
           {preview ? (
             <>
               <p className="fan-aside">{text.previewSent}</p>
-              {page.draw ? (
-                <DrawJoined page={page} thanks={preview.thanks} />
-              ) : (
-                <GiftBubble text={text} giftName={page.giftName} thanks={preview.thanks} giftUrl={preview.giftUrl} />
-              )}
+              {outcome}
             </>
           ) : (
             <>

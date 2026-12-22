@@ -4,7 +4,7 @@ import type { OutMessage } from "../flow/runner";
 import { LINE_BATCH, sendLine, type LineCredentials } from "../line/client";
 import { lineCredentials } from "../line/credentials";
 import { sendOutgoing, type Outgoing, type SendResult } from "../meta/client";
-import type { MetaPlatform, Platform } from "../platforms";
+import { channelActive, type MetaPlatform, type Platform } from "../platforms";
 import type { Db } from "../db/client";
 import { pageOpen, personalPageUrl } from "../pages/contact-link";
 import { hasRoom } from "../subrequests";
@@ -55,7 +55,7 @@ async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | nul
     .select("id, platform, mode, status, external_id")
     .eq("id", channelId)
     .maybeSingle();
-  if (!channel || channel.status !== "connected") return null;
+  if (!channel || !channelActive(channel)) return null;
   if (channel.mode === "simulated") {
     return { id: channel.id, platform: channel.platform as Platform, mode: channel.mode, externalId: channel.external_id, token: null };
   }
@@ -79,8 +79,8 @@ const RETRY_AFTER_MS = 2 * 60 * 1000;
 
 /** 一次呼叫最多送幾則（避免單次請求跑太久，剩下的由排程補送） */
 const MAX_PER_CALL = 30;
-/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、看活動還開不開、建立一次性連結、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
-const MESSAGE_COST = 9;
+/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、看活動還開不開、建立一次性連結、送出（格式不被接受或權杖過期時會再送一次）、寫結果、標記帳號中斷 */
+const MESSAGE_COST = 12;
 
 /**
  * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
@@ -175,10 +175,20 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
       // 同一次回覆的幾則一起送，只算一則額度
       if (reply) {
         const { data: more, error } = await db.rpc("claim_message_batch", { p_first: row.id, p_limit: LINE_BATCH - 1 });
-        if (error) console.error("[line] 無法一起送出：", error.message);
+        if (error) {
+          // 不知道後面幾則有沒有一起領到：先不送，全部放回去排隊，免得只送出第一則、其他的卡住。
+          const status = row.attempts < MAX_ATTEMPTS ? "queued" : "failed";
+          await db
+            .from("messages")
+            .update({ status, error: "暫時無法送出" })
+            .eq("contact_id", contactId)
+            .eq("status", "sending")
+            .filter("payload->reply->>token", "eq", reply.token);
+          throw new Error(`無法一起送出：${error.message}`);
+        }
         rows.push(...((more ?? []) as (QueuedRow & { created_at: string })[]).sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at)));
       }
-      result = await sendLine(channel.line!, contact.external_user_id, rows.map(messageOf), { id: row.id, replyToken });
+      result = await sendLine(channel.line!, contact.external_user_id, rows.map(messageOf), { id: row.id, replyToken, push: contact.is_follower !== false });
     } else {
       result = await sendOutgoing({ platform: channel.platform as MetaPlatform, externalId: channel.externalId }, channel.token!, outgoing);
     }

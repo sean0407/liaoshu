@@ -78,8 +78,8 @@ export async function connectLine(db: Db, workspace: { id: string; channels: num
   return checkLine(db, workspace.id, id);
 }
 
-/** 設定接收網址、確認已開啟、請 LINE 實際送一次。全部通過才標成已連結。replace：同意把原本接的工具換掉。 */
-export async function checkLine(db: Db, workspaceId: string, id: string, replace = false): Promise<LineResult> {
+/** 設定接收網址、確認已開啟、請 LINE 實際送一次。全部通過才標成已連結。replace：同意換掉的那個工具（畫面上看到的網域）。 */
+export async function checkLine(db: Db, workspaceId: string, id: string, replace: string | null = null): Promise<LineResult> {
   const { data: channel, error } = await db
     .from("channels")
     .select("id, name, channel_secrets (access_token_enc, meta)")
@@ -116,11 +116,13 @@ export async function checkLine(db: Db, workspaceId: string, id: string, replace
   if (!endpoint.ok && endpoint.error.status !== 404) return fail(trouble(endpoint.error));
   if (!endpoint.ok || endpoint.data.endpoint !== url) {
     const other = endpoint.ok && endpoint.data.endpoint ? hostOf(endpoint.data.endpoint) : null;
-    if (other && !replace) return finish({ checks: [], otherTool: other });
+    // 看到提示之後又被改接到別的工具，就再問一次
+    if (other && other !== replace) return finish({ checks: [], otherTool: other });
     const put = await lineRequest("PUT", "/v2/bot/channel/webhook/endpoint", { token: token.data, json: { endpoint: url } });
     if (!put.ok) return put.error.transient ? fail(text.problems.busy) : finish({ checks: [{ step: "endpoint", problem: text.problems.endpoint(put.error.message) }], otherTool: null });
     endpoint = await read();
     if (!endpoint.ok) return fail(trouble(endpoint.error));
+    if (endpoint.data.endpoint !== url) return finish({ checks: [{ step: "endpoint", problem: text.problems.endpoint(hostOf(endpoint.data.endpoint)) }], otherTool: null });
   }
   const test = await lineRequest<{ success: boolean; reason?: string; statusCode?: number }>("POST", "/v2/bot/channel/webhook/test", { token: token.data, json: { endpoint: url } });
   if (!test.ok && test.error.transient) return fail(text.problems.busy);
