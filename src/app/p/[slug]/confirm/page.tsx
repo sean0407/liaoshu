@@ -5,7 +5,7 @@ import { cache } from "react";
 import { ClaimGift } from "@/components/pages/claim-gift";
 import { fanText } from "@/i18n/fan";
 import { getPublicPage } from "@/lib/pages/entries";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 const load = cache(async (slug: string) => {
   await connection();

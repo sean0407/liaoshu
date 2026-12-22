@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { AdminDb } from "../supabase/admin";
+import type { Db } from "../db/client";
 
 // Meta 資料刪除請求（Data Deletion Request Callback）。
 // 使用者在 Facebook 的「應用程式與網站」移除這個 App 並要求刪除資料時，Meta 會 POST 一個 signed_request 過來。
@@ -53,7 +53,7 @@ export function newConfirmationCode(): string {
 export const CONFIRMATION_CODE_PATTERN = /^[0-9a-f]{24}$/;
 
 /** 建立一筆刪除請求並立刻處理。回傳確認碼。處理失敗時請求會留在「處理中」，由排程重試。 */
-export async function requestDeletion(db: AdminDb, fbUserId: string): Promise<string> {
+export async function requestDeletion(db: Db, fbUserId: string): Promise<string> {
   const code = newConfirmationCode();
   const { data, error } = await db
     .from("data_deletion_requests")
@@ -73,7 +73,7 @@ export async function requestDeletion(db: AdminDb, fbUserId: string): Promise<st
  * 刪除這位 Facebook 使用者授權連結的所有社群帳號，並把請求標記為完成。
  * 只刪請求當時已經存在的授權：使用者在請求之後重新連結的帳號不受影響。
  */
-export async function completeDeletion(db: AdminDb, requestId: string): Promise<number> {
+export async function completeDeletion(db: Db, requestId: string): Promise<number> {
   const { data: request, error } = await db
     .from("data_deletion_requests")
     .select("id, fb_user_id, status, created_at")
@@ -113,7 +113,7 @@ export async function completeDeletion(db: AdminDb, requestId: string): Promise<
 }
 
 /** 排程用：補做還沒完成的刪除請求 */
-export async function processPendingDeletions(db: AdminDb): Promise<number> {
+export async function processPendingDeletions(db: Db): Promise<number> {
   const { data: pending } = await db
     .from("data_deletion_requests")
     .select("id")

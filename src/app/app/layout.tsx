@@ -32,7 +32,9 @@ async function WorkspaceBadge() {
   );
 }
 
-export default function AppLayout({ children }: LayoutProps<"/app">) {
+export default async function AppLayout({ children }: LayoutProps<"/app">) {
+  // 在開始傳送畫面之前就把沒登入的人導走。換頁時外框不會重跑，所以每一頁自己也要呼叫 requireContext()。
+  await requireContext();
   return (
     <div className="flex flex-1 flex-col md:flex-row">
       <aside className="border-line bg-surface md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col md:border-r border-b md:border-b-0">

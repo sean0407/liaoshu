@@ -33,7 +33,7 @@ function Usage({ label, used, limit }: { label: string; used: number; limit: num
 async function Content() {
   const ctx = await requireContext();
   const since = monthStartIso();
-  const db = ctx.supabase;
+  const db = ctx.db;
   const count = (query: PromiseLike<{ count: number | null }>) => query.then((r) => r.count ?? 0);
 
   const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, needsHuman, recent, fans, pages] = await Promise.all([
@@ -164,7 +164,7 @@ async function Content() {
       <div className="grid gap-6 md:grid-cols-[1.6fr_1fr]">
         <section>
           <h2 className="section-title mb-2">最近觸發的留言</h2>
-          <div className="panel overflow-x-auto">
+          <div className="panel relative overflow-x-auto">
             {recent.length === 0 ? (
               <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有留言觸發活動。</p>
             ) : (

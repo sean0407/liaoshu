@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -5,7 +6,7 @@ import { requireContext } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { exchangeCode, fetchUserId, listManagedPages, metaConfigured, subscribePage } from "@/lib/meta/oauth";
 import { withinLimit } from "@/lib/plans";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 // Facebook 授權完成後導回這裡：把使用者勾選的粉專與其 Instagram 專業帳號連進工作區。
 
@@ -18,9 +19,8 @@ function sameState(a: string | null, b: string | undefined): boolean {
 
 export async function GET(request: Request) {
   const ctx = await requireContext();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const back = (result: string, extra: Record<string, string> = {}) => {
-    const url = new URL(`${appUrl}/app/channels`);
+    const url = new URL(`${appUrl()}/app/channels`);
     url.searchParams.set("meta", result);
     for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
     return NextResponse.redirect(url);

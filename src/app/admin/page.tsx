@@ -183,7 +183,7 @@ async function Content() {
         </p>
       ) : null}
 
-      <section className="panel overflow-x-auto">
+      <section className="panel relative overflow-x-auto">
         {workspaces.length === 0 ? (
           <p className="muted px-5 py-8 text-center">還沒有任何工作區。</p>
         ) : (
@@ -242,7 +242,7 @@ async function Content() {
         ) : aiRows.length === 0 ? (
           <p className="panel muted px-5 py-8 text-center">本月還沒有 AI 呼叫紀錄。</p>
         ) : (
-          <div className="panel overflow-x-auto">
+          <div className="panel relative overflow-x-auto">
             <table className="table">
               <thead>
                 <tr>

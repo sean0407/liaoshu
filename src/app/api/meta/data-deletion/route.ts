@@ -1,5 +1,6 @@
+import { appUrl } from "@/lib/app-url";
 import { parseSignedRequest, requestDeletion } from "@/lib/meta/deletion";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 // Meta 資料刪除回呼：在 Meta 開發者後台「設定 → 基本資料 → 資料刪除」填
 // https://<你的網域>/api/meta/data-deletion
@@ -20,6 +21,5 @@ export async function POST(request: Request) {
   if (!parsed) return Response.json({ error: "invalid signed_request" }, { status: 400 });
 
   const code = await requestDeletion(adminDb(), parsed.user_id);
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
-  return Response.json({ url: `${appUrl}/data-deletion?code=${code}`, confirmation_code: code });
+  return Response.json({ url: `${appUrl()}/data-deletion?code=${code}`, confirmation_code: code });
 }

@@ -4,7 +4,7 @@ import { retryPendingEvents } from "@/lib/engine/process";
 import { processPendingDeletions } from "@/lib/meta/deletion";
 import { purgePageLeftovers } from "@/lib/pages/entries";
 import { purgeExpiredRecords } from "@/lib/retention";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 // 排程補救：重試沒處理完的事件、補送卡在佇列的訊息、補做沒完成的資料刪除請求，並清掉過期的紀錄。
 // 建議每分鐘呼叫一次，請求要帶 Authorization: Bearer <CRON_SECRET>。

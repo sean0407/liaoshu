@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { ContactEmail, LegalPage } from "@/components/legal-page";
 import { BRAND } from "@/lib/brand";
 import { CONFIRMATION_CODE_PATTERN } from "@/lib/meta/deletion";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 export const metadata: Metadata = { title: "資料刪除說明" };
 

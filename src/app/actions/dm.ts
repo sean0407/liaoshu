@@ -27,7 +27,7 @@ export async function createDmRuleAction(_prev: ActionState, formData: FormData)
   if (cleanKeywords(keywords).length === 0) return fail("請至少填一個關鍵字。");
 
   const ctx = await requireContext();
-  const { error } = await ctx.supabase.from("dm_rules").insert({
+  const { error } = await ctx.db.from("dm_rules").insert({
     workspace_id: ctx.workspace.id,
     channel_id: parsed.data.channelId,
     name: parsed.data.name,
@@ -43,7 +43,7 @@ export async function createDmRuleAction(_prev: ActionState, formData: FormData)
 export async function setDmRuleStatusAction(id: string, status: "active" | "paused"): Promise<ActionState> {
   if (!z.string().uuid().safeParse(id).success) return fail("找不到這條規則。");
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase.from("dm_rules").update({ status }).eq("id", id).select("id");
+  const { data, error } = await ctx.db.from("dm_rules").update({ status }).eq("id", id).select("id");
   if (error || !data || data.length === 0) return fail("無法更新規則，請稍後再試。");
   revalidatePath("/app/dm");
   return done();
@@ -52,7 +52,7 @@ export async function setDmRuleStatusAction(id: string, status: "active" | "paus
 export async function deleteDmRuleAction(id: string): Promise<ActionState> {
   if (!z.string().uuid().safeParse(id).success) return fail("找不到這條規則。");
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase.from("dm_rules").delete().eq("id", id).select("id");
+  const { data, error } = await ctx.db.from("dm_rules").delete().eq("id", id).select("id");
   if (error || !data || data.length === 0) return fail("無法刪除規則，請稍後再試。");
   revalidatePath("/app/dm");
   return done("已刪除規則。");

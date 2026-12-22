@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
 
   const lines = [csvLine(HEADER)];
   for (let offset = 0; offset < MAX_ROWS; offset += BATCH) {
-    let query = ctx.supabase
+    let query = ctx.db
       .from("contacts")
       .select(
         "external_user_id, username, display_name, email, phone, tags, is_follower, last_inbound_at, created_at, channels (name, platform, mode)",

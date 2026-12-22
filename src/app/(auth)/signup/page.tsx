@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CredentialsForm } from "@/components/auth-form";
+import { getSession } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "免費註冊" };
 
-export default function SignupPage() {
+export default async function SignupPage() {
+  if (await getSession()) redirect("/app");
   return (
     <>
       <h1 className="section-title mb-1 text-lg">建立帳號</h1>

@@ -1,0 +1,37 @@
+# 本機與 GitHub Actions 共用的開發環境：Postgres、PostgREST（和 Neon Data API 相容）、測試信箱。
+# 啟動：npm run setup。這裡的密碼只給本機用，埠只開在 127.0.0.1。
+name: liaoshu
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: liaoshu
+    ports: ["127.0.0.1:55622:5432"]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./db/local/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # 初始化期間只開 unix socket，用 TCP 檢查才不會太早判定成功
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "liaoshu"]
+      interval: 1s
+      retries: 60
+  api:
+    image: postgrest/postgrest:v16.8
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:local@db:5432/liaoshu
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_MAX_ROWS: 1000
+      PGRST_JWT_SECRET: "@/etc/jwks.json"
+      PGRST_JWT_AUD: liaoshu-db
+    volumes: ["./db/local/jwks.json:/etc/jwks.json:ro"]
+    ports: ["127.0.0.1:55621:3000"]
+    restart: on-failure
+  mail:
+    image: axllent/mailpit:v1.35
+    ports: ["127.0.0.1:55624:8025", "127.0.0.1:55628:1025"]
+volumes:
+  data:

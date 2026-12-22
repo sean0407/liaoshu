@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <h1 className="page-title">{title}</h1>
         {description ? <p className="muted mt-1 max-w-2xl text-[0.93rem]">{description}</p> : null}
       </div>

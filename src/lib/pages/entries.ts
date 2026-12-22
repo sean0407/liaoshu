@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { z } from "zod";
 import { deadlineText } from "./deadline";
 import { fanText, type FanErrorCode } from "@/i18n/fan";
@@ -8,17 +8,18 @@ import { BRAND } from "../brand";
 import { mailAddress } from "../email/address";
 import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
-import type { AdminDb } from "../supabase/admin";
+import type { Db } from "../db/client";
+import { allow, ipBucket, limitKey, takeAll } from "../rate-limit";
 import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
-import { SLUG } from "./visible";
 
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。
 
 const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content" as const;
+const SLUG = /^[a-z0-9]{6,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-async function loadPage(db: AdminDb, column: "slug" | "id", value: string) {
+async function loadPage(db: Db, column: "slug" | "id", value: string) {
   const { data, error } = await db.from("activity_pages").select(PAGE_COLUMNS).eq(column, value).maybeSingle();
   if (error) throw new Error(`無法讀取活動頁：${error.message}`);
   // 草稿等於不存在：沒上線前外人打不開。
@@ -32,7 +33,7 @@ const isOpen = (page: { status: string; ends_at: string | null }, now: Date) =>
   page.status === "live" && (!page.ends_at || Date.parse(page.ends_at) > now.getTime());
 
 /** 給公開頁用。草稿與不存在都回傳 null；暫停或過期時 open 為 false。 */
-export async function getPublicPage(db: AdminDb, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean } | null> {
+export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean } | null> {
   if (!SLUG.test(slug)) return null;
   const row = await loadPage(db, "slug", slug);
   return row ? { page: toPublicPage(row), open: isOpen(row, now) } : null;
@@ -53,46 +54,6 @@ const WORKSPACE_DAY_LIMIT = { window: 86400, max: 5000 };
 /** 同一個來源每天能用掉單一商家多少封，免得一個人就把整個商家的額度用完 */
 const IP_WORKSPACE_DAY_LIMIT = { window: 86400, max: 1000 };
 
-/** IP 與 Email 只存加了密鑰的雜湊，資料庫外流也推不回原值 */
-export function limitKey(kind: string, value: string): string {
-  const secret = process.env.TOKEN_ENCRYPTION_KEY;
-  if (!secret) throw new Error("TOKEN_ENCRYPTION_KEY is not set");
-  return `${kind}:${createHmac("sha256", `rate-limit:${secret}`).update(value).digest("base64url")}`;
-}
-
-/** IPv6 使用者拿得到整段位址，只看前 64 位元，換位址也算同一個來源 */
-export function ipBucket(ip: string): string {
-  if (!ip.includes(":") || ip.toLowerCase().startsWith("::ffff:")) return ip.replace(/^::ffff:/i, "");
-  const [head, tail = ""] = ip.toLowerCase().split("%")[0].split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const full = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
-  return full.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, "")).join(":");
-}
-
-async function allow(db: AdminDb, key: string, limit: { window: number; max: number }): Promise<boolean> {
-  const { data, error } = await db.rpc("hit_rate_limit", { p_key: key, p_window_seconds: limit.window, p_max: limit.max });
-  if (error) throw new Error(`無法檢查次數限制：${error.message}`);
-  return data === true;
-}
-
-type Quota<Name extends string> = { name: Name; key: string; limit: { window: number; max: number } };
-
-/** 全部在上限內才一起扣，回傳退還用的函式；任何一項超過就都不扣，回傳那一項的名稱。 */
-async function takeAll<Name extends string>(db: AdminDb, quotas: Quota<Name>[]): Promise<{ over: Name } | { over: null; release: () => Promise<void> }> {
-  const keys = quotas.map((q) => q.key);
-  const { data, error } = await db
-    .rpc("take_rate_limits", { p_keys: keys, p_windows: quotas.map((q) => q.limit.window), p_maxes: quotas.map((q) => q.limit.max) })
-    .single();
-  if (error) throw new Error(`無法檢查次數限制：${error.message}`);
-  if (data.exceeded) return { over: quotas[data.exceeded - 1].name };
-  const release = async () => {
-    const { error } = await db.rpc("release_rate_limits", { p_keys: keys, p_window_starts: data.window_starts });
-    if (error) console.error("[pages] 無法還回寄信次數：", error.message);
-  };
-  return { over: null, release };
-}
-
 /** 粉絲填的信箱，整理成比對與寄送用的寫法；格式不對時回傳 null */
 export function entryEmail(input: string): string | null {
   const value = normalizeEmail(input);
@@ -111,7 +72,7 @@ export type EntryInput = {
   website: string;
 };
 
-export type EntryDeps = { db: AdminDb; send: SendEmail; ip: string; now?: Date };
+export type EntryDeps = { db: Db; send: SendEmail; ip: string; now?: Date };
 export type EntryResult = { ok: true; email: string } | { ok: false; error: FanErrorCode };
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -227,7 +188,7 @@ export type Gift = z.infer<typeof giftSchema> & { again: boolean };
 export type ConfirmResult = { ok: true; gift: Gift } | { ok: false; error: FanErrorCode };
 
 /** 粉絲按下信裡的確認：進粉絲名單，並拿到禮物內容。活動之後才結束也照樣給。 */
-export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: AdminDb): Promise<ConfirmResult> {
+export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: Db): Promise<ConfirmResult> {
   if (!TOKEN.test(token) || !SLUG.test(slug)) return { ok: false, error: "link" };
   const { data, error } = await db.rpc("confirm_page_entry", { p_token_hash: hashToken(token), p_slug: slug }).single();
   if (error) throw new Error(`無法驗證活動紀錄：${error.message}`);
@@ -247,7 +208,7 @@ export async function confirmEntry({ slug, token }: { slug: string; token: strin
 }
 
 /** 沒驗證的送出紀錄只留 7 天，過期的次數限制一併清掉 */
-export async function purgePageLeftovers(db: AdminDb, now = new Date()): Promise<number> {
+export async function purgePageLeftovers(db: Db, now = new Date()): Promise<number> {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
   const entries = await db.from("page_entries").delete({ count: "exact" }).is("confirmed_at", null).lt("created_at", daysAgo(7));
   if (entries.error) throw new Error(entries.error.message);

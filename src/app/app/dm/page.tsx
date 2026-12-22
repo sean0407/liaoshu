@@ -55,7 +55,7 @@ function AiUsage({ used, limit, planName }: { used: number; limit: number; planN
 
 async function Content() {
   const ctx = await requireContext();
-  const db = ctx.supabase;
+  const db = ctx.db;
 
   const [channelsResult, flowsResult, rulesResult, usage] = await Promise.all([
     db
@@ -127,7 +127,7 @@ async function Content() {
               </EmptyState>
             ) : (
               <>
-                <div className="panel mb-5 overflow-x-auto">
+                <div className="panel relative mb-5 overflow-x-auto">
                   {rules.length === 0 ? (
                     <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有私訊規則。用下方的表單新增第一條。</p>
                   ) : (

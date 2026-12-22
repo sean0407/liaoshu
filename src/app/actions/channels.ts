@@ -7,7 +7,7 @@ import { requireContext } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { unsubscribePage } from "@/lib/meta/oauth";
 import { MAX_SIMULATED_CHANNELS } from "@/lib/plans";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 import { done, fail, splitList, type ActionState } from "./types";
 
 const simulated = z.object({
@@ -20,7 +20,7 @@ export async function createSimulatedChannelAction(_prev: ActionState, formData:
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const ctx = await requireContext();
 
-  const { count, error: countError } = await ctx.supabase
+  const { count, error: countError } = await ctx.db
     .from("channels")
     .select("id", { count: "exact", head: true })
     .eq("workspace_id", ctx.workspace.id)
@@ -44,7 +44,7 @@ export async function createSimulatedChannelAction(_prev: ActionState, formData:
 export async function removeChannelAction(channelId: string): Promise<ActionState> {
   const ctx = await requireContext();
   // 先用登入者身分確認這個帳號屬於自己的工作區。
-  const { data: channel } = await ctx.supabase
+  const { data: channel } = await ctx.db
     .from("channels")
     .select("id, platform, mode, external_id")
     .eq("id", channelId)
@@ -104,7 +104,7 @@ export async function saveAiSettingsAction(_prev: ActionState, formData: FormDat
   });
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from("channels")
     .update({
       ai_enabled: parsed.data.enabled,

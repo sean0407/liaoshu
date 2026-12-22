@@ -7,7 +7,7 @@ import { decodePayload } from "@/lib/flow/types";
 import { parseWebhook } from "@/lib/meta/webhook";
 import { simulateComment, simulateMessage, simulatePostback, type SimUser } from "@/lib/sim";
 import { SIM_USERS } from "@/lib/sim-users";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 import { MESSAGE_COLUMNS, toThreadMessage, type ThreadMessage } from "@/lib/thread";
 
 // 模擬器：以假顧客的身分留言、傳訊、點按鈕。事件格式與 Meta 的 Webhook 相同，
@@ -24,7 +24,7 @@ const base = z.object({ channelId: z.string().uuid(), userId: z.enum([SIM_USERS[
 async function resolve(channelId: string, userId: string) {
   const ctx = await requireContext();
   // 用登入者身分查詢，確認是自己工作區的模擬帳號。
-  const { data: channel } = await ctx.supabase
+  const { data: channel } = await ctx.db
     .from("channels")
     .select("id, platform, external_id, mode")
     .eq("id", channelId)
@@ -37,7 +37,7 @@ async function resolve(channelId: string, userId: string) {
 
 async function loadThread(channelId: string, userId: string, note: string | null = null): Promise<SimThread> {
   const ctx = await requireContext();
-  const { data: contact } = await ctx.supabase
+  const { data: contact } = await ctx.db
     .from("contacts")
     .select("id, is_follower, needs_human, tags, email, phone")
     .eq("channel_id", channelId)
@@ -45,7 +45,7 @@ async function loadThread(channelId: string, userId: string, note: string | null
     .maybeSingle();
   if (!contact) return { contact: null, messages: [], note };
 
-  const { data: rows } = await ctx.supabase
+  const { data: rows } = await ctx.db
     .from("messages")
     .select(MESSAGE_COLUMNS)
     .eq("contact_id", contact.id)

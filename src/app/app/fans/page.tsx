@@ -30,7 +30,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
   const from = isUuid(readParam(params.from)) ? readParam(params.from) : "";
   const page = readPage(params.page);
   const filtered = Boolean(q || tag || from);
-  const db = ctx.supabase;
+  const db = ctx.db;
 
   const [result, pages, tagRows] = await Promise.all([
     listFans(db, ctx.workspace.id, { q, tag, from, page }).catch((err: Error) => {

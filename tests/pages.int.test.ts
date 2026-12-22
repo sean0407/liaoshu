@@ -1,32 +1,26 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { NextRequest } from "next/server";
+import { PostgrestClient } from "@supabase/postgrest-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { deletePageAction, savePageAction, setPageStatusAction } from "@/app/actions/pages";
 import { fanText } from "@/i18n/fan";
+import { accountMail } from "@/lib/email/account-mail";
 import { MailError } from "@/lib/email/send";
 import type { Database } from "@/lib/database.types";
+import type { Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
-import { confirmEntry, entryEmail, getPublicPage, ipBucket, limitKey, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
+import { confirmEntry, entryEmail, getPublicPage, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
 import { listFans, listPages } from "@/lib/pages/lists";
 import { emailKey, pageContentSchema, resolveAnswers, type PageContent } from "@/lib/pages/types";
 import { weekStartIso } from "@/lib/plans";
-import { proxy } from "@/proxy";
+import { ipBucket, limitKey } from "@/lib/rate-limit";
+import { admin, createUser, removeUser } from "./helpers/db";
 
 // 後台動作用測試裡指定的商家身分執行，資料庫權限照樣是真的。
 const signedIn = vi.hoisted(() => ({ as: null as unknown }));
 vi.mock("@/lib/auth", () => ({ requireContext: async () => signedIn.as }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-// 活動頁到粉絲名單的完整流程，對本機 Supabase 執行（需要先 supabase start）。寄信用假的函式接住。
-
-process.loadEnvFile(".env.local");
-
-type Db = SupabaseClient<Database>;
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const options = { auth: { persistSession: false, autoRefreshToken: false } };
-const admin: Db = createClient<Database>(url, process.env.SUPABASE_SECRET_KEY!, options);
+// 活動頁到粉絲名單的完整流程，對本機資料庫 執行（需要先執行 npm run setup）。寄信用假的函式接住。
 
 const CONTENT: PageContent = pageContentSchema.parse({
   kind: "claim",
@@ -45,16 +39,10 @@ const CONTENT: PageContent = pageContentSchema.parse({
 type Tenant = { client: Db; userId: string; workspaceId: string };
 
 async function tenant(): Promise<Tenant> {
-  const email = `pages-${randomUUID().slice(0, 8)}@test.local`;
-  const password = `pw-${randomUUID()}`;
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) throw error;
-  const client = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, options);
-  const login = await client.auth.signInWithPassword({ email, password });
-  if (login.error) throw login.error;
+  const { userId, client } = await createUser("pages");
   const ws = await client.rpc("create_workspace", { p_name: "測試" });
   if (ws.error) throw ws.error;
-  return { client, userId: data.user.id, workspaceId: ws.data };
+  return { client, userId, workspaceId: ws.data };
 }
 
 async function newPage(workspaceId: string, patch: Partial<Database["public"]["Tables"]["activity_pages"]["Insert"]> = {}) {
@@ -116,7 +104,7 @@ beforeEach(() => {
 afterAll(async () => {
   for (const t of [a, b]) {
     await admin.from("workspaces").delete().eq("id", t.workspaceId);
-    await admin.auth.admin.deleteUser(t.userId);
+    await removeUser(t.userId);
   }
 });
 
@@ -393,7 +381,7 @@ describe("AC02 首頁數字", () => {
       expect((await summary(t, new Date(Date.now() + 1000).toISOString())).fresh).toBe(0);
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
-      await admin.auth.admin.deleteUser(t.userId);
+      await removeUser(t.userId);
     }
   });
 
@@ -414,7 +402,7 @@ describe("AC02 首頁數字", () => {
       expect((await summary(t)).total).toBe(1);
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
-      await admin.auth.admin.deleteUser(t.userId);
+      await removeUser(t.userId);
     }
   });
 
@@ -428,7 +416,7 @@ describe("AC02 首頁數字", () => {
       expect(await summary(t)).toEqual({ total: 1, fresh: 1, sources: [{ pageId: null, title: null, count: 1 }] });
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
-      await admin.auth.admin.deleteUser(t.userId);
+      await removeUser(t.userId);
     }
   });
 });
@@ -531,7 +519,7 @@ describe("客戶之間的隔離與權限", () => {
     const email = address();
     await join(page, email);
     await submitEntry(input(page), { db: admin, send, ip: ip() }); // 還沒驗證的
-    const anon = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, options);
+    const anon = new PostgrestClient<Database>(process.env.DATA_API_URL!); // 沒帶憑證
 
     for (const table of ["activity_pages", "people", "contact_points"] as const) {
       expect((await b.client.from(table).select("id").eq("workspace_id", a.workspaceId)).data).toEqual([]);
@@ -609,7 +597,7 @@ describe("刪除粉絲與確認同時發生", () => {
 });
 
 describe("後台的活動動作", () => {
-  const as = (t: Tenant) => void (signedIn.as = { supabase: t.client, workspace: { id: t.workspaceId } });
+  const as = (t: Tenant) => void (signedIn.as = { db: t.client, workspace: { id: t.workspaceId } });
   const statusOf = async (id: string) => (await admin.from("activity_pages").select("status").eq("id", id).maybeSingle()).data?.status;
 
   it("草稿不能直接變成暫停；上線與暫停可以來回切換；過期的不能上線", async () => {
@@ -678,7 +666,7 @@ describe("後台的活動列表與粉絲名單", () => {
       expect(await listPages(t.client, t.workspaceId, 6), "超出範圍也要有總數，才知道最後一頁").toEqual({ rows: [], total: 201 });
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
-      await admin.auth.admin.deleteUser(t.userId);
+      await removeUser(t.userId);
     }
   });
 
@@ -712,37 +700,19 @@ describe("後台的活動列表與粉絲名單", () => {
       expect((await listFans(b.client, t.workspaceId, all)).total).toBe(0);
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
-      await admin.auth.admin.deleteUser(t.userId);
+      await removeUser(t.userId);
     }
   });
 });
 
 describe("信件", () => {
-  it("三封信都設定手機縮放，字不會縮小；品牌名稱是聊熟", async () => {
+  it("每封信都設定手機縮放，字不會縮小；品牌名稱是聊熟", async () => {
     const page = await newPage(a.workspaceId);
     mails = [];
     await submitEntry(input(page), { db: admin, send, ip: ip() });
-    const auth = ["confirmation", "recovery"].map((name) => readFileSync(`supabase/templates/${name}.html`, "utf8"));
+    const auth = (["email", "recovery", "exists"] as const).map((kind) => accountMail("a@example.test", { kind, link: "https://example.test" }).html);
     for (const html of [mails[0].html, ...auth]) expect(html).toContain('name="viewport" content="width=device-width');
     for (const html of auth) expect(html).toContain("聊熟");
-  });
-});
-
-describe("活動網址的狀態碼", () => {
-  it("草稿與不存在的網址在頁面開始傳送前就回 404，上線與暫停的放行", async () => {
-    const [draft, live, paused] = [
-      await newPage(a.workspaceId, { status: "draft" }),
-      await newPage(a.workspaceId),
-      await newPage(a.workspaceId, { status: "paused" }),
-    ];
-    const status = async (path: string, method = "GET") => (await proxy(new NextRequest(`http://localhost:3000${path}`, { method }))).status;
-    expect(await status(`/p/${draft.slug}`)).toBe(404);
-    expect(await status(`/p/${draft.slug}/confirm`)).toBe(404);
-    expect(await status("/p/nothere123")).toBe(404);
-    expect(await status("/p/%27or1=1")).toBe(404);
-    expect(await status(`/p/${live.slug}`)).toBe(200);
-    expect(await status(`/p/${paused.slug}`)).toBe(200);
-    expect(await status(`/p/${draft.slug}`, "POST")).toBe(200); // 由動作自己回報活動已結束
   });
 });
 

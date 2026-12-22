@@ -33,29 +33,30 @@ jobs:
 
       - name: 啟動測試用資料庫並套用所有 migration
         # 5562x 落在 Linux 隨機分配的埠號範圍，先保留起來，免得偶爾被別的連線占用。
+        # .env.local 由 setup 產生，裡面都是這次測試專用的亂數。
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=55620-55629
-          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api
-
-      - name: 產生這次測試專用的環境設定
-        run: |
-          eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|PUBLISHABLE_KEY|SECRET_KEY)=')"
-          {
-            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
-            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY"
-            echo "SUPABASE_SECRET_KEY=$SECRET_KEY"
-            echo "NEXT_PUBLIC_APP_URL=http://localhost:3000"
-            echo "TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)"
-            echo "CRON_SECRET=$(openssl rand -hex 32)"
-          } > .env.local
+          npm run setup
 
       - name: 資料庫型別與 migration 一致
         run: |
-          supabase gen types typescript --local > "$RUNNER_TEMP/types.ts"
-          diff -u src/lib/database.types.ts "$RUNNER_TEMP/types.ts"
+          npm run -s db:types
+          git diff --exit-code -- src/lib/database.types.ts
 
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+      - name: 真瀏覽器測試（主要流程與每一頁的手機版面）
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens
+          path: e2e-results/
+          if-no-files-found: ignore
+          retention-days: 7

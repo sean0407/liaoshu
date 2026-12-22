@@ -17,19 +17,19 @@ const STATUS: Record<string, { label: string; className: string }> = {
 async function Content() {
   const ctx = await requireContext();
   const [{ data: campaigns }, { count: channelCount }] = await Promise.all([
-    ctx.supabase
+    ctx.db
       .from("campaigns")
       .select(
         "id, name, status, match_mode, keywords, post_scope, public_reply_enabled, flow_id, channels (name, platform, mode), flows (name)",
       )
       .order("created_at", { ascending: false })
       .limit(100),
-    ctx.supabase.from("channels").select("id", { count: "exact", head: true }),
+    ctx.db.from("channels").select("id", { count: "exact", head: true }),
   ]);
   const list = campaigns ?? [];
   const counts = await Promise.all(
     list.map((c) =>
-      ctx.supabase.from("campaign_hits").select("id", { count: "exact", head: true }).eq("campaign_id", c.id),
+      ctx.db.from("campaign_hits").select("id", { count: "exact", head: true }).eq("campaign_id", c.id),
     ),
   );
   const activeCount = list.filter((c) => c.status === "active").length;
@@ -72,7 +72,7 @@ async function Content() {
         </EmptyState>
       ) : (
         <>
-          <section className="panel overflow-x-auto">
+          <section className="panel relative overflow-x-auto">
             <table className="table">
               <thead>
                 <tr>

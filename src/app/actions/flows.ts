@@ -12,7 +12,7 @@ import { done, fail, type ActionState } from "./types";
 export async function createFlowAction(formData: FormData): Promise<void> {
   const ctx = await requireContext();
   const template = FLOW_TEMPLATES.find((t) => t.id === formData.get("template"));
-  const { data, error } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from("flows")
     .insert({
       workspace_id: ctx.workspace.id,
@@ -38,7 +38,7 @@ export async function saveFlowAction(id: string, name: string, definition: unkno
   if (!parsed.success) return fail(parsed.error.issues[0].message);
 
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from("flows")
     .update({ name: head.data.name, definition: parsed.data as unknown as NonNullable<Json> })
     .eq("id", head.data.id)
@@ -51,7 +51,7 @@ export async function saveFlowAction(id: string, name: string, definition: unkno
 export async function deleteFlowAction(id: string): Promise<ActionState> {
   if (!z.string().uuid().safeParse(id).success) return fail("找不到這個流程。");
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase.from("flows").delete().eq("id", id).select("id");
+  const { data, error } = await ctx.db.from("flows").delete().eq("id", id).select("id");
   if (error) {
     // 外鍵限制：還有活動或私訊規則在用
     if (error.code === "23503") return fail("還有活動或私訊規則正在使用這個流程，請先改用其他流程。");

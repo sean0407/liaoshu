@@ -1,19 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { contactName, contactSearchFilter, likeContains, readPage, readParam, tagArrayLiteral } from "@/lib/contact-list";
-import type { Database } from "@/lib/database.types";
+import type { Db } from "@/lib/db/client";
+import { admin, createUser, removeUser } from "./helpers/db";
 
 // 顧客名單的搜尋與標籤篩選：確認使用者輸入的特殊字元不會破壞查詢語法，也不會被當成萬用字元。
-// 後半段是整合測試，用登入者身分（受 RLS 限制）對本機 Supabase 查詢。需要先執行 supabase start。
-
-process.loadEnvFile(".env.local");
-
-type Db = SupabaseClient<Database>;
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const admin: Db = createClient<Database>(url, process.env.SUPABASE_SECRET_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
+// 後半段是整合測試，用登入者身分（受 RLS 限制）對本機資料庫查詢。需要先執行 npm run setup。
 
 describe("查詢條件的純函式", () => {
   it("LIKE 的特殊字元會被跳脫，* 改成單一字元", () => {
@@ -66,17 +58,7 @@ describe("對資料庫實際查詢", () => {
   };
 
   beforeAll(async () => {
-    const email = `contacts-${randomUUID().slice(0, 8)}@test.local`;
-    const password = `pw-${randomUUID()}`;
-    const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-    if (created.error || !created.data.user) throw new Error(created.error?.message ?? "createUser failed");
-    userId = created.data.user.id;
-
-    client = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const signIn = await client.auth.signInWithPassword({ email, password });
-    if (signIn.error) throw new Error(signIn.error.message);
+    ({ userId, client } = await createUser("contacts"));
     const ws = await client.rpc("create_workspace", { p_name: "顧客名單測試" });
     if (ws.error || !ws.data) throw new Error(ws.error?.message ?? "create_workspace failed");
     workspaceId = ws.data;
@@ -111,10 +93,7 @@ describe("對資料庫實際查詢", () => {
     if (inserted.error) throw new Error(inserted.error.message);
   });
 
-  afterAll(async () => {
-    if (workspaceId) await admin.from("workspaces").delete().eq("id", workspaceId);
-    if (userId) await admin.auth.admin.deleteUser(userId);
-  });
+  afterAll(() => removeUser(userId));
 
   async function search(q: string): Promise<string[]> {
     const { data, error } = await client.from("contacts").select("username").or(contactSearchFilter(q)!);

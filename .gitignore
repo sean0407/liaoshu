@@ -48,3 +48,9 @@ next-env.d.ts
 /.open-next/
 /.wrangler/
 .dev.vars*
+
+# 本機 PostgREST 用的公開金鑰
+/db/local/jwks.json
+
+# 瀏覽器測試的截圖與紀錄
+/e2e-results/

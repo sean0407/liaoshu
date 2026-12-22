@@ -15,7 +15,7 @@ import { decodePayload, parseFlowDefinition, parseFlowState, usesFollowerCheck, 
 import { fetchProfile, type Profile } from "../meta/client";
 import { dedupeKey, type CommentEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
 import { getPlan, SIMULATED_AI_MONTHLY } from "../plans";
-import type { AdminDb } from "../supabase/admin";
+import type { Db } from "../db/client";
 import { consumeUsage, recordAiUsage, releaseUsage } from "../usage";
 import { deliverQueued } from "./deliver";
 import { matchKeywords, pickCampaign, pickPublicReply, type CampaignRule } from "./match";
@@ -101,7 +101,7 @@ function toView(contact: ContactRow): ContactView {
 // ───────────────────────── 寫入事件 ─────────────────────────
 
 /** 把解析好的事件存進 webhook_events。重複的事件（Meta 重送）會被唯一鍵擋掉，回傳的只有新事件的 id。 */
-export async function ingestEvents(db: AdminDb, events: InboundEvent[]): Promise<string[]> {
+export async function ingestEvents(db: Db, events: InboundEvent[]): Promise<string[]> {
   if (events.length === 0) return [];
   const rows = events.map((event) => ({
     dedupe_key: dedupeKey(event),
@@ -121,7 +121,7 @@ export async function ingestEvents(db: AdminDb, events: InboundEvent[]): Promise
 
 // ───────────────────────── 處理單一事件 ─────────────────────────
 
-export async function processEvent(db: AdminDb, eventId: string, deps: EngineDeps = {}): Promise<Outcome> {
+export async function processEvent(db: Db, eventId: string, deps: EngineDeps = {}): Promise<Outcome> {
   const { data: claimed, error } = await db.rpc("claim_webhook_event", { p_id: eventId });
   if (error) throw new Error(`無法領取事件：${error.message}`);
   const row = claimed?.[0];
@@ -160,7 +160,7 @@ export async function processEvent(db: AdminDb, eventId: string, deps: EngineDep
   return outcome;
 }
 
-async function handle(db: AdminDb, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
+async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
   const { data: channel } = await db
     .from("channels")
     .select(
@@ -193,7 +193,7 @@ async function handle(db: AdminDb, event: InboundEvent, deps: EngineDeps): Promi
   }
 }
 
-async function upsertContact(db: AdminDb, channel: ChannelRow, event: InboundEvent): Promise<ContactRow> {
+async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): Promise<ContactRow> {
   const columns =
     "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at";
   const base = {
@@ -231,7 +231,7 @@ type QueueItem = {
  * 事件重試時用它判斷「這則已經回覆過」，不會重複回覆。
  */
 async function queue(
-  db: AdminDb,
+  db: Db,
   batch: Batch,
   contact: ContactRow,
   items: QueueItem[],
@@ -266,25 +266,25 @@ async function queue(
 }
 
 /** 撤回還在保留中的訊息（後續步驟失敗時用，讓事件重試不會重複送） */
-async function unqueue(db: AdminDb, ids: string[]): Promise<void> {
+async function unqueue(db: Db, ids: string[]): Promise<void> {
   if (ids.length > 0) await db.from("messages").delete().in("id", ids).eq("status", "held");
 }
 
 /** 事件處理成功：把保留中的訊息放行，交給送出佇列 */
-async function release(db: AdminDb, batch: Batch): Promise<void> {
+async function release(db: Db, batch: Batch): Promise<void> {
   if (batch.ids.length === 0) return;
   const { error } = await db.from("messages").update({ status: "queued" }).in("id", batch.ids).eq("status", "held");
   if (error) throw new Error(`無法送出訊息：${error.message}`);
 }
 
 /** 事件處理失敗：丟掉這次保留的訊息 */
-async function discard(db: AdminDb, batch: Batch): Promise<void> {
+async function discard(db: Db, batch: Batch): Promise<void> {
   await unqueue(db, batch.ids);
   batch.ids = [];
 }
 
 /** 標記為待真人處理並結束進行中的流程。和流程狀態用同一個版本號，避免被同時進來的訊息蓋掉。 */
-async function markHandoff(db: AdminDb, contact: ContactRow): Promise<void> {
+async function markHandoff(db: Db, contact: ContactRow): Promise<void> {
   const { data, error } = await db
     .from("contacts")
     .update({ needs_human: true, flow_state: null, flow_version: contact.flow_version + 1 })
@@ -299,7 +299,7 @@ async function markHandoff(db: AdminDb, contact: ContactRow): Promise<void> {
  * 清掉已失效的流程狀態。和其他流程狀態的寫入一樣比對並增加版本號：
  * 沒清成功（別的訊息先改了）就重新處理；清成功後，拿舊版本的處理程序也寫不回舊狀態。
  */
-async function clearFlowState(db: AdminDb, contact: ContactRow): Promise<ContactRow> {
+async function clearFlowState(db: Db, contact: ContactRow): Promise<ContactRow> {
   const next = contact.flow_version + 1;
   const { data, error } = await db
     .from("contacts")
@@ -316,7 +316,7 @@ async function clearFlowState(db: AdminDb, contact: ContactRow): Promise<Contact
  * 記錄顧客傳進來的留言或訊息。同一則（平台的訊息 ID 相同）只記一次，
  * 事件重試時不會在對話紀錄裡重複出現。回傳 false 代表這則之前已經記錄過。
  */
-async function recordInbound(db: AdminDb, row: Database["public"]["Tables"]["messages"]["Insert"]): Promise<boolean> {
+async function recordInbound(db: Db, row: Database["public"]["Tables"]["messages"]["Insert"]): Promise<boolean> {
   const { error } = await db.from("messages").insert(row);
   if (error && error.code !== "23505") throw new Error(`無法記錄訊息：${error.message}`);
   return !error;
@@ -324,7 +324,7 @@ async function recordInbound(db: AdminDb, row: Database["public"]["Tables"]["mes
 
 /** 把流程執行結果寫回：更新顧客資料與流程狀態，並把訊息排進佇列 */
 async function applyRun(
-  db: AdminDb,
+  db: Db,
   batch: Batch,
   contact: ContactRow,
   result: RunResult,
@@ -370,7 +370,7 @@ async function applyRun(
 }
 
 async function loadFlow(
-  db: AdminDb,
+  db: Db,
   workspaceId: string,
   flowId: string,
 ): Promise<{ id: string; def: FlowDefinition } | null> {
@@ -388,7 +388,7 @@ async function loadFlow(
 // ───────────────────────── 留言 ─────────────────────────
 
 async function handleComment(
-  db: AdminDb,
+  db: Db,
   channel: ChannelRow,
   contact: ContactRow,
   event: CommentEvent,
@@ -541,7 +541,7 @@ async function handleComment(
 
 /** 流程要判斷「是否已追蹤」時，先向平台查一次最新狀態 */
 async function refreshProfile(
-  db: AdminDb,
+  db: Db,
   channel: ChannelRow,
   contact: ContactRow,
   deps: EngineDeps,
@@ -577,7 +577,7 @@ async function refreshProfile(
 }
 
 async function handleMessage(
-  db: AdminDb,
+  db: Db,
   channel: ChannelRow,
   contactInput: ContactRow,
   event: MessageEvent | PostbackEvent,
@@ -792,7 +792,7 @@ async function handleMessage(
 // ───────────────────────── 入口 ─────────────────────────
 
 /** Webhook 與模擬器共用：寫入事件後逐一處理 */
-export async function ingestAndProcess(db: AdminDb, events: InboundEvent[], deps: EngineDeps = {}): Promise<Outcome[]> {
+export async function ingestAndProcess(db: Db, events: InboundEvent[], deps: EngineDeps = {}): Promise<Outcome[]> {
   const ids = await ingestEvents(db, events);
   const outcomes: Outcome[] = [];
   for (const id of ids) outcomes.push(await processEvent(db, id, deps));
@@ -800,7 +800,7 @@ export async function ingestAndProcess(db: AdminDb, events: InboundEvent[], deps
 }
 
 /** 排程用：重試還沒處理完或處理失敗的事件 */
-export async function retryPendingEvents(db: AdminDb, deps: EngineDeps = {}): Promise<number> {
+export async function retryPendingEvents(db: Db, deps: EngineDeps = {}): Promise<number> {
   const cutoff = new Date(Date.now() - 30_000).toISOString();
   const { data: rows } = await db
     .from("webhook_events")

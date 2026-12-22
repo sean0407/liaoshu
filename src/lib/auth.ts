@@ -3,21 +3,28 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { getPlan, type Plan } from "./plans";
-import { adminDb } from "./supabase/admin";
-import { createClient } from "./supabase/server";
+import { adminDb, userDb, type Db } from "./db/client";
+import { readSession } from "./accounts";
+import { sessionCookie } from "./session-cookie";
 
 // 資料存取的入口：所有頁面與伺服器動作都從這裡取得「目前是誰、在哪個工作區」。
 
 export const getSession = cache(async () => {
-  // 後台內容全部依登入者而定，一律在請求當下產生（不放進預先渲染的外框）。
+  // 後台內容全部依登入者而定，一律在請求當下產生。
   await connection();
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  return { supabase, user: data.user };
+  return readSession(await sessionCookie.read(), adminDb());
+});
+
+/** 沒登入就導去登入頁 */
+export const requireUser = cache(async () => {
+  const user = await getSession();
+  if (!user) redirect("/login");
+  return { user, db: userDb(user.id) };
 });
 
 export type AppContext = {
-  supabase: Awaited<ReturnType<typeof createClient>>;
+  /** 受 RLS 限制在自己工作區的連線 */
+  db: Db;
   user: { id: string; email: string };
   workspace: { id: string; name: string; plan: string };
   plan: Plan;
@@ -26,22 +33,23 @@ export type AppContext = {
 
 /** 需要登入且已有工作區；否則導去登入或建立工作區 */
 export const requireContext = cache(async (): Promise<AppContext> => {
-  const { supabase, user } = await getSession();
-  if (!user) redirect("/login");
+  const { user, db } = await requireUser();
 
-  const { data } = await supabase
+  const { data, error } = await db
     .from("workspace_members")
     .select("role, workspaces (id, name, plan)")
     .eq("user_id", user.id)
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
+  // 讀不到不能當成「還沒有工作區」，否則會被帶去重新建立。
+  if (error) throw new Error(`無法讀取工作區：${error.message}`);
   const workspace = data?.workspaces;
   if (!data || !workspace) redirect("/onboarding");
 
   return {
-    supabase,
-    user: { id: user.id, email: user.email ?? "" },
+    db,
+    user: { id: user.id, email: user.email },
     workspace: { id: workspace.id, name: workspace.name, plan: workspace.plan },
     plan: getPlan(workspace.plan),
     role: data.role,
@@ -50,8 +58,7 @@ export const requireContext = cache(async (): Promise<AppContext> => {
 
 /** 平台管理員才能進 /admin */
 export const requirePlatformAdmin = cache(async () => {
-  const { user } = await getSession();
-  if (!user) redirect("/login");
+  const { user } = await requireUser();
   const db = adminDb();
   const { data } = await db.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle();
   if (!data) redirect("/app");

@@ -37,7 +37,7 @@ function ConnectResult({ params }: { params: Record<string, string | string[] | 
 
 async function Content({ searchParams }: { searchParams: PageProps<"/app/channels">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
-  const { data: channels } = await ctx.supabase
+  const { data: channels } = await ctx.db
     .from("channels")
     .select("id, name, username, platform, mode, status, status_detail, created_at")
     .order("created_at", { ascending: true });

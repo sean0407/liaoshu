@@ -22,7 +22,7 @@ create table public.page_draws (
   -- 當時的獎品與規則，之後改活動內容也不影響
   prize text not null,
   rules text not null,
-  drawn_by uuid references auth.users (id) on delete set null,
+  drawn_by uuid references accounts.users (id) on delete set null,
   drawn_at timestamptz not null default now(),
   unique (workspace_id, id),
   foreign key (workspace_id, page_id) references public.activity_pages (workspace_id, id) on delete cascade

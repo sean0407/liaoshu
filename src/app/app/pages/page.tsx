@@ -23,7 +23,7 @@ type Search = Pick<PageProps<"/app/pages">, "searchParams">;
 async function List({ searchParams }: Search) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const current = readPage(params.page);
-  const data = await listPages(ctx.supabase, ctx.workspace.id, current).catch((err: Error) => {
+  const data = await listPages(ctx.db, ctx.workspace.id, current).catch((err: Error) => {
     console.error("[pages]", err.message);
     return null;
   });

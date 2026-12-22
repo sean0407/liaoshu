@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { deliverQueued } from "@/lib/engine/deliver";
 import { normalizeEmail, normalizePhone } from "@/lib/flow/runner";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 import { done, fail, splitList, type ActionState } from "./types";
 
 const WINDOW_MS = 24 * 3600 * 1000;
@@ -31,7 +31,7 @@ export async function updateContactAction(_prev: ActionState, formData: FormData
   if (parsed.data.phone && !phone) return fail("電話格式不正確。");
 
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from("contacts")
     .update({ tags: splitList(parsed.data.tags, 20).map((t) => t.slice(0, 30)), email, phone })
     .eq("id", parsed.data.id)
@@ -45,7 +45,7 @@ export async function updateContactAction(_prev: ActionState, formData: FormData
 export async function setNeedsHumanAction(contactId: string, needsHuman: boolean): Promise<ActionState> {
   if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase
+  const { data, error } = await ctx.db
     .from("contacts")
     .update({ needs_human: needsHuman })
     .eq("id", contactId)
@@ -87,7 +87,7 @@ export async function sendAgentReplyAction(_prev: ActionState, formData: FormDat
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const ctx = await requireContext();
 
-  const { data: contact } = await ctx.supabase
+  const { data: contact } = await ctx.db
     .from("contacts")
     .select("id, workspace_id, channel_id, last_inbound_at, channels (mode)")
     .eq("id", parsed.data.contactId)

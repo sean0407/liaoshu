@@ -21,7 +21,7 @@ async function Content({ params }: { params: PageProps<"/app/contacts/[id]">["pa
   if (!isUuid(id)) notFound();
 
   const [{ data: contact }, { data: messageRows }] = await Promise.all([
-    ctx.supabase
+    ctx.db
       .from("contacts")
       .select(
         "id, external_user_id, username, display_name, email, phone, tags, is_follower, needs_human, last_inbound_at, created_at, channels (name, platform, mode)",
@@ -29,7 +29,7 @@ async function Content({ params }: { params: PageProps<"/app/contacts/[id]">["pa
       .eq("id", id)
       .maybeSingle(),
     // 取最近的 200 則，再反過來變成由舊到新。
-    ctx.supabase
+    ctx.db
       .from("messages")
       .select(MESSAGE_COLUMNS)
       .eq("contact_id", id)

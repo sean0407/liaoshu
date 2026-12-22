@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { cleanKeywords } from "@/lib/engine/match";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 import { done, fail, type ActionState } from "./types";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -72,8 +72,8 @@ export async function saveCampaignAction(input: CampaignInput): Promise<ActionSt
 
   // 用登入者身分寫入：RLS 與複合外鍵會擋掉不屬於自己工作區的帳號與流程。
   const query = v.id
-    ? ctx.supabase.from("campaigns").update(row).eq("id", v.id).select("id")
-    : ctx.supabase.from("campaigns").insert({ ...row, workspace_id: ctx.workspace.id }).select("id");
+    ? ctx.db.from("campaigns").update(row).eq("id", v.id).select("id")
+    : ctx.db.from("campaigns").insert({ ...row, workspace_id: ctx.workspace.id }).select("id");
   const { data, error } = await query;
   if (error || !data || data.length === 0) return fail("無法儲存活動，請確認社群帳號與流程是否還存在。");
   revalidatePath("/app/campaigns");
@@ -83,7 +83,7 @@ export async function saveCampaignAction(input: CampaignInput): Promise<ActionSt
 export async function setCampaignStatusAction(id: string, status: "active" | "paused"): Promise<ActionState> {
   if (!z.string().uuid().safeParse(id).success) return fail("找不到這個活動。");
   const ctx = await requireContext();
-  const { data: campaign } = await ctx.supabase
+  const { data: campaign } = await ctx.db
     .from("campaigns")
     .select("id, status, match_mode, keywords, public_reply_enabled, public_replies, flow_id")
     .eq("id", id)
@@ -129,7 +129,7 @@ export async function setCampaignStatusAction(id: string, status: "active" | "pa
 export async function deleteCampaignAction(id: string): Promise<ActionState> {
   if (!z.string().uuid().safeParse(id).success) return fail("找不到這個活動。");
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase.from("campaigns").delete().eq("id", id).select("id");
+  const { data, error } = await ctx.db.from("campaigns").delete().eq("id", id).select("id");
   if (error || !data || data.length === 0) return fail("無法刪除活動，請稍後再試。");
   revalidatePath("/app/campaigns");
   return done("已刪除活動。");

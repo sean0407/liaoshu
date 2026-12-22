@@ -1,0 +1,72 @@
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { layoutProblems, signInAs } from "./helpers";
+import { seedHeavyWorkspace, type Seed } from "./seed";
+
+// 每一頁塞大量假資料，在 320 與 375 寬度檢查：沒有東西超出右邊、文字沒有被擠成直排。
+// 截圖存在 e2e-results/screens，改到畫面時要逐張看過。
+
+const PUBLIC = ["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/privacy", "/terms", "/data-deletion"];
+const MEMBER: [name: string, path: (s: Seed) => string][] = [
+  ["app", () => "/app"],
+  ["pages", () => "/app/pages"],
+  ["pages-new", () => "/app/pages/new"],
+  ["page-claim", (s) => `/app/pages/${s.pages.claim.id}`],
+  ["page-quiz", (s) => `/app/pages/${s.pages.quiz.id}`],
+  ["page-draw-done", (s) => `/app/pages/${s.pages.draw.id}`],
+  ["page-draw-open", (s) => `/app/pages/${s.pages.openDraw.id}`],
+  ["fans", () => "/app/fans"],
+  ["campaigns", () => "/app/campaigns"],
+  ["campaign-new", () => "/app/campaigns/new"],
+  ["campaign", (s) => `/app/campaigns/${s.campaigns[1]}`],
+  ["flows", () => "/app/flows"],
+  ["flow", (s) => `/app/flows/${s.flows[1]}`],
+  ["dm", () => "/app/dm"],
+  ["inbox", () => "/app/inbox"],
+  ["contacts", () => "/app/contacts"],
+  ["contact", (s) => `/app/contacts/${s.contacts[0]}`],
+  ["channels", () => "/app/channels"],
+  ["simulator", () => "/app/simulator"],
+  ["settings", () => "/app/settings"],
+  ["admin", () => "/admin"],
+  ["reset-expired", () => "/reset-password"],
+];
+const FAN: [name: string, path: (s: Seed) => string][] = [
+  ["p-claim", (s) => `/p/${s.pages.claim.slug}`],
+  ["p-quiz", (s) => `/p/${s.pages.quiz.slug}`],
+  ["p-draw", (s) => `/p/${s.pages.openDraw.slug}`],
+  ["p-draw-ended", (s) => `/p/${s.pages.draw.slug}`],
+  ["p-paused", (s) => `/p/${s.pages.ended.slug}`],
+  ["p-english", (s) => `/p/${s.pages.english.slug}`],
+  ["p-confirm", (s) => `/p/${s.pages.claim.slug}/confirm#x`],
+];
+
+const SCREENS = "e2e-results/screens";
+let seed: Seed;
+test.beforeAll(async () => {
+  mkdirSync(SCREENS, { recursive: true });
+  seed = await seedHeavyWorkspace();
+});
+
+for (const width of [320, 375]) {
+  test.describe(`${width}px`, () => {
+    test.use({ viewport: { width, height: 740 }, hasTouch: true, isMobile: true });
+
+    const check = (group: string, pages: [string, (s: Seed) => string][], signedIn = false) =>
+      test(group, async ({ page, context }) => {
+        test.setTimeout(180_000);
+        if (signedIn) await signInAs(context, seed.userId);
+        for (const [name, path] of pages) {
+          const response = await page.goto(path(seed), { waitUntil: "networkidle" });
+          expect.soft(response?.status() ?? 200, name).toBe(200);
+          if (signedIn) expect.soft(new URL(page.url()).pathname, name).toBe(path(seed));
+          expect.soft(await layoutProblems(page), `${name}（${width}px）`).toEqual([]);
+          await page.screenshot({ path: `${SCREENS}/${name}-${width}.png`, fullPage: true });
+        }
+      });
+
+    check("公開頁", PUBLIC.map((path) => [`site${path.replaceAll("/", "-")}`, () => path]));
+    check("後台", MEMBER, true);
+    check("粉絲活動頁", FAN);
+  });
+}

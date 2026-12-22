@@ -4,6 +4,8 @@ export type ActionState = {
   message?: string;
   /** 等待驗證的 Email：登入或註冊後需要驗證信箱時帶回表單，用來顯示「重寄驗證信」 */
   pendingEmail?: string;
+  /** 送出失敗時把填過的 Email 留在表單裡，不用重打 */
+  email?: string;
   /** 錯誤是暫時性的，可以再試一次 */
   retryable?: boolean;
 };

@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: t.editor.editTitle };
 /** 上線過的抽獎活動才有開獎區 */
 async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: { id: string; ends_at: string | null }; winners: number }) {
   const ctx = await requireContext();
-  const data = await loadDraws(ctx.supabase, workspaceId, row.id).catch((err: Error) => {
+  const data = await loadDraws(ctx.db, workspaceId, row.id).catch((err: Error) => {
     console.error("[pages]", err.message);
     return null;
   });
@@ -36,7 +36,7 @@ async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: {
 async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
   const [ctx, { id }, { done }] = await Promise.all([requireContext(), params, searchParams]);
   if (!isUuid(id)) notFound();
-  const { data: row, error } = await ctx.supabase.from("activity_pages").select("*").eq("id", id).maybeSingle();
+  const { data: row, error } = await ctx.db.from("activity_pages").select("*").eq("id", id).maybeSingle();
   if (error) {
     return (
       <p role="alert" className="notice notice-error">

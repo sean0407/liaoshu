@@ -1,0 +1,69 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import { Client } from "pg";
+import { baseURL } from "../playwright.config";
+
+const DATABASE = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:55622/liaoshu";
+const MAILBOX = "http://127.0.0.1:55624";
+
+/** 每個測試當成不同的網路來源，才不會共用次數限制 */
+export const test = base.extend({
+  extraHTTPHeaders: async ({}, provide) => {
+    const [a, b, c] = randomBytes(3);
+    await provide({ "cf-connecting-ip": `10.${a}.${b}.${c}` });
+  },
+});
+
+export async function sql<T>(run: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: DATABASE });
+  await db.connect();
+  try {
+    return await run(db);
+  } finally {
+    await db.end();
+  }
+}
+
+export const newEmail = (label = "e2e") => `${label}-${randomUUID().slice(0, 12)}@example.test`;
+
+/** 直接建立登入狀態，省去每個測試都跑一次註冊 */
+export async function signInAs(context: BrowserContext, userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  await sql((db) => db.query("insert into accounts.sessions (token_hash, user_id) values ($1, $2)", [createHash("sha256").update(token).digest("hex"), userId]));
+  await context.addCookies([{ name: "__Host-session", value: token, url: baseURL.replace("http:", "https:"), secure: true, httpOnly: true, sameSite: "Lax" }]);
+}
+
+/** 等這個信箱收到信，回傳信裡指向網站的連結 */
+export async function mailLink(to: string, subject: RegExp): Promise<string> {
+  let link = "";
+  await expect(async () => {
+    const search = await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+    const found = search.messages.find((m: { Subject: string }) => subject.test(m.Subject));
+    expect(found, `${to} 沒收到「${subject.source}」`).toBeTruthy();
+    const { Text } = await (await fetch(`${MAILBOX}/api/v1/message/${found.ID}`)).json();
+    link = /https?:\/\/\S+/.exec(Text)![0];
+  }).toPass({ timeout: 15_000 });
+  expect(link.startsWith(baseURL)).toBe(true);
+  return link;
+}
+
+/** 找出超出畫面的東西，以及被擠成一行一兩個字的文字 */
+export async function layoutProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const width = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth > width) problems.push(`整頁可以橫向捲動：${document.documentElement.scrollWidth} > ${width}`);
+    const scrolls = (el: Element | null): boolean => !!el && el !== document.body && (/(auto|scroll|hidden|clip)/.test(getComputedStyle(el).overflowX) || scrolls(el.parentElement));
+    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+      const box = el.getBoundingClientRect();
+      // 沒顯示的，以及只給螢幕閱讀器的（1px）不算
+      if (box.width <= 1 || box.height <= 1 || getComputedStyle(el).visibility === "hidden") continue;
+      const name = `<${el.tagName.toLowerCase()} class="${(el.getAttribute("class") ?? "").slice(0, 60)}"> ${(el.textContent ?? "").trim().slice(0, 24)}`;
+      if (box.right > width + 1 && !scrolls(el.parentElement)) problems.push(`超出右邊 ${Math.round(box.right - width)}px：${name}`);
+      const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join("");
+      const size = parseFloat(getComputedStyle(el).fontSize);
+      if (text.length >= 5 && box.width < size * 2.6 && box.height > size * 3) problems.push(`文字被擠成直排：${name}`);
+    }
+    return problems.slice(0, 12);
+  });
+}

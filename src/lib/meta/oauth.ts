@@ -1,3 +1,4 @@
+import { appUrl } from "../app-url";
 import "server-only";
 import { GRAPH_VERSION, graphRequest, type GraphResult } from "./client";
 
@@ -24,7 +25,7 @@ export function metaConfigured(): boolean {
 }
 
 export function redirectUri(): string {
-  return `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/api/meta/callback`;
+  return `${appUrl()}/api/meta/callback`;
 }
 
 export function buildLoginUrl(state: string): string {

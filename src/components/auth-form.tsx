@@ -47,7 +47,7 @@ export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
           autoComplete="email"
           required
           className="field"
-          defaultValue={state.pendingEmail}
+          defaultValue={state.email}
         />
       </div>
       <div>
@@ -201,17 +201,6 @@ function ForgotPasswordRound({ onAgain }: { onAgain: () => void }) {
 
 export function ResetPasswordForm() {
   const [state, action] = useActionState(updatePasswordAction, initial);
-  // 密碼改好了，但登出其他裝置失敗：說明後讓使用者自己進後台
-  if (state.ok) {
-    return (
-      <div className="space-y-4">
-        <ActionMessage state={state} />
-        <Link href="/app" className="btn btn-primary w-full">
-          進入後台
-        </Link>
-      </div>
-    );
-  }
   return (
     <form action={action} className="space-y-4">
       <div>
@@ -251,7 +240,7 @@ export function ResetPasswordForm() {
   );
 }
 
-type LinkParams = { type: string; tokenHash?: string; code?: string } | null;
+type LinkParams = { type: string; token: string } | null;
 
 const LINK_TYPES = new Set(["email", "recovery"]);
 /** 只改網址 # 後面不會重新載入頁面，所以要聽 hashchange */
@@ -260,30 +249,20 @@ function subscribeHash(onChange: () => void) {
   return () => window.removeEventListener("hashchange", onChange);
 }
 
-/**
- * 讀信件連結帶來的參數。驗證碼放在網址的 # 後面（不會送到伺服器，也就不會留在主機紀錄裡）；
- * Supabase 預設範本導回時帶的 code 在 ? 後面（要搭配這個瀏覽器裡的 cookie 才能用，外流也沒用）。
- */
-function readLinkParams(): string {
-  return JSON.stringify([window.location.search, window.location.hash]);
-}
+/** 信件連結的驗證碼放在網址的 # 後面，不會送到伺服器，也就不會留在主機紀錄裡 */
+const readHash = () => window.location.hash;
 
-function parseLinkParams(raw: string | null): LinkParams | undefined {
-  if (raw === null) return undefined;
-  const [search, hash] = JSON.parse(raw) as [string, string];
-  const query = new URLSearchParams(search);
-  const fragment = new URLSearchParams(hash.replace(/^#/, ""));
-  const type = fragment.get("type") ?? query.get("type") ?? "";
-  const tokenHash = fragment.get("token_hash") ?? undefined;
-  const code = query.get("code") ?? undefined;
-  const ok = (v?: string) => v === undefined || (v.length > 0 && v.length <= 200);
-  if (!LINK_TYPES.has(type) || (!tokenHash && !code) || !ok(tokenHash) || !ok(code)) return null;
-  return { type, tokenHash, code };
+function parseLinkParams(hash: string | null): LinkParams | undefined {
+  if (hash === null) return undefined;
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const type = params.get("type") ?? "";
+  const token = params.get("token") ?? "";
+  return LINK_TYPES.has(type) && token.length > 0 && token.length <= 200 ? { type, token } : null;
 }
 
 /** 驗證信、重設密碼信的落地頁：按下按鈕才驗證連結 */
 export function ConfirmLink() {
-  const raw = useSyncExternalStore(subscribeHash, readLinkParams, () => null);
+  const raw = useSyncExternalStore(subscribeHash, readHash, () => null);
   const params = parseLinkParams(raw);
   if (params === undefined) return <p className="faint">載入中…</p>;
   if (params === null) {
@@ -312,14 +291,13 @@ export function ConfirmLink() {
   );
 }
 
-function ConfirmLinkForm({ type, tokenHash, code }: { type: string; tokenHash?: string; code?: string }) {
+function ConfirmLinkForm({ type, token }: { type: string; token: string }) {
   const [state, action] = useActionState(confirmLinkAction, initial);
   const recovery = type === "recovery";
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="type" value={type} />
-      {tokenHash ? <input type="hidden" name="token_hash" value={tokenHash} /> : null}
-      {code ? <input type="hidden" name="code" value={code} /> : null}
+      <input type="hidden" name="token" value={token} />
       <ActionMessage state={state} />
       {state.error && !state.retryable ? (
         <p className="muted text-center text-[0.9rem]">

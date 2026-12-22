@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "模擬測試" };
 
 async function Content() {
   const ctx = await requireContext();
-  const { data: channels } = await ctx.supabase
+  const { data: channels } = await ctx.db
     .from("channels")
     .select("id, name, platform")
     .eq("mode", "simulated")

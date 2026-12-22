@@ -3,7 +3,7 @@ import { decryptSecret } from "../crypto";
 import type { OutMessage } from "../flow/runner";
 import { sendOutgoing, type Outgoing } from "../meta/client";
 import type { Platform } from "../meta/webhook";
-import type { AdminDb } from "../supabase/admin";
+import type { Db } from "../db/client";
 
 // 發送佇列：把 messages 裡 status = queued 的訊息送出去。
 // 模擬帳號不打 Meta API，直接標記為 simulated。
@@ -43,7 +43,7 @@ function toOutgoing(row: QueuedRow, recipientId: string): Outgoing | null {
   return null;
 }
 
-async function loadChannel(db: AdminDb, channelId: string): Promise<ChannelInfo | null> {
+async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | null> {
   const { data: channel } = await db
     .from("channels")
     .select("id, platform, mode, status")
@@ -78,7 +78,7 @@ const MAX_PER_CALL = 30;
  * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
  * 每則都由資料庫鎖住顧客後才認領：同一位顧客同時只會有一則訊息在送出，兩個處理程序同時跑也不會插隊。
  */
-export async function deliverQueued(db: AdminDb, contactId: string): Promise<{ sent: number; failed: number }> {
+export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: number; failed: number }> {
   const { data: contact } = await db
     .from("contacts")
     .select("external_user_id, last_inbound_at")
@@ -169,7 +169,7 @@ export async function deliverQueued(db: AdminDb, contactId: string): Promise<{ s
 }
 
 /** 排程用：補送卡在佇列裡的訊息（例如上次遇到暫時性錯誤） */
-export async function deliverStale(db: AdminDb, olderThanSeconds = 30): Promise<number> {
+export async function deliverStale(db: Db, olderThanSeconds = 30): Promise<number> {
   // 送到一半就中斷的訊息（開始送出超過 5 分鐘還沒有結果）標記為失敗，不自動重送以免重複。
   // 先做這一步，卡住的訊息才不會一直擋住同一位顧客後面的訊息。
   const stuck = new Date(Date.now() - STUCK_MS).toISOString();

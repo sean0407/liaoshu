@@ -43,7 +43,7 @@ async function Content() {
         <h2 id="plans-title" className="section-title mb-2">
           方案比較
         </h2>
-        <div className="panel overflow-x-auto">
+        <div className="panel relative overflow-x-auto">
           <table className="table">
             <thead>
               <tr>

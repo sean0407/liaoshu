@@ -3,25 +3,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type Database = {
   
-  "graphql_public": {
-          Tables: {
-            [_ in never]: never
-          }
-          Views: {
-            [_ in never]: never
-          }
-          Functions: {
-            "graphql":
-{ Args: { "extensions"?: Json,"operationName"?: string,"query"?: string,"variables"?: Json }; Returns: Json
-                           }
-          }
-          Enums: {
-            [_ in never]: never
-          }
-          CompositeTypes: {
-            [_ in never]: never
-          }
-        },"public": {
+  "public": {
           Tables: {
             "activity_pages": {
                   Row: {
@@ -387,7 +369,7 @@ isOneToOne: false
                   }
                   ComputedFields: never
                   Insert: {
-                    "drawn_at"?: string,"drawn_by"?: string | null,"id": string,"kind": string,"page_id": string,"pool": number,"prize": string,"requested": number,"rules": string,"winner_tag"?: string,"workspace_id": string
+                    "drawn_at"?: string,"drawn_by"?: string | null,"id": string,"kind": string,"page_id": string,"pool": number,"prize": string,"requested": number,"rules": string,"winner_tag": string,"workspace_id": string
                   }
                   Update: {
                     "drawn_at"?: string,"drawn_by"?: string | null,"id"?: string,"kind"?: string,"page_id"?: string,"pool"?: number,"prize"?: string,"requested"?: number,"rules"?: string,"winner_tag"?: string,"workspace_id"?: string
@@ -587,7 +569,33 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "activate_campaign":
+            "account_confirm":
+{ Args: { "p_browser": string,"p_kind": string,"p_session": string,"p_token": string }; Returns: string
+                           },
+"account_new_link":
+{ Args: { "p_browser": string,"p_email": string,"p_kind": string,"p_token": string }; Returns: boolean
+                           },
+"account_purge":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"account_session":
+{ Args: { "p_session": string }; Returns: {
+              "can_reset": boolean,"email": string,"user_id": string
+            }[]
+                           },
+"account_set_password":
+{ Args: { "p_password": string,"p_session": string }; Returns: string
+                           },
+"account_sign_in":
+{ Args: { "p_email": string,"p_password": string,"p_session": string }; Returns: string
+                           },
+"account_sign_out":
+{ Args: { "p_session": string }; Returns: undefined
+                           },
+"account_sign_up":
+{ Args: { "p_browser": string,"p_email": string,"p_password": string,"p_token": string }; Returns: string
+                           },
+"activate_campaign":
 { Args: { "p_campaign": string,"p_limit": number,"p_workspace": string }; Returns: boolean
                            },
 "ai_usage_summary":
@@ -838,11 +846,7 @@ export type CompositeTypes<
   : never
 
 export const Constants = {
-  "graphql_public": {
-          Enums: {
-            
-          }
-        },"public": {
+  "public": {
           Enums: {
             
           }

@@ -13,9 +13,9 @@ export const metadata: Metadata = { title: "私訊流程" };
 async function FlowList({ searchParams }: { searchParams: PageProps<"/app/flows">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const [{ data: flows }, { data: campaigns }, { data: rules }] = await Promise.all([
-    ctx.supabase.from("flows").select("id, name, definition, updated_at").order("updated_at", { ascending: false }).limit(200),
-    ctx.supabase.from("campaigns").select("flow_id").not("flow_id", "is", null).limit(1000),
-    ctx.supabase.from("dm_rules").select("flow_id").limit(1000),
+    ctx.db.from("flows").select("id, name, definition, updated_at").order("updated_at", { ascending: false }).limit(200),
+    ctx.db.from("campaigns").select("flow_id").not("flow_id", "is", null).limit(1000),
+    ctx.db.from("dm_rules").select("flow_id").limit(1000),
   ]);
   const list = flows ?? [];
   const usage = new Map<string, number>();

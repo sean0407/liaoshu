@@ -4,7 +4,6 @@
 --   2. 跨表關聯一律用 (workspace_id, id) 複合外鍵，避免把別人工作區的帳號或流程掛到自己的活動上。
 --   3. 存取權杖與 Webhook 原始事件只給 service_role，登入使用者讀不到。
 
-create extension if not exists pgcrypto;
 
 -- ───────────────────────── 工作區與成員 ─────────────────────────
 
@@ -12,13 +11,13 @@ create table public.workspaces (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 80),
   plan text not null default 'free' check (plan in ('free', 'starter', 'pro', 'business')),
-  created_by uuid not null references auth.users (id),
+  created_by uuid not null references accounts.users (id),
   created_at timestamptz not null default now()
 );
 
 create table public.workspace_members (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
-  user_id uuid not null references auth.users (id) on delete cascade,
+  user_id uuid not null references accounts.users (id) on delete cascade,
   role text not null default 'member' check (role in ('owner', 'admin', 'member')),
   created_at timestamptz not null default now(),
   primary key (workspace_id, user_id)
@@ -27,7 +26,7 @@ create index workspace_members_user_idx on public.workspace_members (user_id);
 
 -- 平台管理員（你自己）：可在 /admin 看所有工作區、調整方案。
 create table public.platform_admins (
-  user_id uuid primary key references auth.users (id) on delete cascade,
+  user_id uuid primary key references accounts.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 

@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Database } from "@/lib/database.types";
 import { ingestAndProcess, processEvent, ingestEvents } from "@/lib/engine/process";
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
 import { encodePayload } from "@/lib/flow/types";
@@ -14,35 +12,21 @@ import { completeDeletion, requestDeletion } from "@/lib/meta/deletion";
 import { POST as deletionCallback } from "@/app/api/meta/data-deletion/route";
 import { createHmac } from "node:crypto";
 import { simulateComment, simulateMessage, simulatePostback } from "@/lib/sim";
+import type { Db } from "@/lib/db/client";
+import { admin, createUser, removeUser } from "./helpers/db";
 
-// 整合測試：對本機 Supabase 跑完整的「Webhook 事件 → 引擎 → 訊息佇列」流程，
-// 以及多租戶隔離（RLS）。需要先執行 supabase start。
+// 整合測試：對本機資料庫跑完整的「Webhook 事件 → 引擎 → 訊息佇列」流程，
+// 以及多租戶隔離（RLS）。需要先執行 npm run setup。
 
-process.loadEnvFile(".env.local");
-
-type Db = SupabaseClient<Database>;
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const admin: Db = createClient<Database>(url, process.env.SUPABASE_SECRET_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
-type Tenant = { userId: string; email: string; password: string; workspaceId: string; client: Db };
+type Tenant = { userId: string; workspaceId: string; client: Db };
 const createdUsers: string[] = [];
 
 async function createTenant(label: string): Promise<Tenant> {
-  const email = `${label}-${randomUUID().slice(0, 8)}@test.local`;
-  const password = `pw-${randomUUID()}`;
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error || !data.user) throw new Error(error?.message ?? "createUser failed");
-  createdUsers.push(data.user.id);
-  const client: Db = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const signIn = await client.auth.signInWithPassword({ email, password });
-  if (signIn.error) throw new Error(signIn.error.message);
+  const { userId, client } = await createUser(label);
+  createdUsers.push(userId);
   const ws = await client.rpc("create_workspace", { p_name: `${label} 工作區` });
   if (ws.error || !ws.data) throw new Error(ws.error?.message ?? "create_workspace failed");
-  return { userId: data.user.id, email, password, workspaceId: ws.data, client };
+  return { userId, workspaceId: ws.data, client };
 }
 
 async function createChannel(workspaceId: string, platform: "instagram" | "facebook") {
@@ -91,11 +75,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const id of createdUsers) {
-    const { data: workspaces } = await admin.from("workspaces").select("id").eq("created_by", id);
-    for (const ws of workspaces ?? []) await admin.from("workspaces").delete().eq("id", ws.id);
-    await admin.auth.admin.deleteUser(id);
-  }
+  for (const id of createdUsers) await removeUser(id);
 });
 
 describe("留言活動（Instagram 模擬帳號）", () => {
@@ -1133,20 +1113,14 @@ describe("工作區數量", () => {
   });
 
   it("同時送出兩次建立請求，也只會建立一個", async () => {
-    const email = `race-${randomUUID().slice(0, 8)}@test.local`;
-    const password = `pw-${randomUUID()}`;
-    const { data } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-    createdUsers.push(data.user!.id);
-    const client: Db = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    await client.auth.signInWithPassword({ email, password });
+    const { userId, client } = await createUser("race");
+    createdUsers.push(userId);
     const results = await Promise.all([
       client.rpc("create_workspace", { p_name: "一" }),
       client.rpc("create_workspace", { p_name: "二" }),
     ]);
     expect(results.filter((r) => !r.error)).toHaveLength(1);
-    const { count } = await admin.from("workspace_members").select("user_id", { count: "exact", head: true }).eq("user_id", data.user!.id);
+    const { count } = await admin.from("workspace_members").select("user_id", { count: "exact", head: true }).eq("user_id", userId);
     expect(count).toBe(1);
   });
 });

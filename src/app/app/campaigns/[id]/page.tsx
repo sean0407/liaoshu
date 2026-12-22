@@ -22,9 +22,9 @@ async function Content({ params }: { params: PageProps<"/app/campaigns/[id]">["p
   if (!UUID.test(id)) notFound();
 
   const [{ data: campaign }, options, { count: hits }] = await Promise.all([
-    ctx.supabase.from("campaigns").select("*").eq("id", id).maybeSingle(),
+    ctx.db.from("campaigns").select("*").eq("id", id).maybeSingle(),
     loadEditorOptions(ctx),
-    ctx.supabase.from("campaign_hits").select("id", { count: "exact", head: true }).eq("campaign_id", id),
+    ctx.db.from("campaign_hits").select("id", { count: "exact", head: true }).eq("campaign_id", id),
   ]);
   if (!campaign) notFound();
 

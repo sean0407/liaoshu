@@ -1,0 +1,162 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { appUrl } from "./app-url";
+import type { Db } from "./db/client";
+import { accountMail, type AccountMail } from "./email/account-mail";
+import type { SendEmail } from "./email/send";
+import { ipBucket, limitKey, takeAll, type Quota } from "./rate-limit";
+
+// 帳號：註冊、驗證信箱、登入、重設密碼。密碼比對與狀態都在資料庫（db/migrations/*_accounts.sql），
+// 這裡負責次數限制、產生亂數憑證與寄信。畫面用的動作在 src/app/actions/auth.ts。
+//
+// 回傳值不透露某個信箱有沒有註冊過：註冊、重寄與忘記密碼的結果都只有「收到了」或「太頻繁」。
+
+export type AccountDeps = {
+  db: Db;
+  send: SendEmail;
+  /** 訪客的網路位址 */
+  ip: string;
+};
+
+const MINUTE = 60;
+const HOUR = 3600;
+const DAY = 86400;
+
+/** 登入。同一個辦公室共用網路，所以來源的上限比信箱高；單一信箱的總上限擋住換很多來源慢慢猜。 */
+const LOGIN_IP = { window: 15 * MINUTE, max: 60 };
+const LOGIN_EMAIL_IP = { window: 15 * MINUTE, max: 10 };
+const LOGIN_EMAIL = { window: DAY, max: 200 };
+/** 註冊、重寄與忘記密碼共用：每個來源的次數，以及同一個信箱收到的信 */
+const MAIL_IP = { window: HOUR, max: 20 };
+const MAIL_MINUTE = { window: MINUTE, max: 1 };
+const MAIL_DAY = { window: DAY, max: 8 };
+
+export const newToken = () => randomBytes(32).toString("base64url");
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+type LinkKind = "email" | "recovery";
+
+/** 驗證碼放在網址 # 後面，不會送到伺服器，也就不會留在主機的請求紀錄裡 */
+const linkUrl = (kind: LinkKind, token: string) => `${appUrl()}/auth/confirm#type=${kind}&token=${token}`;
+
+function check(error: { message: string } | null, what: string) {
+  if (error) throw new Error(`${what}：${error.message}`);
+}
+
+/** 可以寄信回傳 ok；來源太頻繁回傳 busy；這個信箱太頻繁回傳 quiet（畫面和成功一樣，但不寄） */
+async function mailQuota({ db, ip }: AccountDeps, email: string): Promise<"ok" | "busy" | "quiet"> {
+  const quotas: Quota<"ip" | "email">[] = [
+    { name: "ip", key: limitKey("account-mail-ip", ipBucket(ip)), limit: MAIL_IP },
+    { name: "email", key: limitKey("account-mail-minute", email), limit: MAIL_MINUTE },
+    { name: "email", key: limitKey("account-mail-day", email), limit: MAIL_DAY },
+  ];
+  const { over } = await takeAll(db, quotas);
+  return over === null ? "ok" : over === "ip" ? "busy" : "quiet";
+}
+
+/** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。 */
+export async function signUp(input: { email: string; password: string; browser: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
+  const quota = await mailQuota(deps, input.email);
+  if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
+  const token = newToken();
+  const { data, error } = await deps.db.rpc("account_sign_up", {
+    p_email: input.email,
+    p_password: input.password,
+    p_browser: hashToken(input.browser),
+    p_token: hashToken(token),
+  });
+  check(error, "無法註冊");
+  const mail: AccountMail = data === "exists" ? { kind: "exists", link: `${appUrl()}/login` } : { kind: "email", link: linkUrl("email", token) };
+  await deps.send(accountMail(input.email, mail));
+  return "sent";
+}
+
+/** 重寄驗證信（email）或申請重設密碼（recovery） */
+export async function requestLink(kind: LinkKind, input: { email: string; browser?: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
+  const quota = await mailQuota(deps, input.email);
+  if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
+  const token = newToken();
+  const { data, error } = await deps.db.rpc("account_new_link", {
+    p_email: input.email,
+    p_kind: kind,
+    p_browser: hashToken(input.browser ?? newToken()),
+    p_token: hashToken(token),
+  });
+  check(error, "無法產生信件連結");
+  if (data) await deps.send(accountMail(input.email, { kind, link: linkUrl(kind, token) }));
+  return "sent";
+}
+
+export type Confirmed = { result: "verified" | "set_password"; session: string } | { result: "expired" };
+
+/** 使用信件裡的連結。成功時回傳新的登入憑證，由呼叫的人存進 cookie。 */
+export async function confirmLink(kind: LinkKind, token: string, browser: string | undefined, db: Db): Promise<Confirmed> {
+  if (!TOKEN.test(token)) return { result: "expired" };
+  const session = newToken();
+  const { data, error } = await db.rpc("account_confirm", {
+    p_kind: kind,
+    p_token: hashToken(token),
+    p_browser: hashToken(browser ?? newToken()),
+    p_session: hashToken(session),
+  });
+  check(error, "無法使用信件連結");
+  return data === "verified" || data === "set_password" ? { result: data, session } : { result: "expired" };
+}
+
+export type SignedIn = { result: "ok"; session: string } | { result: "unverified" | "bad" | "busy" };
+
+export async function signIn(input: { email: string; password: string }, { db, ip }: Omit<AccountDeps, "send">): Promise<SignedIn> {
+  const source = ipBucket(ip);
+  const { over } = await takeAll(db, [
+    { name: "ip", key: limitKey("login-ip", source), limit: LOGIN_IP },
+    { name: "email", key: limitKey("login-email-ip", `${input.email} ${source}`), limit: LOGIN_EMAIL_IP },
+    { name: "email", key: limitKey("login-email", input.email), limit: LOGIN_EMAIL },
+  ]);
+  if (over) return { result: "busy" };
+  const session = newToken();
+  const { data, error } = await db.rpc("account_sign_in", { p_email: input.email, p_password: input.password, p_session: hashToken(session) });
+  check(error, "無法登入");
+  if (data === "ok") return { result: "ok", session };
+  return { result: data === "unverified" ? "unverified" : "bad" };
+}
+
+export type SessionUser = { id: string; email: string; canReset: boolean };
+
+export async function readSession(session: string | undefined, db: Db): Promise<SessionUser | null> {
+  if (!session || !TOKEN.test(session)) return null;
+  const { data, error } = await db.rpc("account_session", { p_session: hashToken(session) }).maybeSingle();
+  check(error, "無法讀取登入狀態");
+  return data && { id: data.user_id, email: data.email, canReset: data.can_reset };
+}
+
+/** 設定新密碼並登出其他裝置。只有剛從信件連結登入的人可以。 */
+export async function setPassword(session: string, password: string, db: Db): Promise<"ok" | "same" | "expired"> {
+  const { data, error } = await db.rpc("account_set_password", { p_session: hashToken(session), p_password: password });
+  check(error, "無法更新密碼");
+  return data === "ok" || data === "same" ? data : "expired";
+}
+
+export async function signOut(session: string, db: Db): Promise<void> {
+  const { error } = await db.rpc("account_sign_out", { p_session: hashToken(session) });
+  check(error, "無法登出");
+}
+
+// ───────── 密碼規則 ─────────
+
+/** bcrypt 只看前 72 個位元組，中文一個字佔 3 個 */
+const MAX_PASSWORD_BYTES = 72;
+const COMMON = /^(?:(.)\1+|p[a@]ssw[o0]rd\d*!*|qwerty\w*|1q2w3e4r\w*|abcd?1234\w*|iloveyou\d*|admin\d*|welcome\d*|letmein\d*)$/i;
+const SEQUENCES = ["01234567890123456789", "98765432109876543210", "abcdefghijklmnopqrstuvwxyz"];
+
+/** 不能用的原因；可以用時回傳 null */
+export function passwordProblem(password: string, email?: string): string | null {
+  if (password.length < 8) return "密碼至少 8 個字元。";
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) return "密碼太長了，最多 72 個英文字母或數字（中文最多 24 個字）。";
+  if (/[\u0000-\u001f\u007f]/.test(password)) return "密碼不能有換行或控制字元。";
+  const lower = password.toLowerCase();
+  if (COMMON.test(password) || SEQUENCES.some((s) => s.includes(lower)) || lower === email || lower === email?.split("@")[0]) {
+    return "這個密碼太容易被猜到，請換一組。";
+  }
+  return null;
+}

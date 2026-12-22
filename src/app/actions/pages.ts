@@ -7,7 +7,7 @@ import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { mailReady } from "@/lib/email/send";
 import { PAGE_LIMITS, PAGE_LOCALES, pageContentSchema } from "@/lib/pages/types";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 import { done, fail, type ActionState } from "./types";
 
 const uuid = z.string().uuid();
@@ -60,7 +60,7 @@ export async function savePageAction(input: PageInput): Promise<ActionState & { 
   const ctx = await requireContext();
 
   if (id) {
-    const { data, error } = await ctx.supabase.from("activity_pages").update(row).eq("id", id).select("id, status");
+    const { data, error } = await ctx.db.from("activity_pages").update(row).eq("id", id).select("id, status");
     if (error) return fail(guardMessage(error.message) ?? text.saveFailed);
     if (data.length === 0) return fail(text.notFound);
     refresh();
@@ -91,7 +91,7 @@ export async function setPageStatusAction(id: string, status: "live" | "paused")
   ).select("id");
   if (error) return fail(guardMessage(error.message) ?? text.statusFailed);
   if (data.length === 0) {
-    const { data: page } = await ctx.supabase.from("activity_pages").select("ends_at").eq("id", id).maybeSingle();
+    const { data: page } = await ctx.db.from("activity_pages").select("ends_at").eq("id", id).maybeSingle();
     if (!page) return fail(text.notFound);
     return fail(status === "paused" ? text.statusFailed : page.ends_at ? text.endsPast : text.drawNeedsEnd);
   }
@@ -102,7 +102,7 @@ export async function setPageStatusAction(id: string, status: "live" | "paused")
 export async function deletePageAction(id: string): Promise<ActionState> {
   if (!uuid.safeParse(id).success) return fail(text.notFound);
   const ctx = await requireContext();
-  const { data, error } = await ctx.supabase.from("activity_pages").delete().eq("id", id).select("id");
+  const { data, error } = await ctx.db.from("activity_pages").delete().eq("id", id).select("id");
   if (error) return fail(guardMessage(error.message) ?? text.statusFailed);
   if (data.length === 0) return fail(text.notFound);
   refresh();

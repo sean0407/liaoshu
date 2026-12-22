@@ -1,10 +1,8 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { tagArrayLiteral } from "../contact-list";
-import type { Database } from "../database.types";
+import type { Db } from "../db/client";
 
 // 後台的活動列表與粉絲名單查詢。用登入者自己的連線，受 RLS 限制。
 
-type Db = SupabaseClient<Database>;
 
 /** 頁碼超過範圍時 PostgREST 回的代碼。這時不會附上總數，要另外再數一次。 */
 const OUT_OF_RANGE = "PGRST103";

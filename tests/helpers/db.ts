@@ -1,56 +1,63 @@
 import { randomUUID } from "node:crypto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import type { Database, Json } from "@/lib/database.types";
+import { adminDb, userDb, type Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
 import { confirmEntry, submitEntry } from "@/lib/pages/entries";
 import { pageContentSchema, type PageContent } from "@/lib/pages/types";
 
-// 整合測試共用：本機 Supabase 連線、測試商家、活動與粉絲。需要先 supabase start。
+// 整合測試共用：本機資料庫連線、測試商家、活動與粉絲。需要先執行 npm run setup。
 
 process.loadEnvFile(".env.local");
 
-export type Db = SupabaseClient<Database>;
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const options = { auth: { persistSession: false, autoRefreshToken: false } };
-export const admin: Db = createClient<Database>(url, process.env.SUPABASE_SECRET_KEY!, options);
+export const admin: Db = adminDb();
 
-/** 把活動改成已經截止。資料庫不准把抽獎的截止時間改到過去，所以在同一筆交易裡暫時關掉那個檢查。 */
-export async function closePage(id: string) {
-  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:55622/postgres" });
+/** 直接連資料庫（最高權限），用來準備一般連線做不到的狀態。跑完一段就關掉連線。 */
+export async function sql<T>(run: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:55622/liaoshu" });
   await db.connect();
   try {
-    await db.query("begin");
-    await db.query("alter table public.activity_pages disable trigger activity_pages_guard");
-    await db.query("update public.activity_pages set ends_at = date_trunc('milliseconds', now() - interval '1 second') where id = $1", [id]);
-    await db.query("alter table public.activity_pages enable trigger activity_pages_guard");
-    await db.query("commit");
+    return await run(db);
   } finally {
     await db.end();
   }
 }
 
-export type Tenant = { client: Db; userId: string; workspaceId: string; ctx: unknown };
+/** 把活動改成已經截止。資料庫不准把抽獎的截止時間改到過去，所以在同一筆交易裡暫時關掉那個檢查。 */
+export const closePage = (id: string) =>
+  sql(async (db) => {
+    await db.query("begin");
+    await db.query("alter table public.activity_pages disable trigger activity_pages_guard");
+    await db.query("update public.activity_pages set ends_at = date_trunc('milliseconds', now() - interval '1 second') where id = $1", [id]);
+    await db.query("alter table public.activity_pages enable trigger activity_pages_guard");
+    await db.query("commit");
+  });
+
+/** 已經驗證過信箱的使用者，以及用他的身分連線 */
+export async function createUser(label = "t") {
+  const email = `${label}-${randomUUID().slice(0, 8)}@test.local`;
+  const { rows } = await sql((db) => db.query<{ id: string }>("insert into accounts.users (email, verified_at) values ($1, now()) returning id", [email]));
+  return { userId: rows[0].id, email, client: userDb(rows[0].id) };
+}
+
+/** 刪掉使用者和他建立的工作區 */
+export async function removeUser(id: string | undefined) {
+  if (!id) return;
+  await admin.from("workspaces").delete().eq("created_by", id);
+  await sql((db) => db.query("delete from accounts.users where id = $1", [id]));
+}
+
+export type Tenant = { client: Db; userId: string; email: string; workspaceId: string; ctx: unknown };
 
 export async function tenant(name = "測試"): Promise<Tenant> {
-  const email = `t-${randomUUID().slice(0, 8)}@test.local`;
-  const password = `pw-${randomUUID()}`;
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) throw error;
-  const client = createClient<Database>(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, options);
-  const login = await client.auth.signInWithPassword({ email, password });
-  if (login.error) throw login.error;
+  const { client, userId, email } = await createUser();
   const ws = await client.rpc("create_workspace", { p_name: name });
   if (ws.error) throw ws.error;
   const workspace = { id: ws.data, name, plan: "free" };
-  return { client, userId: data.user.id, workspaceId: ws.data, ctx: { supabase: client, user: { id: data.user.id, email }, workspace, role: "owner" } };
+  return { client, userId, email, workspaceId: ws.data, ctx: { db: client, user: { id: userId, email }, workspace, role: "owner" } };
 }
 
-export async function removeTenant(t: Tenant | undefined) {
-  if (!t) return;
-  await admin.from("workspaces").delete().eq("id", t.workspaceId);
-  await admin.auth.admin.deleteUser(t.userId);
-}
+export const removeTenant = (t: Tenant | undefined) => removeUser(t?.userId);
 
 export const content = (patch: Partial<Record<keyof PageContent, unknown>> = {}): PageContent =>
   pageContentSchema.parse({

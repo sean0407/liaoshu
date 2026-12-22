@@ -1,0 +1,103 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { FLOW_TEMPLATES } from "../src/lib/flow/templates";
+import { newEmail, sql } from "./helpers";
+
+// 塞大量假資料的商家：長名字、長文字、很多按鈕，用來檢查版面。
+
+const LONG = "小安美妝與她的秋冬限定保養聯名企劃官方旗艦店台北信義";
+const WORD = "Supercalifragilisticexpialidocious_long_username_without_break";
+const TAGS = ["油肌", "乾肌", "高預算", "想要試用包而且住在外島需要另外計算運費", "VIP", "回購", "2026秋冬", "team-buy-group-leader"];
+
+const questions = Array.from({ length: 4 }, (_, i) => ({
+  prompt: `第 ${i + 1} 題：你平常最在意的保養重點是什麼？可以選最接近你的那一個就好`,
+  options: Array.from({ length: 4 }, (_, j) => ({ label: `${LONG.slice(j, j + 22)}選項${j + 1}`, tag: TAGS[(i + j) % TAGS.length].slice(0, 20), result: j })),
+}));
+const results = Array.from({ length: 4 }, (_, i) => ({ title: `${LONG.slice(0, 18)}型${i + 1}`, body: `${LONG}。`.repeat(4), tag: `結果${i + 1}` }));
+
+const base = {
+  theme: "leaf",
+  organizer: LONG.slice(0, 26),
+  intro: `${LONG}。填完幾個問題就能拿到完整的整理表，送完為止。`.repeat(2),
+  questions: [],
+  results: [],
+  giftName: "秋冬保養完整整理表與試用包申請連結",
+  thanks: `${LONG}，謝謝你的參加！`.repeat(3),
+  giftUrl: "https://gift.example.com/a/very/long/path/that/should/not/break/the/layout?with=query&and=more",
+  rules: "",
+  winners: 1,
+};
+
+export type Seed = Awaited<ReturnType<typeof seedHeavyWorkspace>>;
+
+export async function seedHeavyWorkspace() {
+  return sql(async (db) => {
+    const insert = async (table: string, row: Record<string, unknown>): Promise<string> => {
+      const names = Object.keys(row);
+      const values = names.map((n) => (row[n] !== null && typeof row[n] === "object" && !Array.isArray(row[n]) && !(row[n] instanceof Date) ? JSON.stringify(row[n]) : row[n]));
+      const { rows } = await db.query(`insert into ${table} (${names.join(", ")}) values (${names.map((_, i) => `$${i + 1}`).join(", ")}) returning *`, values);
+      return rows[0].id;
+    };
+    const email = `${"very-long-mailbox-name-".repeat(2)}${newEmail("heavy")}`;
+    const userId = await insert("accounts.users", { email, verified_at: new Date() });
+    const ws = await insert("public.workspaces", { name: LONG, created_by: userId });
+    await insert("public.workspace_members", { workspace_id: ws, user_id: userId, role: "owner" });
+    await insert("public.platform_admins", { user_id: userId }).catch(() => "");
+
+    const channel = await insert("public.channels", { workspace_id: ws, platform: "instagram", mode: "simulated", external_id: `sim_${randomUUID()}`, name: LONG, username: WORD.slice(0, 40).toLowerCase() });
+    const flows: string[] = [];
+    for (const [i, template] of FLOW_TEMPLATES.entries()) flows.push(await insert("public.flows", { workspace_id: ws, name: `${LONG}${i}`, definition: template.definition }));
+    const campaigns: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      campaigns.push(
+        await insert("public.campaigns", {
+          workspace_id: ws, channel_id: channel, name: `${LONG} 第 ${i + 1} 檔`, status: ["draft", "active", "paused"][i % 3], flow_id: flows[i % flows.length],
+          keywords: TAGS, exclude_keywords: ["不要"], public_replies: [LONG.repeat(2), "已私訊你囉"], match_mode: "contains_any",
+        }),
+      );
+    }
+    for (let i = 0; i < 4; i++) await insert("public.dm_rules", { workspace_id: ws, channel_id: channel, name: `${LONG}規則${i}`, keywords: TAGS, flow_id: flows[0] });
+    const contacts: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      const id = await insert("public.contacts", {
+        workspace_id: ws, channel_id: channel, external_user_id: `u${i}`, username: i % 5 ? `fan_${i}` : `${WORD}${i}`.slice(0, 60), display_name: i % 3 ? `粉絲${i}` : `${LONG}${i}`,
+        email: i % 4 ? null : `${WORD.toLowerCase()}${i}@example.test`, tags: TAGS.slice(0, i % 9), needs_human: i % 6 === 0, last_inbound_at: new Date(Date.now() - i * 3600_000),
+      });
+      contacts.push(id);
+      for (let j = 0; j < (i === 0 ? 24 : 2); j++) {
+        await insert("public.messages", {
+          workspace_id: ws, channel_id: channel, contact_id: id, direction: j % 2 ? "out" : "in", kind: j === 0 ? "comment" : "dm", body: j % 3 ? `${LONG}。`.repeat((j % 4) + 1) : `https://example.com/${WORD}`,
+          source: j % 2 ? "ai" : "user", status: j % 2 ? "sent" : "received", created_at: new Date(Date.now() - (30 - j) * 60_000),
+        }).catch((err) => { throw new Error(`messages: ${err.message}`); });
+      }
+    }
+
+    const pages: Record<string, { id: string; slug: string }> = {};
+    const page = async (name: string, title: string, content: object, more: object = {}) => {
+      const slug = randomBytes(8).toString("hex").slice(0, 12);
+      pages[name] = { slug, id: await insert("public.activity_pages", { workspace_id: ws, slug, title, status: "live", tags: TAGS.slice(0, 5).map((t) => t.slice(0, 20)), content: { ...base, ...content }, ...more }) };
+      return pages[name].id;
+    };
+    const soon = new Date(Date.now() + 7 * 86400_000);
+    await page("claim", "秋冬保養完整整理表免費索取", { kind: "claim", questions: questions.slice(0, 3) });
+    await page("quiz", "測驗：你的肌膚今年秋冬最需要的是什麼", { kind: "quiz", questions, results });
+    const draw = await page("draw", "追蹤抽三組旗艦保養禮盒加一年份試用包", { kind: "draw", rules: `${LONG}。每人限參加一次，得獎者以 Email 通知。\n`.repeat(6), winners: 10, giftUrl: "" }, { ends_at: soon });
+    await page("ended", "已經暫停的活動", { kind: "claim" }, { status: "paused" });
+    await page("english", "Free autumn skincare worksheet for sensitive skin types", { kind: "claim", organizer: "Little An Beauty Supply Company", intro: "Answer a few quick questions and get the full worksheet." }, { locale: "en" });
+
+    for (let i = 0; i < 45; i++) {
+      const fanEmail = i % 7 ? `fan${i}@example.test` : `${WORD.toLowerCase()}${i}@example.test`;
+      const person = await insert("public.people", { workspace_id: ws, display_name: i % 4 ? null : `${LONG}${i}`, tags: TAGS.slice(0, i % 9).map((t) => t.slice(0, 20)), first_reachable_at: new Date(Date.now() - i * 7200_000), source_page_id: i % 2 ? draw : pages.claim.id });
+      await insert("public.contact_points", { workspace_id: ws, person_id: person, kind: "email", value: fanEmail, value_key: fanEmail, verified_at: new Date(), opted_out_at: i % 11 ? null : new Date() });
+      await insert("public.page_entries", { workspace_id: ws, page_id: draw, person_id: person, email: fanEmail, email_key: fanEmail, consent_text: "同意", token_hash: randomUUID(), confirmed_at: new Date() });
+    }
+    // 已經截止並抽過獎的活動
+    await db.query("begin");
+    await db.query("alter table public.activity_pages disable trigger activity_pages_guard");
+    await db.query("update public.activity_pages set ends_at = now() - interval '1 minute' where id = $1", [draw]);
+    await db.query("alter table public.activity_pages enable trigger activity_pages_guard");
+    await db.query("commit");
+    await db.query("select public.draw_winners($1, $2, $3, $4, null)", [ws, draw, randomUUID(), userId]);
+    const openDraw = await page("openDraw", "進行中的抽獎活動名稱也可以很長很長很長", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { ends_at: soon });
+    return { userId, ws, contacts, flows, campaigns, pages, draw, openDraw };
+  });
+}

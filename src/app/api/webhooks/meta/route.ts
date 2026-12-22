@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { ingestEvents, processEvent } from "@/lib/engine/process";
 import { parseWebhook, verifySignature } from "@/lib/meta/webhook";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
 // Meta Webhook 端點：Instagram 與 Facebook 粉專的留言、私訊事件都送到這裡。
 // 在 Meta 開發者後台把回呼網址設成 https://<你的網域>/api/webhooks/meta。

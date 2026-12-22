@@ -18,55 +18,51 @@
 | 線上付款 | 未做（由平台管理員在 `/admin` 手動調整方案） |
 | 隱私權政策、服務條款、資料刪除說明頁，Meta 資料刪除回呼（`/api/meta/data-deletion`） | 完成，營運者資訊待填（`src/lib/brand.ts` 的 `LEGAL`），內容需法律審閱 |
 | 商家在後台刪除單一顧客（處理顧客的資料刪除要求） | 完成 |
-| 註冊信箱驗證、重寄驗證信、忘記密碼與重設密碼 | 完成（正式環境設定見 `docs/supabase-auth-setup.md`） |
+| 註冊信箱驗證、重寄驗證信、忘記密碼與重設密碼 | 完成 |
 | 成員邀請、切換工作區 | 未做 |
 
 ## 本機啟動
 
-需要 Node.js 22 以上、Docker、Supabase CLI。
+需要 Node.js 22 以上與 Docker。
 
 ```bash
 npm install
 ```
 
 ```bash
-supabase start -x studio
+npm run setup
 ```
 
-本機埠用 5562x（API 55621、資料庫 55622、Mailpit 55624），避開其他專案的預設埠。
-
-```bash
-supabase db reset
-```
-
-把 `.env.example` 複製成 `.env.local`，填入 `supabase status` 顯示的 API URL、publishable key、secret key，並產生 `TOKEN_ENCRYPTION_KEY` 與 `CRON_SECRET`（產生方式寫在 `.env.example`）。`META_*` 與 `ANTHROPIC_API_KEY` 可以先留空：留空時只能用模擬帳號，AI 在模擬帳號上回示範文字。
+`setup` 會產生 `.env.local`（裡面的密鑰都是亂數，只給本機用）、啟動資料庫與測試信箱，並套用 `db/migrations`。資料庫 55622、資料介面 55621、測試信箱 55624，只開在本機。`META_*` 與 `ANTHROPIC_API_KEY` 可以不填：這時只能用模擬帳號，AI 回示範文字。
 
 ```bash
 npm run dev
 ```
 
-打開 http://localhost:3000 ，註冊一個帳號（驗證信會寄到本機的 Mailpit：http://127.0.0.1:55624 ，打開信點連結完成驗證），照總覽頁的四個步驟走：建立模擬帳號、建立私訊流程、建立留言活動、到「模擬測試」扮演顧客留言。
+打開 http://localhost:3000 註冊帳號，驗證信會寄到測試信箱 http://127.0.0.1:55624 。
 
 ### 設定平台管理員
 
-`/admin` 只有列在 `platform_admins` 的使用者能進。先註冊帳號，再在資料庫執行（本機可用 `psql` 連 55622 埠）：
+`/admin` 只有列在 `platform_admins` 的使用者能進。先註冊帳號，再在資料庫執行（本機可用 `psql postgres://postgres:postgres@127.0.0.1:55622/liaoshu`）：
 
 ```sql
 insert into public.platform_admins (user_id)
-select id from auth.users where email = '你的登入 Email';
+select id from accounts.users where email = '你的登入 Email';
 ```
 
 ## 常用指令
 
 | 指令 | 用途 |
 | --- | --- |
-| `npm test` | 單元與整合測試（整合測試需要本機 Supabase 在執行）。每次推上 GitHub，Actions 會自動跑全部測試、型別、lint 與建置 |
+| `npm test` | 單元與整合測試（要先 `npm run setup`）。每次推上 GitHub，Actions 會自動跑全部檢查 |
+| `npm run e2e` | 真瀏覽器測試：主要流程，以及每一頁塞大量假資料後在 320、375 寬度的版面（要先 `npm run build`）。截圖在 `e2e-results/screens` |
 | `npm run typecheck` | 型別檢查 |
 | `npm run lint` | ESLint |
 | `npm run build` | 正式版建置 |
 | `npm run db:types` | 改了 migration 後重新產生 `src/lib/database.types.ts` |
 | `npx next typegen` | 新增路由後重新產生 `PageProps`／`LayoutProps` 型別 |
-| `supabase migration up` | 套用新增的 migration（不清空本機資料） |
+| `npm run db:migrate` | 套用新增的 migration。已套用的檔案不能再改，要改就新增一個 |
+| `npm run db:reset` | 清空本機資料庫重來 |
 
 ## 架構
 
@@ -84,21 +80,19 @@ Meta Webhook ─┐
 - `src/lib/flow/`：流程資料格式（`types.ts`）、執行器（`runner.ts`）、內建範本（`templates.ts`）。
 - `src/lib/ai/reply.ts`：AI 回覆，預設模型 `claude-haiku-5-5`，可用 `AI_MODEL` 環境變數改。每次呼叫的 token 用量記在 `ai_usage_log`，平台後台 `/admin` 顯示本月加總與估算成本（定價在 `src/lib/ai/pricing.ts`）。
 - `src/app/actions/`：所有伺服器動作。`src/app/api/`：Webhook、排程、Meta 授權。
-- `supabase/migrations/`：資料表、RLS、欄位權限。客戶端只能經由 RLS 讀寫自己工作區的資料；存取權杖、Webhook 事件、平台管理員表只有伺服器能碰。
+- `src/lib/accounts.ts`、`db/migrations/*_accounts.sql`：帳號、登入與重設密碼。密碼比對在資料庫裡做，表格不對外。
+- `src/lib/db/`：資料庫連線。走 HTTP（Neon Data API，本機用 PostgREST），每次帶伺服器簽的短效憑證。`userDb` 受 RLS 限制，`adminDb` 不受限制。
+- `db/migrations/`：資料表、RLS、欄位權限。登入者只能經由 RLS 讀寫自己工作區的資料；存取權杖、Webhook 事件、平台管理員表只有伺服器能碰。
 - 活動的啟用狀態不開放客戶端直接寫入，一律經過伺服器檢查方案上限後才更新。
 - 方案用量（留言觸發、AI 回覆）記在 `usage_counters`，只有伺服器能累加；刪除活動、帳號或對話紀錄不會讓用量歸零。額度只計真實帳號，模擬帳號的 AI 另有每月試用上限（`SIMULATED_AI_MONTHLY`）。
 
 這個專案用的 Next.js 16 與舊版差異不小，寫程式前先看 `AGENTS.md` 與 `node_modules/next/dist/docs/`。
 
-## 部署（Vercel＋Supabase）
+## 部署（Cloudflare＋Neon）
 
-還沒有實際部署過，以下是需要做的事：
+還沒有實際部署過，步驟在部署切片（T16）完成時補上。
 
-1. 建立 Supabase 專案，`supabase link` 後 `supabase db push` 套用 migration。登入、驗證信與寄信服務照 `docs/supabase-auth-setup.md` 設定。
-   之後每次更新都先套用 migration 再部署程式。
-2. 在 Vercel 建立專案，環境變數照 `.env.example` 全部填入；`NEXT_PUBLIC_APP_URL` 填正式網址。
-3. 排程：`/api/cron/process` 負責重試沒處理完的事件、補送訊息、補做沒完成的資料刪除請求，建議每分鐘呼叫一次，請求要帶 `Authorization: Bearer <CRON_SECRET>`。Vercel Cron 的最短間隔依方案而定，不夠密時改用 Supabase 的 pg_cron＋pg_net 或其他排程服務呼叫同一個網址。
-4. Meta App 設定與審查：照 `docs/meta-app-setup.md`。
+- Meta App 設定與審查：照 `docs/meta-app-setup.md`。
 
 ## 已知限制
 
@@ -107,6 +101,6 @@ Meta Webhook ─┐
 - Instagram 要顧客傳過訊息後才查得到是否已追蹤；Facebook 粉專沒有追蹤狀態，流程裡的「是否已追蹤」一律視為是。
 - 每個帳號目前只能有一個工作區（還沒有切換工作區與邀請成員的功能；成員角色的權限檢查要在加入邀請功能時一併補上）。
 - 一個 Instagram 帳號或粉專只能連結在一個工作區。已被別的工作區連結時新工作區連不上，目前要由平台管理員人工處理，沒有轉移流程。
-- 註冊與寄信只靠 Supabase 內建的速率限制，還沒有加驗證碼（CAPTCHA）。
+- 註冊與寄信有次數限制，還沒有加防機器人驗證。
 - CSV 匯出一次最多 5,000 筆，超過的部分不會匯出。
 - 事件重試與訊息補送完全靠 `/api/cron/process`，部署時一定要設定排程。

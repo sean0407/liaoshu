@@ -17,7 +17,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
   const page = readPage(params.page);
   const filtered = Boolean(q || tag);
 
-  let query = ctx.supabase
+  let query = ctx.db
     .from("contacts")
     .select(
       "id, external_user_id, username, display_name, email, phone, tags, needs_human, last_inbound_at, channels (name, platform, mode)",
@@ -34,7 +34,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
       .order("id", { ascending: true })
       .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
     // 標籤選單：從最近更新、有標籤的顧客整理出來。
-    ctx.supabase
+    ctx.db
       .from("contacts")
       .select("tags")
       .not("tags", "eq", "{}")
@@ -141,7 +141,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
         </EmptyState>
       ) : (
         <>
-          <div className="panel overflow-x-auto">
+          <div className="panel relative overflow-x-auto">
             <table className="table">
               <thead>
                 <tr>

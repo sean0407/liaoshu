@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { requirePlatformAdmin } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -7,8 +8,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// 這個外框不讀登入狀態，所以不負責擋人：/admin 底下的每一頁都要自己呼叫 requirePlatformAdmin()。
-export default function AdminLayout({ children }: LayoutProps<"/admin">) {
+// 換頁時外框不會重跑，所以 /admin 底下的每一頁自己也要呼叫 requirePlatformAdmin()。
+export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+  await requirePlatformAdmin();
   return (
     <div className="flex flex-1 flex-col">
       <header className="border-line border-b bg-surface">

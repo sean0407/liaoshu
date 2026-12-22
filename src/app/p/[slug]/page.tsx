@@ -5,9 +5,10 @@ import { cache } from "react";
 import { PageChat, FanShell } from "@/components/pages/page-chat";
 import { fanText } from "@/i18n/fan";
 import { getPublicPage } from "@/lib/pages/entries";
-import { adminDb } from "@/lib/supabase/admin";
+import { adminDb } from "@/lib/db/client";
 
-// 粉絲打開的活動頁。草稿與不存在的網址由 src/proxy.ts 先回 404，這裡再擋一次內容。
+// 粉絲打開的活動頁。草稿與不存在的網址要回 404，所以這一頁不能放 loading 或 Suspense：
+// 畫面開始傳送後，狀態碼就固定是 200 了。scripts/smoke.mjs 會檢查。
 const load = cache(async (slug: string) => {
   await connection(); // 是否過期要用打開當下的時間判斷，不能預先產生
   return getPublicPage(adminDb(), slug);

@@ -2,17 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ResetPasswordForm } from "@/components/auth-form";
-import { cookies } from "next/headers";
 import { getSession } from "@/lib/auth";
-import { RESET_COOKIE } from "@/lib/password-reset";
 
 export const metadata: Metadata = { title: "設定新密碼", robots: { index: false } };
 
-/** 只有透過重設密碼信登入後才看得到表單（已經用密碼登入的人也要從「忘記密碼」申請） */
+/** 只有剛從信件連結登入的人才看得到表單（已經用密碼登入的人也要從「忘記密碼」申請） */
 async function ResetPasswordGate() {
-  const { user } = await getSession();
-  const fromResetLink = user !== null && (await cookies()).get(RESET_COOKIE)?.value === user.id;
-  if (!user || !fromResetLink) {
+  const user = await getSession();
+  if (!user?.canReset) {
     return (
       <div className="space-y-4">
         <p role="alert" className="notice notice-error">

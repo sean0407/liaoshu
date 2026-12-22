@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { WorkspaceForm } from "@/components/auth-form";
+import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "建立工作區" };
 
-export default function OnboardingPage() {
+export default async function OnboardingPage() {
+  await requireUser();
   return (
     <>
       <h1 className="section-title mb-1 text-lg">幫你的工作區取個名字</h1>

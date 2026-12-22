@@ -16,9 +16,9 @@ async function Content({ params }: { params: PageProps<"/app/flows/[id]">["param
   if (!UUID.test(id)) notFound();
 
   const [{ data: flow }, { count: campaigns }, { count: dmRules }] = await Promise.all([
-    ctx.supabase.from("flows").select("id, name, definition").eq("id", id).maybeSingle(),
-    ctx.supabase.from("campaigns").select("id", { count: "exact", head: true }).eq("flow_id", id),
-    ctx.supabase.from("dm_rules").select("id", { count: "exact", head: true }).eq("flow_id", id),
+    ctx.db.from("flows").select("id, name, definition").eq("id", id).maybeSingle(),
+    ctx.db.from("campaigns").select("id", { count: "exact", head: true }).eq("flow_id", id),
+    ctx.db.from("dm_rules").select("id", { count: "exact", head: true }).eq("flow_id", id),
   ]);
   if (!flow) notFound();
 

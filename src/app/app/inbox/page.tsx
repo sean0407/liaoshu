@@ -52,7 +52,7 @@ const tabClass = (active: boolean) =>
 
 async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
-  const db = ctx.supabase;
+  const db = ctx.db;
   const human = readParam(params.filter) === "human";
   const requested = readParam(params.c);
   const selectedId = isUuid(requested) ? requested : null;
