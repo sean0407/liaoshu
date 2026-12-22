@@ -32,7 +32,10 @@ jobs:
       - run: npm ci
 
       - name: 啟動測試用資料庫並套用所有 migration
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api
+        # 5562x 落在 Linux 隨機分配的埠號範圍，先保留起來，免得偶爾被別的連線占用。
+        run: |
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=55620-55629
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api
 
       - name: 產生這次測試專用的環境設定
         run: |

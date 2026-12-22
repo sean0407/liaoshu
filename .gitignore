@@ -43,3 +43,8 @@ next-env.d.ts
 
 # vitest 的暫存輸出
 /.vitest/
+
+# Cloudflare
+/.open-next/
+/.wrangler/
+.dev.vars*
