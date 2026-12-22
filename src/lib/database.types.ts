@@ -70,6 +70,58 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"broadcast_recipients": {
+                  Row: {
+                    "attempts": number,"batch": number,"broadcast_id": string,"contact_point_id": string,"sending_at": string | null,"status": string,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"batch": number,"broadcast_id": string,"contact_point_id": string,"sending_at"?: string | null,"status"?: string,"workspace_id": string
+                  }
+                  Update: {
+                    "attempts"?: number,"batch"?: number,"broadcast_id"?: string,"contact_point_id"?: string,"sending_at"?: string | null,"status"?: string,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "broadcast_recipients_contact_point_id_fkey"
+      columns: ["contact_point_id"]
+isOneToOne: false
+      referencedRelation: "contact_points"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "broadcast_recipients_workspace_id_broadcast_id_fkey"
+      columns: ["workspace_id","broadcast_id"]
+isOneToOne: false
+      referencedRelation: "broadcasts"
+      referencedColumns: ["workspace_id","id"]
+    }
+                  ]
+                },"broadcasts": {
+                  Row: {
+                    "body": string,"button": Json | null,"channel_id": string | null,"created_at": string,"created_by": string | null,"error": string | null,"failed": number,"finished_at": string | null,"id": string,"kind": string,"sent": number,"status": string,"subject": string | null,"tag": string | null,"total": number,"touched_at": string,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"button"?: Json | null,"channel_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id": string,"kind": string,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total": number,"touched_at"?: string,"workspace_id": string
+                  }
+                  Update: {
+                    "body"?: string,"button"?: Json | null,"channel_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"failed"?: number,"finished_at"?: string | null,"id"?: string,"kind"?: string,"sent"?: number,"status"?: string,"subject"?: string | null,"tag"?: string | null,"total"?: number,"touched_at"?: string,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "broadcasts_workspace_id_channel_id_fkey"
+      columns: ["workspace_id","channel_id"]
+isOneToOne: false
+      referencedRelation: "channels"
+      referencedColumns: ["workspace_id","id"]
+    },{
+      foreignKeyName: "broadcasts_workspace_id_fkey"
+      columns: ["workspace_id"]
+isOneToOne: false
+      referencedRelation: "workspaces"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"campaign_hits": {
                   Row: {
                     "campaign_id": string,"comment_id": string,"completed_at": string | null,"contact_id": string,"created_at": string,"dedupe_key": string,"id": string,"post_id": string | null,"usage_charged": boolean,"workspace_id": string
@@ -460,14 +512,14 @@ isOneToOne: false
                   ]
                 },"page_entries": {
                   Row: {
-                    "answers": NonNullable<Json>,"confirmed_at": string | null,"consent_text": string,"contact_id": string | null,"created_at": string,"email": string | null,"email_key": string | null,"gift": Json | null,"id": string,"line_code_at": string | null,"line_code_hash": string | null,"line_contact_id": string | null,"page_id": string,"person_id": string | null,"tags": (string)[],"token_hash": string | null,"workspace_id": string
+                    "answers": NonNullable<Json>,"browser_hash": string | null,"confirmed_at": string | null,"consent_text": string,"contact_id": string | null,"created_at": string,"email": string | null,"email_key": string | null,"gift": Json | null,"id": string,"line_code_at": string | null,"line_code_hash": string | null,"line_code_used_at": string | null,"line_consent_text": string | null,"line_contact_id": string | null,"page_id": string,"person_id": string | null,"tags": (string)[],"token_hash": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text": string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_contact_id"?: string | null,"page_id": string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id": string
+                    "answers"?: NonNullable<Json>,"browser_hash"?: string | null,"confirmed_at"?: string | null,"consent_text": string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_code_used_at"?: string | null,"line_consent_text"?: string | null,"line_contact_id"?: string | null,"page_id": string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "answers"?: NonNullable<Json>,"confirmed_at"?: string | null,"consent_text"?: string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_contact_id"?: string | null,"page_id"?: string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id"?: string
+                    "answers"?: NonNullable<Json>,"browser_hash"?: string | null,"confirmed_at"?: string | null,"consent_text"?: string,"contact_id"?: string | null,"created_at"?: string,"email"?: string | null,"email_key"?: string | null,"gift"?: Json | null,"id"?: string,"line_code_at"?: string | null,"line_code_hash"?: string | null,"line_code_used_at"?: string | null,"line_consent_text"?: string | null,"line_contact_id"?: string | null,"page_id"?: string,"person_id"?: string | null,"tags"?: (string)[],"token_hash"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -716,6 +768,16 @@ isOneToOne: false
               "cache_read_tokens": number,"cache_write_tokens": number,"calls": number,"input_tokens": number,"model": string,"output_tokens": number,"simulated": boolean
             }[]
                            },
+"broadcast_audience":
+{ Args: { "p_channel": string,"p_kind": string,"p_tag": string,"p_workspace": string }; Returns: {
+              "contact_point_id": string,"person_id": string
+            }[]
+                           },
+"claim_broadcast_batch":
+{ Args: { "p_kind": string }; Returns: {
+              "attempts": number,"batch": number,"broadcast_id": string,"contact_point_ids": (string)[],"recipients": (string)[]
+            }[]
+                           },
 "claim_contact_link":
 { Args: { "p_claim_hash": string,"p_slug": string,"p_token_hash": string }; Returns: string
                            },
@@ -817,6 +879,11 @@ isOneToOne: false
               "contact_id": string,"name": string,"platform": string
             }[]
                            },
+"create_broadcast":
+{ Args: { "p_batch": number,"p_body": string,"p_button": Json,"p_channel": string,"p_expected": number,"p_id": string,"p_kind": string,"p_subject": string,"p_tag": string,"p_user": string,"p_workspace": string }; Returns: {
+              "result": string,"total": number
+            }[]
+                           },
 "create_workspace":
 { Args: { "p_name": string }; Returns: string
                            },
@@ -839,6 +906,9 @@ isOneToOne: false
                            },
 "finish_ai_call":
 { Args: { "p_actual": number,"p_log": Json,"p_month": string,"p_reserved": number,"p_warn": number }; Returns: boolean
+                           },
+"finish_broadcast_batch":
+{ Args: { "p_batch": number,"p_broadcast": string,"p_error": string,"p_result": string }; Returns: undefined
                            },
 "finish_campaign_hit":
 { Args: { "p_hit": string,"p_messages": (string)[] }; Returns: undefined
@@ -907,6 +977,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"settle_broadcast":
+{ Args: { "p_broadcast": string }; Returns: undefined
+                           },
 "take_rate_limits":
 { Args: { "p_keys": (string)[],"p_maxes": (number)[],"p_windows": (number)[] }; Returns: {
               "exceeded": number,"window_starts": (string)[]

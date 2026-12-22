@@ -60,6 +60,12 @@ export async function listFans(db: Db, workspaceId: string, { q, tag, from, page
   return { rows: data, total: count ?? 0 };
 }
 
+/** 粉絲身上有的標籤，給篩選用。看最近更新的 1,000 位。 */
+export async function fanTags(db: Db, workspaceId: string): Promise<string[]> {
+  const { data } = await db.from("people").select("tags").eq("workspace_id", workspaceId).not("tags", "eq", "{}").order("updated_at", { ascending: false }).limit(1000);
+  return [...new Set((data ?? []).flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b, "zh-TW"));
+}
+
 /** 一個抽獎活動的登記人數與每次抽獎的紀錄，舊的在前 */
 export async function loadDraws(db: Db, workspaceId: string, pageId: string) {
   const [pool, draws] = await Promise.all([

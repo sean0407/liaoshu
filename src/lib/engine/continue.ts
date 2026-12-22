@@ -1,4 +1,5 @@
 import "server-only";
+import { sendBroadcasts } from "../broadcast/send";
 import { workerEnv } from "../cloudflare";
 import type { Db } from "../db/client";
 import { leftUnfinished, subrequestLimit, withSubrequests } from "../subrequests";
@@ -9,22 +10,28 @@ const MAX_ROUNDS = 15;
 
 type Self = { fetch: (request: Request) => Promise<Response> };
 
-/** 處理 Webhook 剛收到的事件。這次執行的對外連線不夠時，叫起新的執行接著做，粉絲不必等到下一次排程才收到回覆。 */
-export async function processNow(db: Db, ids: string[]): Promise<void> {
+/** 先做一輪；這次執行的對外連線不夠時，叫起新的執行接著做同一段，不必等到下一次排程。 */
+async function runNow(run: () => Promise<unknown>, part: "fresh" | "broadcasts"): Promise<void> {
   const self = workerEnv<{ WORKER_SELF_REFERENCE?: Self }>()?.WORKER_SELF_REFERENCE;
   const unfinished = await withSubrequests(async () => {
-    await processEvents(db, ids);
+    await run();
     return leftUnfinished();
   }, subrequestLimit() - MAX_ROUNDS);
   if (!self || !unfinished) return;
   const { APP_URL, CRON_SECRET } = process.env;
   try {
     for (let i = 0; i < MAX_ROUNDS; i += 1) {
-      const response = await self.fetch(new Request(new URL("/api/cron/process?part=fresh", APP_URL), { headers: { authorization: `Bearer ${CRON_SECRET}` } }));
+      const response = await self.fetch(new Request(new URL(`/api/cron/process?part=${part}`, APP_URL), { headers: { authorization: `Bearer ${CRON_SECRET}` } }));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (!((await response.json()) as { more: boolean }).more) return;
     }
   } catch (err) {
-    console.error("[webhook] 沒有接著做完，留給排程：", err instanceof Error ? err.message : err);
+    console.error(`[${part}] 沒有接著做完，留給排程：`, err instanceof Error ? err.message : err);
   }
 }
+
+/** 處理 Webhook 剛收到的事件，粉絲不必等到下一次排程才收到回覆。 */
+export const processNow = (db: Db, ids: string[]) => runNow(() => processEvents(db, ids), "fresh");
+
+/** 商家剛按下送出的群發消息 */
+export const broadcastNow = (db: Db) => runNow(() => sendBroadcasts(db), "broadcasts");

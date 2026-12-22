@@ -54,6 +54,7 @@ type ChannelRow = {
   platform: Platform;
   mode: string;
   name: string;
+  username: string | null;
   external_id: string;
   ai_enabled: boolean;
   ai_persona: string;
@@ -187,7 +188,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
   const { data: channel, error: channelError } = await db
     .from("channels")
     .select(
-      "id, workspace_id, platform, mode, name, external_id, status, created_at, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
+      "id, workspace_id, platform, mode, name, username, external_id, status, created_at, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
     )
     .eq("platform", event.platform)
     .eq("external_id", event.channelExternalId)
@@ -721,7 +722,7 @@ async function handleMessage(
 
   // 0. 粉絲在活動頁選了用 LINE 領取，傳來一次性代碼
   if (channel.platform === "line" && channel.mode === "live" && event.kind === "message") {
-    const replies = await claimByLine(db, contact, text, sentAt);
+    const replies = await claimByLine(db, contact, channel.username, text, sentAt);
     if (replies) {
       await queue(db, batch, contact, replies.map((message) => ({ kind: "dm" as const, message, source: "system" as const })), replyAt, replyTo);
       return processed(contact.id, "從活動頁用 LINE 領取");

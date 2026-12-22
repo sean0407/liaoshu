@@ -87,8 +87,8 @@ export const send = async (mail: Email) => void mails.push(mail);
 export const randomIp = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 250)).join(".")}`;
 export const address = () => `fan-${randomUUID().slice(0, 12)}@example.test`;
 
-export async function submit(page: { slug: string; updated_at: string }, email = address(), picks = [0]) {
-  const result = await submitEntry({ slug: page.slug, revision: page.updated_at, picks, email, consent: true, website: "" }, { db: admin, send, ip: randomIp() });
+export async function submit(page: { slug: string; updated_at: string }, email = address(), picks = [0], browser?: string) {
+  const result = await submitEntry({ slug: page.slug, revision: page.updated_at, picks, email, consent: true, website: "", browser }, { db: admin, send, ip: randomIp() });
   if (!result.ok) throw new Error(`送出失敗：${result.error}`);
   const [, slug, token] = /\/p\/([a-z0-9]+)\/confirm#([A-Za-z0-9_-]+)/.exec(mails.at(-1)!.text)!;
   return { email, link: { slug, token } };

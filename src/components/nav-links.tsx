@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/app", label: "總覽" },
   { href: "/app/pages", label: t.nav.pages },
   { href: "/app/fans", label: t.nav.fans },
+  { href: "/app/broadcasts", label: t.nav.broadcasts },
   { href: "/app/inbox", label: t.nav.inbox },
   { href: "/app/campaigns", label: "留言回覆" },
   { href: "/app/flows", label: "私訊流程" },

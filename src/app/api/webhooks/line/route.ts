@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/db/client";
 import { processNow } from "@/lib/engine/continue";
 import { ingestEvents } from "@/lib/engine/process";
 import { lineCredentials } from "@/lib/line/credentials";
+import { readBody } from "@/lib/read-body";
 import { parseLineWebhook, readDestination, verifyLineSignature } from "@/lib/line/webhook";
 
 // LINE Webhook 端點：所有客戶的官方帳號都送到這裡，連結帳號時由我們向 LINE 設定好網址。
@@ -15,8 +16,8 @@ const MAX_BYTES = 1_000_000;
 const refused = () => new Response("Invalid signature", { status: 401 });
 
 export async function POST(request: Request) {
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) return new Response("Payload too large", { status: 413 });
-  const raw = await request.text();
+  const raw = await readBody(request, MAX_BYTES);
+  if (raw === null) return new Response("Payload too large", { status: 413 });
   let body: unknown;
   try {
     body = JSON.parse(raw);

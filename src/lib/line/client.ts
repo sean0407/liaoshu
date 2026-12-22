@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { OutMessage } from "../flow/runner";
 import type { GraphResult, SendResult } from "../meta/client";
+import type { LineQuota } from "../broadcast/types";
 import { countSubrequest } from "../subrequests";
 import { renderLine, type LineMessage } from "./render";
 
@@ -122,6 +123,32 @@ export async function sendLine(
     // 409：同一個代碼先前已經收下了
     res.ok ? done(res.data) : res.error.status === 409 ? { ok: true, externalId: null, degraded: false } : { ...res, again: true };
   return settle(await push(rendered, "push"));
+}
+
+/** 同一則內容一次傳給很多人（最多 500 位）。id 固定，重送時 LINE 會認出是同一批。 */
+export async function multicastLine(credentials: LineCredentials, to: string[], message: OutMessage, id: string): Promise<GraphResult<unknown>> {
+  let rendered: LineMessage;
+  try {
+    rendered = renderLine(message);
+  } catch {
+    return { ok: false, error: { message: "按鈕的網址不正確，沒有送出", code: null, status: 0, transient: false, unsure: false } };
+  }
+  const res = await withToken(credentials, (token) =>
+    lineRequest("POST", "/v2/bot/message/multicast", { token, json: { to, messages: [rendered] }, headers: { "X-Line-Retry-Key": retryKey(id, "multicast") } }),
+  );
+  return !res.ok && res.error.status === 409 ? { ok: true, data: {} } : res;
+}
+
+/** 這個月的訊息額度與已經用掉的則數。用掉的是 LINE 的估計值。讀不到就回傳 null。 */
+export async function fetchLineQuota(credentials: LineCredentials): Promise<LineQuota | null> {
+  const token = await lineToken(credentials);
+  if (!token.ok) return null;
+  const [quota, used] = await Promise.all([
+    lineRequest<{ type: "none" | "limited"; value?: number }>("GET", "/v2/bot/message/quota", { token: token.data }),
+    lineRequest<{ totalUsage: number }>("GET", "/v2/bot/message/quota/consumption", { token: token.data }),
+  ]);
+  if (!quota.ok || !used.ok) return null;
+  return { limit: quota.data.type === "limited" ? (quota.data.value ?? 0) : null, used: used.data.totalUsage };
 }
 
 export type LineBot = { userId: string; basicId: string; displayName: string; pictureUrl?: string; chatMode: "chat" | "bot" };

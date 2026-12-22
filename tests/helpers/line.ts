@@ -43,10 +43,13 @@ export function fakeLine(answer: LineAnswer = () => undefined, bot: { userId: st
     if (at === "GET /v2/bot/channel/webhook/endpoint") return state.endpoint ? Response.json({ endpoint: state.endpoint, active: state.active }) : Response.json({ message: "Not found" }, { status: 404 });
     if (at === "POST /v2/bot/channel/webhook/test") return Response.json({ success: true, timestamp: new Date().toISOString(), statusCode: 200, reason: "OK", detail: "200" });
     if (call.path.startsWith("/v2/bot/profile/")) return Response.json({ userId: call.path.split("/").at(-1), displayName: "小美" });
+    if (at === "GET /v2/bot/message/quota") return Response.json({ type: "limited", value: 200 });
+    if (at === "GET /v2/bot/message/quota/consumption") return Response.json({ totalUsage: 150 });
+    if (at === "POST /v2/bot/message/multicast") return Response.json({});
     if (/\/message\/(reply|push)$/.test(call.path)) return Response.json({ sentMessages: [{ id: hex(8) }] });
     throw new Error(`沒有準備這個要求：${at}`);
   });
-  return { calls, state, sent: () => calls.filter((c) => c.path.includes("/message/")) };
+  return { calls, state, sent: () => calls.filter((c) => /\/message\/(reply|push|multicast)$/.test(c.path)) };
 }
 
 export const lineError = (status: number, message: string) => ({ status, json: { message } });

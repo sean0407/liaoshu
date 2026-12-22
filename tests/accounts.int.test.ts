@@ -385,6 +385,7 @@ describe("資料庫憑證與權限", () => {
       expect(functions.rows.filter((f) => f.visitor)).toEqual([]);
       expect([...new Set(functions.rows.filter((f) => f.member && !f.trigger).map((f) => f.name))].sort()).toMatchInlineSnapshot(`
         [
+          "broadcast_audience",
           "create_workspace",
           "draw_pool",
           "fan_summary",

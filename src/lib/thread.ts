@@ -61,4 +61,5 @@ export const SOURCE_LABEL: Record<string, string> = {
   ai: "AI 回覆",
   agent: "真人客服",
   system: "系統通知",
+  broadcast: "發消息",
 };

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { processNow } from "@/lib/engine/continue";
 import { ingestEvents } from "@/lib/engine/process";
+import { readBody } from "@/lib/read-body";
 import { parseWebhook, verifySignature } from "@/lib/meta/webhook";
 import { adminDb } from "@/lib/db/client";
 
@@ -24,7 +25,8 @@ export async function POST(request: Request) {
   if (!secret) return new Response("Webhook is not configured", { status: 503 });
 
   // 簽章要用收到的原始內容驗證，所以先讀文字再解析。
-  const raw = await request.text();
+  const raw = await readBody(request, 2_000_000);
+  if (raw === null) return new Response("Payload too large", { status: 413 });
   if (!verifySignature(raw, request.headers.get("x-hub-signature-256"), secret)) {
     return new Response("Invalid signature", { status: 401 });
   }

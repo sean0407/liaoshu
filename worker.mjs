@@ -11,7 +11,7 @@ const worker = {
     // 第一次部署到設定完成之間還沒有這些值
     if (!env.APP_URL || !env.CRON_SECRET) return console.warn("[cron] 還沒設定 APP_URL 或 CRON_SECRET，先不執行");
     const failures = [];
-    for (const [part, rounds] of [["cleanup", MAX_ROUNDS], ["events", MAX_ROUNDS], ["messages", MAX_ROUNDS]]) {
+    for (const [part, rounds] of [["cleanup", MAX_ROUNDS], ["events", MAX_ROUNDS], ["messages", MAX_ROUNDS], ["broadcasts", MAX_ROUNDS]]) {
       for (let i = 0; i < rounds; i += 1) {
         // 透過綁定呼叫自己：每一次都是新的執行，有自己的運算時間與 50 次對外連線。
         const request = new Request(new URL(`/api/cron/process?part=${part}`, env.APP_URL), { headers: { authorization: `Bearer ${env.CRON_SECRET}` } });

@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { FanErrorCode } from "@/i18n/fan";
 import { clientIp } from "@/lib/client-ip";
@@ -8,12 +9,12 @@ import { confirmEntry, submitEntry, type ConfirmResult, type EntryResult } from 
 import { adminDb } from "@/lib/db/client";
 import { startLineEntry, type LineEntryResult } from "@/lib/pages/line-entry";
 import { claimByRef, claimLink, linkedFrom, type Linked } from "@/lib/pages/contact-link";
-import { fromCookie } from "@/lib/session-cookie";
+import { entryCookie, fromCookie } from "@/lib/session-cookie";
 
 // 粉絲在公開活動頁上的動作。任何人都能呼叫，所以只收固定格式，錯誤也只回代碼。
 
 const entryInput = z.object({
-  slug: z.string().max(40),
+  slug: z.string().regex(/^[a-z0-9]{6,40}$/),
   revision: z.string().max(40),
   picks: z.array(z.number().int().min(0).max(20)).max(10),
   email: z.string().max(300),
@@ -31,7 +32,9 @@ export async function submitEntryAction(input: z.input<typeof entryInput>): Prom
     // 用這個分頁領到的那一個，不是瀏覽器最後領的：同時開兩個私訊連結時才不會接錯人。
     const { from, ...entry } = parsed.data;
     const claim = from ? claimByRef(await fromCookie.read(), from) : undefined;
-    return await submitEntry({ ...entry, claim }, { db: adminDb(), send: sendEmail, ip: await clientIp() });
+    const browser = (await entryCookie.read()) ?? randomBytes(32).toString("base64url");
+    await entryCookie.write(entry.slug, browser);
+    return await submitEntry({ ...entry, claim, browser }, { db: adminDb(), send: sendEmail, ip: await clientIp() });
   } catch (err) {
     console.error("[pages] 送出失敗：", err instanceof Error ? err.message : err);
     return { ok: false, error: "failed" };
@@ -56,7 +59,7 @@ export async function startLineEntryAction(input: z.input<typeof lineInput>): Pr
 export async function confirmEntryAction(slug: string, token: string): Promise<ConfirmResult> {
   if (typeof slug !== "string" || typeof token !== "string") return { ok: false, error: "link" };
   try {
-    return await confirmEntry({ slug, token }, adminDb());
+    return await confirmEntry({ slug, token }, adminDb(), await entryCookie.read());
   } catch (err) {
     console.error("[pages] 驗證失敗：", err instanceof Error ? err.message : err);
     return unavailable;

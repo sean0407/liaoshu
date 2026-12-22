@@ -10,7 +10,7 @@ import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } f
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { contactName, isUuid, readPage, readParam } from "@/lib/contact-list";
-import { FANS_PER_PAGE, listFans } from "@/lib/pages/lists";
+import { FANS_PER_PAGE, fanTags, listFans } from "@/lib/pages/lists";
 import type { Answer } from "@/lib/pages/types";
 
 export const metadata: Metadata = { title: t.fans.title };
@@ -27,24 +27,23 @@ function href(filters: { q: string; tag: string; from: string }, page = 1) {
 async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const q = readParam(params.q);
-  const tag = readParam(params.tag, 30);
+  const tag = readParam(params.tag, 200);
   const from = isUuid(readParam(params.from)) ? readParam(params.from) : "";
   const page = readPage(params.page);
   const filtered = Boolean(q || tag || from);
   const db = ctx.db;
 
-  const [result, pages, tagRows] = await Promise.all([
+  const [result, pages, tags] = await Promise.all([
     listFans(db, ctx.workspace.id, { q, tag, from, page }).catch((err: Error) => {
       console.error("[fans]", err.message);
       return null;
     }),
     db.from("activity_pages").select("id, title").eq("workspace_id", ctx.workspace.id).order("created_at", { ascending: false }).limit(200),
-    db.from("people").select("tags").eq("workspace_id", ctx.workspace.id).not("tags", "eq", "{}").order("updated_at", { ascending: false }).limit(1000),
+    fanTags(db, ctx.workspace.id),
   ]);
 
   const { rows, total } = result ?? { rows: [], total: 0 };
   const pageCount = Math.max(1, Math.ceil(total / FANS_PER_PAGE));
-  const tags = [...new Set((tagRows.data ?? []).flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b, "zh-TW"));
   const filters = { q, tag, from };
 
   if (!result) {
@@ -105,7 +104,14 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
         <EmptyState title={text.noMatch}>{text.noMatchBody}</EmptyState>
       ) : (
         <>
-          <p className="muted mb-2 text-[0.88rem]">{text.count(total.toLocaleString("zh-TW"))}</p>
+          <p className="muted mb-2 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
+            {text.count(total.toLocaleString("zh-TW"))}
+            {tag ? (
+              <Link href={`/app/broadcasts/new?tag=${encodeURIComponent(tag)}`} className="min-w-0 text-jade-deep underline underline-offset-2">
+                {t.broadcasts.toFans(tag)}
+              </Link>
+            ) : null}
+          </p>
           <ul className="panel divide-line-soft divide-y">
             {rows.map((fan) => {
               const email = fan.contact_points.find((c) => c.kind === "email")?.value;

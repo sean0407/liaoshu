@@ -5,6 +5,7 @@ import { confirmEntryAction } from "@/app/actions/public-page";
 import { fanText } from "@/i18n/fan";
 import type { ConfirmResult } from "@/lib/pages/entries";
 import type { PublicPage } from "@/lib/pages/types";
+import { BRAND } from "@/lib/brand";
 import { LineInviteCard } from "./line-invite";
 import { DrawJoined, FanError, FanShell, GiftBubble } from "./page-chat";
 
@@ -63,9 +64,18 @@ function ClaimForm({ token, page }: { token: string; page: PublicPage }) {
           <div className="mt-6 flex flex-col gap-3">
             <div className="fan-bubble fan-bubble-host">
               <p className="font-bold">{text.line.offer(page.organizer)}</p>
-              <p className="mt-1">{text.line.offerHint}</p>
+              <p className="mt-1">{text.line.offerConsent(page.organizer)}</p>
             </div>
             <LineInviteCard invite={result.invite} text={text} />
+            <details className="fan-details">
+              <summary>{text.consentMore}</summary>
+              <p>
+                {text.line.consentDetail(page.organizer, BRAND.name)}{" "}
+                <a href="/privacy" target="_blank" rel="noopener">
+                  {text.privacy}
+                </a>
+              </p>
+            </details>
           </div>
         ) : null}
       </div>

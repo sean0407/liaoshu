@@ -75,6 +75,8 @@ export type EntryInput = {
   consent: boolean;
   /** 隱藏欄位，只有機器人會填 */
   website: string;
+  /** 這個瀏覽器的代號，見 entryCookie */
+  browser?: string;
   /** 從留言後的私訊過來時，這個瀏覽器領走的代碼 */
   claim?: string;
 };
@@ -153,7 +155,7 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
   if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform], contact.name));
   const { data: entry, error: insertError } = await db
     .from("page_entries")
-    .insert({ ...base, email, email_key: key, consent_text: consent.join("\n"), token_hash: hashToken(token) })
+    .insert({ ...base, email, email_key: key, consent_text: consent.join("\n"), token_hash: hashToken(token), browser_hash: input.browser ? hashToken(input.browser) : null })
     .select("id")
     .single();
   if (insertError) {
@@ -212,10 +214,10 @@ export function confirmEmail(p: { to: string; organizer: string; giftName: strin
 const giftUrlOf = (content: PageContent) => (content.kind === "draw" ? "" : content.giftUrl);
 
 export type Gift = z.infer<typeof giftSchema> & { again: boolean };
-export type ConfirmResult = { ok: true; gift: Gift; /** 剛確認完的人，可以順便加 LINE */ invite: LineInvite | null } | { ok: false; error: FanErrorCode };
+export type ConfirmResult = { ok: true; gift: Gift; /** 確認完的人可以順便加 LINE */ invite: LineInvite | null } | { ok: false; error: FanErrorCode };
 
 /** 粉絲按下信裡的確認：進粉絲名單，並拿到禮物內容。活動之後才結束也照樣給。 */
-export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: Db): Promise<ConfirmResult> {
+export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: Db, browser?: string): Promise<ConfirmResult> {
   if (!TOKEN.test(token) || !SLUG.test(slug)) return { ok: false, error: "link" };
   const { data, error } = await db.rpc("confirm_page_entry", { p_token_hash: hashToken(token), p_slug: slug }).single();
   if (error) throw new Error(`無法驗證活動紀錄：${error.message}`);
@@ -224,10 +226,11 @@ export async function confirmEntry({ slug, token }: { slug: string; token: strin
   if (data.result === "closed") return { ok: false, error: "closed" };
   const page = await loadPage(db, "id", data.page_id);
   if (!page) return { ok: false, error: "unavailable" };
-  const { data: entry, error: entryError } = await db.from("page_entries").select("id, gift, email, person_id").eq("token_hash", hashToken(token)).maybeSingle();
+  const { data: entry, error: entryError } = await db.from("page_entries").select("id, gift, email, person_id, browser_hash").eq("token_hash", hashToken(token)).maybeSingle();
   if (entryError) throw new Error(`無法讀取禮物內容：${entryError.message}`);
-  // 只在第一次確認時給：之後再打開這封信的，可能是收到轉寄的別人。
-  const invite = entry && data.result === "confirmed" ? await offerLine(db, page, entry) : null;
+  // 只給當初送出的那個瀏覽器：這封信可能被轉寄，打開的不一定是本人。代碼過期了，再打開這封信會給新的。
+  const self = Boolean(browser && entry?.browser_hash && hashToken(browser) === entry.browser_hash);
+  const invite = entry && self ? await offerLine(db, page, entry) : null;
   return { ok: true, gift: { ...giftOf(page, entry?.gift), again: data.result === "already" }, invite };
 }
 

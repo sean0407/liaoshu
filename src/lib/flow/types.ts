@@ -24,7 +24,7 @@ const text = z.string().trim().min(1, "請輸入訊息內容").max(FLOW_LIMITS.t
 const title = z.string().trim().min(1, "請輸入按鈕文字").max(FLOW_LIMITS.title, `最多 ${FLOW_LIMITS.title} 字`);
 const tag = z.string().trim().min(1).max(FLOW_LIMITS.tag);
 
-const httpUrl = z
+export const httpUrl = z
   .string()
   .trim()
   .max(500)

@@ -182,7 +182,7 @@ describe("排程入口", () => {
       },
     };
     await expect(worker.scheduled(null, { APP_URL: "https://liaoshu.test", CRON_SECRET: "x", WORKER_SELF_REFERENCE: flaky })).rejects.toThrow(/cleanup .*events 斷線/);
-    expect(seen).toEqual(["cleanup", "events", "messages"]);
+    expect(seen).toEqual(["cleanup", "events", "messages", "broadcasts"]);
   });
 });
 

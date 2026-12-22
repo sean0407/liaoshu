@@ -121,6 +121,30 @@ describe("用 LINE 領取", () => {
     expect((await fanOf(other)).page_entries).toEqual([]);
   });
 
+  it("活動名稱裡有像代碼的字，也認得出最後面那組真的", async () => {
+    const page = await linePage({ content: content({ giftName: "折扣 #ABCDEFGH" }) as never });
+    expect(await say(lineUser(), prepared((await start(page)).url))).toContain("拿去用");
+  });
+
+  it("晚到的加好友通知不會蓋掉後來的退出；截止的抽獎也不會", async () => {
+    const user = lineUser();
+    await say(user, "嗨");
+    const id = (await fanOf(user)).id;
+    const quit = (at: number) => admin.from("contact_points").update({ opted_out_at: new Date(at).toISOString() }).eq("person_id", id);
+    const optedOut = async () => (await fanOf(user)).contact_points[0].opted_out_at;
+    await quit(Date.now() + 60_000);
+    await POST(lineRequestTo(channel, [lineFollow(user)]));
+    await mocks.later!();
+    expect(await optedOut()).not.toBeNull();
+    const draw = content({ kind: "draw", rules: "每人一次", winners: 1, giftUrl: "" });
+    const page = await linePage({ content: draw as never, ends_at: new Date(Date.now() + 3600_000).toISOString() });
+    await quit(Date.now() - 60_000);
+    const invite = await start(page);
+    await closePage(page.id);
+    await say(user, invite.code);
+    expect(await optedOut()).not.toBeNull();
+  });
+
   it("別的商家的官方帳號收到代碼不算；不是代碼的訊息照平常處理", async () => {
     const page = await linePage();
     const theirs = await lineChannel(b.workspaceId);
@@ -138,8 +162,8 @@ describe("用 LINE 領取", () => {
     expect(await say(user, (await start(page)).code)).toContain("登記完成");
     // 同一位再用 Email 登記：先在別的活動把兩個接起來
     const other = await linePage();
-    const { email, link } = await submit(other);
-    const linked = await confirmEntry(link, admin);
+    const { email, link } = await submit(other, undefined, [0], "phone");
+    const linked = await confirmEntry(link, admin, "phone");
     if (!linked.ok || !linked.invite) throw new Error("沒有給代碼");
     await say(user, linked.invite.code);
     const second = await submit(page, email);
@@ -156,8 +180,8 @@ describe("用 LINE 領取", () => {
 describe("LINE 和 Email 合成同一位", () => {
   /** 用 Email 參加完，拿到加 LINE 的代碼 */
   async function byEmail(page: Page, email?: string) {
-    const sent = await submit(page, email);
-    const result = await confirmEntry(sent.link, admin);
+    const sent = await submit(page, email, [0], "phone");
+    const result = await confirmEntry(sent.link, admin, "phone");
     if (!result.ok) throw new Error(result.error);
     return { ...sent, invite: result.invite };
   }
@@ -186,7 +210,41 @@ describe("LINE 和 Email 合成同一位", () => {
     const page = await linePage();
     const { link, invite } = await byEmail(page);
     expect(invite).not.toBeNull();
-    expect(await confirmEntry(link, admin)).toMatchObject({ ok: true, gift: { again: true }, invite: null });
+    expect(await confirmEntry(link, admin, "other")).toMatchObject({ ok: true, gift: { again: true }, invite: null });
+    expect(await confirmEntry(link, admin)).toMatchObject({ ok: true, invite: null });
+    // 還沒點過就轉寄：別人的瀏覽器先點，也拿不到
+    const forwarded = await submit(page, undefined, [0], "phone");
+    expect(await confirmEntry(forwarded.link, admin, "other")).toMatchObject({ ok: true, gift: { again: false }, invite: null });
+    const { data } = await admin.from("page_entries").select("line_code_hash").eq("email", forwarded.email).single();
+    expect(data!.line_code_hash).toBeNull();
+  });
+
+  it("沒趕上時間的，用同一個瀏覽器再打開確認信就有新代碼；舊代碼不能再用", async () => {
+    const page = await linePage();
+    const { email, link } = await submit(page, undefined, [0], "phone");
+    const first = await confirmEntry(link, admin, "phone");
+    const again = await confirmEntry(link, admin, "phone");
+    if (!first.ok || !again.ok) throw new Error("沒有確認成功");
+    expect(again.gift.again).toBe(true);
+    const user = lineUser();
+    expect(await say(user, first.invite!.code)).not.toContain(text.reply.linked("小安美妝"));
+    expect(await say(user, again.invite!.code)).toContain(text.reply.linked("小安美妝"));
+    expect((await fanOf(user)).contact_points.map((c) => c.value).toSorted()).toEqual([user, email].toSorted());
+    expect(await confirmEntry(link, admin, "phone")).toMatchObject({ ok: true, invite: null });
+  });
+
+  it("合併過的 LINE 對話被刪掉，同一組代碼也不能再用；加 LINE 時看到的同意內容有留下來", async () => {
+    const page = await linePage();
+    const { invite, email } = await byEmail(page);
+    const user = lineUser();
+    await say(user, invite!.code);
+    const { data: entry } = await admin.from("page_entries").select("consent_text, line_consent_text").eq("email", email).single();
+    expect(entry!.line_consent_text).toContain(text.offerConsent("小安美妝"));
+    expect(entry!.consent_text).not.toContain(text.offerConsent("小安美妝"));
+    await admin.from("contacts").delete().eq("external_user_id", user);
+    const other = lineUser();
+    expect(await say(other, invite!.code)).toContain(text.reply.linkFailed("小安美妝"));
+    expect((await fanOf(other)).contact_points.map((c) => c.kind)).toEqual(["line"]);
   });
 
   it("這個 LINE 已經和別的信箱是同一位：不合併，兩位都留著", async () => {

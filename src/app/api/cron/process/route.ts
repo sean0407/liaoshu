@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { sendBroadcasts } from "@/lib/broadcast/send";
 import { deliverStale } from "@/lib/engine/deliver";
 import { purgeAccounts } from "@/lib/accounts";
 import { processFreshEvents, retryPendingEvents } from "@/lib/engine/process";
@@ -10,7 +11,7 @@ import { adminDb, type Db } from "@/lib/db/client";
 
 // 排程補救：重試沒處理完的事件、補送卡在佇列的訊息、補做沒完成的資料刪除請求，並清掉過期的紀錄。
 // 請求要帶 Authorization: Bearer <CRON_SECRET>。
-// ?part=cleanup、events 或 messages 只做那一段。每一次執行能用的對外連線有限，worker.mjs 會分段呼叫，
+// ?part=cleanup、events、messages 或 broadcasts 只做那一段。每一次執行能用的對外連線有限，worker.mjs 會分段呼叫，
 // 回應的 more 是 true 時代表還沒做完，要再呼叫一次。沒有 part 就全部做一輪。
 // part=fresh 是 Webhook 那次執行做不完時，接著處理剛收到的事件與要送出的訊息（見 lib/engine/continue.ts）。
 
@@ -29,6 +30,7 @@ const PARTS = {
   cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts },
   events: { events: retryPendingEvents },
   messages: { messages: deliverStale },
+  broadcasts: { broadcasts: sendBroadcasts },
   fresh: { events: processFreshEvents, messages: (db: Db) => deliverStale(db, 0) },
 };
 
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
   if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
   const part = new URL(request.url).searchParams.get("part");
   if (part !== null && !Object.hasOwn(PARTS, part)) return new Response("Bad request", { status: 400 });
-  const steps = Object.entries(part ? PARTS[part as keyof typeof PARTS] : { ...PARTS.cleanup, ...PARTS.events, ...PARTS.messages });
+  const steps = Object.entries(part ? PARTS[part as keyof typeof PARTS] : { ...PARTS.cleanup, ...PARTS.events, ...PARTS.messages, ...PARTS.broadcasts });
   const db = adminDb();
   return withSubrequests(async () => {
     const report: Record<string, unknown> = {};
