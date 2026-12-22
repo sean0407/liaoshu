@@ -1,9 +1,10 @@
 import "server-only";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import nodemailer from "nodemailer";
 import { mailAddress } from "./address";
 
 // 寄信的唯一出口。
-// 正式環境用 SMTP_URL 與 MAIL_FROM（任何支援 SMTP 的寄信服務都可以）；
+// 正式環境一定要有 MAIL_FROM。填了 SMTP_URL 就用那個 SMTP 服務，沒填就用 Cloudflare 的寄信功能（要部署在 Workers 上）。
 // 開發環境沒有設定時寄到本機的 Mailpit，信不會真的寄出去。
 
 export type Email = {
@@ -31,7 +32,9 @@ export class MailError extends Error {
 }
 
 type Smtp = { host: string; port: number; secure: boolean; auth?: { user: string; pass: string }; from: string };
-type Route = { kind: "smtp"; smtp: Smtp } | { kind: "mailpit"; url: string };
+/** wrangler.jsonc 的 send_email，格式見 developers.cloudflare.com/email-service/api/send-emails/workers-api */
+type EmailBinding = { send(message: { to: string; from: { email: string; name: string }; subject: string; html: string; text: string }): Promise<unknown> };
+type Route = { kind: "cloudflare"; binding: EmailBinding; from: string } | { kind: "smtp"; smtp: Smtp } | { kind: "mailpit"; url: string };
 
 function readSmtp(value: string, from: string): Smtp | null {
   try {
@@ -51,12 +54,25 @@ function readSmtp(value: string, from: string): Smtp | null {
   }
 }
 
+/** 不是跑在 Workers 上時沒有這個功能 */
+function cloudflareEmail(): EmailBinding | null {
+  try {
+    return (getCloudflareContext().env as { EMAIL?: EmailBinding }).EMAIL ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function mailRoute(): Route | null {
   const { SMTP_URL: smtp, MAIL_FROM: from, MAILPIT_URL: mailpit, NODE_ENV } = process.env;
   // 只填一半或格式不對時不改寄到別的地方，免得以為信寄出去了。
-  if (smtp || from) {
-    const settings = smtp && from ? readSmtp(smtp, from) : null;
+  if (smtp) {
+    const settings = from ? readSmtp(smtp, from) : null;
     return settings && { kind: "smtp", smtp: settings };
+  }
+  if (from) {
+    const [sender, binding] = [mailAddress(from), cloudflareEmail()];
+    return sender && binding ? { kind: "cloudflare", binding, from: sender } : null;
   }
   // Mailpit 只給開發用；正式環境就算殘留這個設定也不能把粉絲的信箱送過去。
   return NODE_ENV === "production" ? null : { kind: "mailpit", url: mailpit || LOCAL_MAILPIT };
@@ -107,6 +123,18 @@ async function sendSmtp({ from, ...connection }: Smtp, email: Email) {
   }
 }
 
+/** 收件地址本身有問題的錯誤代碼。E_RECIPIENT_PLAN_RESTRICTED 是帳號方案的限制，算我們的問題。 */
+const BAD_RECIPIENT_CODES = ["E_RECIPIENT_SUPPRESSED"];
+
+async function sendCloudflare(binding: EmailBinding, from: string, email: Email) {
+  try {
+    await binding.send({ to: email.to, from: { email: from, name: oneLine(email.fromName) || from }, subject: oneLine(email.subject), html: email.html, text: email.text });
+  } catch (err) {
+    const code = String((err as { code?: unknown } | null)?.code ?? "");
+    throw new MailError(`Cloudflare ${/^E_[A-Z_]{1,60}$/.test(code) ? code : "寄信錯誤"}`, BAD_RECIPIENT_CODES.includes(code));
+  }
+}
+
 async function sendMailpit(url: string, email: Email) {
   const response = await fetch(`${url}/api/v1/send`, {
     method: "POST",
@@ -125,8 +153,10 @@ async function sendMailpit(url: string, email: Email) {
 
 export const sendEmail: SendEmail = async (email) => {
   const route = mailRoute();
-  if (!route) throw new MailError("寄信服務尚未設定（SMTP_URL 與 MAIL_FROM 要一起填，格式見 .env.example）");
-  await (route.kind === "smtp" ? sendSmtp(route.smtp, email) : sendMailpit(route.url, email));
+  if (!route) throw new MailError("寄信服務尚未設定（MAIL_FROM 與寄信方式，格式見 .env.example）");
+  if (route.kind === "smtp") return sendSmtp(route.smtp, email);
+  if (route.kind === "cloudflare") return sendCloudflare(route.binding, route.from, email);
+  return sendMailpit(route.url, email);
 };
 
 export function escapeHtml(value: string): string {

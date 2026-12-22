@@ -1,0 +1,60 @@
+name: 部署
+
+# 手動執行：套用 migration、部署到 Cloudflare Workers、確認上線的就是這個版本。
+# 只部署已經通過 CI 的版本。設定方式見 docs/deploy.md。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: 這個版本的 CI 要先通過
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json conclusion --jq '.[0].conclusion')
+          [ "$result" = success ] || { echo "::error::這個版本還沒通過 CI"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 建置
+        run: npm run cf:build
+      - name: 套用 migration
+        run: npm run db:deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: 部署
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+          DATA_API_URL: ${{ vars.DATA_API_URL }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+        run: npx wrangler deploy --var "APP_URL:$APP_URL" --var "DATA_API_URL:$DATA_API_URL" --var "MAIL_FROM:$MAIL_FROM" --var "COMMIT:$GITHUB_SHA"
+      - name: 確認網站與資料庫正常，而且是這個版本
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          for _ in $(seq 1 12); do
+            body=$(curl -fsS --max-time 20 "$APP_URL/api/health" || true)
+            echo "$body"
+            [ "$(jq -r '"\(.ok) \(.version)"' <<<"$body" 2>/dev/null)" = "true $GITHUB_SHA" ] && exit 0
+            sleep 5
+          done
+          echo "::error::部署後網站沒有正常回應"; exit 1

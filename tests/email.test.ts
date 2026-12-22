@@ -123,4 +123,31 @@ describe("寄信出口", () => {
     env({ NODE_ENV: "development" });
     expect(mailReady()).toBe(true);
   });
+
+  it("沒填 SMTP_URL 時用 Cloudflare 寄信；帳號限制算我們的問題，收件地址被停用才算對方的", async () => {
+    const context = Symbol.for("__cloudflare-context__");
+    const sent: unknown[] = [];
+    let code = "";
+    const binding = {
+      send: async (message: unknown) => {
+        if (code) throw Object.assign(new Error("someone@example.test 被拒絕"), { code });
+        sent.push(message);
+      },
+    };
+    vi.stubGlobal(context as unknown as string, { env: { EMAIL: binding }, ctx: {}, cf: undefined });
+    try {
+      env({ MAIL_FROM: "hello@liaoshu.test" });
+      expect(mailReady()).toBe(true);
+      await sendEmail(mail);
+      expect(sent).toEqual([{ to: mail.to, from: { email: "hello@liaoshu.test", name: expect.not.stringMatching(/[\r\n]/) }, subject: expect.not.stringMatching(/[\r\n]/), html: mail.html, text: mail.text }]);
+      code = "E_RECIPIENT_PLAN_RESTRICTED";
+      await expect(sendEmail(mail)).rejects.toMatchObject({ rejected: false, message: "Cloudflare E_RECIPIENT_PLAN_RESTRICTED" });
+      code = "E_RECIPIENT_SUPPRESSED";
+      await expect(sendEmail(mail)).rejects.toMatchObject({ rejected: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    env({ MAIL_FROM: "hello@liaoshu.test" });
+    expect(mailReady(), "不在 Workers 上").toBe(false);
+  });
 });

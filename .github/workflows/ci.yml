@@ -47,9 +47,12 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
-      - run: npm run build
+      - name: 建置 Cloudflare 版本
+        run: npm run cf:build
 
-      - name: 真瀏覽器測試（主要流程與每一頁的手機版面）
+      - name: 真瀏覽器測試，跑在 Workers 的執行環境（主要流程與每一頁的手機版面）
+        env:
+          E2E_TARGET: cloudflare
         run: |
           npx playwright install --with-deps --only-shell chromium
           npm run e2e

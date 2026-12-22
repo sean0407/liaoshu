@@ -142,7 +142,8 @@ describe("抽獎", () => {
   it("不重複抽到同一人，留下紀錄與標籤；補抽只從剩下的人裡抽，抽完就沒有了", async () => {
     const page = await drawPage();
     const people = [];
-    for (let i = 0; i < 5; i++) people.push(await join(page));
+    const emails = Array.from({ length: 5 }, address);
+    for (const email of emails) people.push(await join(page, email));
     await close(page.id);
     expect((await draw(page.id, randomUUID())).error).toBe(t.draw.errors.changed);
     expect((await draw(page.id)).ok).toBe(true);
@@ -155,7 +156,7 @@ describe("抽獎", () => {
     expect(pool).toBe(0);
     expect(draws.map((d) => [d.kind, d.pool, d.winners.length])).toEqual([["first", 5, 3], ["extra", 2, 1], ["extra", 1, 1]]);
     const winners = draws.flatMap((d) => d.winners.map((w) => w.person!.email));
-    expect(new Set(winners)).toEqual(new Set(people));
+    expect(new Set(winners)).toEqual(new Set(emails));
     const { data } = await admin.from("people").select("tags").in("id", people);
     for (const { tags } of data!) expect(tags).toContain("得獎：週年抽獎");
     const { data: record } = await a.client.from("page_draws").select("rules, prize, drawn_by").eq("page_id", page.id).eq("kind", "first").single();

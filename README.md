@@ -55,7 +55,7 @@ select id from accounts.users where email = '你的登入 Email';
 | 指令 | 用途 |
 | --- | --- |
 | `npm test` | 單元與整合測試（要先 `npm run setup`）。每次推上 GitHub，Actions 會自動跑全部檢查 |
-| `npm run e2e` | 真瀏覽器測試：主要流程，以及每一頁塞大量假資料後在 320、375 寬度的版面（要先 `npm run build`）。截圖在 `e2e-results/screens` |
+| `npm run e2e` | 真瀏覽器測試：主要流程，以及每一頁塞大量假資料後在 320、375 寬度的版面（要先 `npm run build`；加 `E2E_TARGET=cloudflare` 改在 Workers 的執行環境跑，要先 `npm run cf:build`）。截圖在 `e2e-results/screens` |
 | `npm run typecheck` | 型別檢查 |
 | `npm run lint` | ESLint |
 | `npm run build` | 正式版建置 |
@@ -75,7 +75,8 @@ Meta Webhook ─┐
 
 - `src/lib/pages/`：活動頁。`types.ts` 內容格式、`entries.ts` 送出與驗證（驗證過才建立粉絲）。
 - `src/i18n/`：`fan.ts` 粉絲看到的文字（中、英），`app.ts` 後台文字，`site.ts` 產品首頁，`privacy.ts` 隱私權政策。新增的畫面文字放這裡。
-- `src/lib/email/send.ts`：寄信的唯一出口（正式用 SMTP、本機用 Mailpit）。沒設定好時活動不能上線。
+- `worker.mjs`：Cloudflare Workers 的進入點，網頁與排程都從這裡進來。
+- `src/lib/email/send.ts`：寄信的唯一出口（正式用 Cloudflare 寄信或 SMTP、本機用 Mailpit）。沒設定好時活動不能上線。
 - `src/lib/meta/`：Webhook 驗簽與解析、訊息格式轉換、Graph API 呼叫、OAuth。
 - `src/lib/engine/`：`match.ts` 關鍵字比對、`process.ts` 事件處理（留言活動、私訊規則、流程、AI）、`deliver.ts` 送出佇列。
 - `src/lib/flow/`：流程資料格式（`types.ts`）、執行器（`runner.ts`）、內建範本（`templates.ts`）。
@@ -91,7 +92,7 @@ Meta Webhook ─┐
 
 ## 部署（Cloudflare＋Neon）
 
-還沒有實際部署過，步驟在部署切片（T16）完成時補上。
+步驟見 `docs/deploy.md`。還沒有實際部署過。
 
 - Meta App 設定與審查：照 `docs/meta-app-setup.md`。
 

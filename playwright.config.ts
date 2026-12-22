@@ -1,10 +1,20 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // 真瀏覽器測試：狀態碼、主要流程、每一頁在手機寬度的版面。
-// 需要先 npm run setup 與 npm run build。截圖存在 e2e-results/，在 GitHub Actions 會附在執行紀錄裡。
+// 需要先 npm run setup 與 npm run build。
+// E2E_TARGET=cloudflare 改在 Workers 的執行環境裡跑（要先 npm run cf:build）；E2E_URL 測已經在跑的網站。
+//截圖存在 e2e-results/，在 GitHub Actions 會附在執行紀錄裡。
 
 const PORT = 3199;
 export const baseURL = process.env.E2E_URL ?? `http://localhost:${PORT}`;
+const env = {
+  APP_URL: baseURL,
+  // 正式模式不會用開發用的寄信方式；這裡用 SMTP 接到本機的測試信箱
+  SMTP_URL: "smtp://127.0.0.1:55628",
+  MAIL_FROM: "hello@example.test",
+};
+const vars = Object.entries(env).map(([name, value]) => `--var "${name}:${value}"`).join(" ");
+const command = process.env.E2E_TARGET === "cloudflare" ? `npx wrangler dev --port ${PORT} --inspector-port 0 ${vars}` : `npx next start -p ${PORT}`;
 
 export default defineConfig({
   testDir: "e2e",
@@ -16,14 +26,5 @@ export default defineConfig({
   use: { ...devices["Desktop Chrome"], baseURL, locale: "zh-TW", timezoneId: "Asia/Taipei", trace: "retain-on-failure" },
   webServer: process.env.E2E_URL
     ? undefined
-    : {
-        command: `npx next start -p ${PORT}`,
-        url: baseURL,
-        env: {
-          APP_URL: baseURL,
-          // 正式模式一律走 SMTP；這裡接到本機的測試信箱
-          SMTP_URL: "smtp://127.0.0.1:55628",
-          MAIL_FROM: "hello@example.test",
-        },
-      },
+    : { command, url: baseURL, env, timeout: 120_000 },
 });

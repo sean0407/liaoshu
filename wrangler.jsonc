@@ -1,10 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "liaoshu",
-  "main": ".open-next/worker.js",
+  "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "liaoshu" }],
-  "observability": { "enabled": true }
+  // 免費版的 Neon 每月有運算時數上限，每次排程都會叫醒資料庫，所以半小時一次。
+  "triggers": { "crons": ["*/30 * * * *"] },
+  // 沒設定 SMTP_URL 時用 Cloudflare 寄信；寄件網域要先在 Cloudflare 開通。
+  "send_email": [{ "name": "EMAIL" }],
+  "observability": { "enabled": true },
+  // 網址與寄件地址在部署時用 --var 帶入，密鑰用 wrangler secret 設定，都不寫在這裡。見 docs/deploy.md。
+  "keep_vars": true
 }

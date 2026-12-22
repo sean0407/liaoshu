@@ -14,7 +14,8 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:deploy": "node scripts/migrate.mjs --deploy",
     "db:reset": "docker compose down -v && npm run setup",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "cf:build": "opennextjs-cloudflare build && opennextjs-cloudflare populateCache local"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

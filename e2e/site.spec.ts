@@ -30,3 +30,21 @@ test("排程與 Webhook 沒有密鑰會被拒絕", async ({ request }) => {
   expect((await request.get("/api/cron/process")).status()).toBe(401);
   expect((await request.post("/api/webhooks/meta", { data: {} })).ok()).toBe(false);
 });
+
+test("健康檢查會確認資料庫；每一頁都有安全標頭", async ({ request }) => {
+  const health = await request.get("/api/health");
+  expect(health.status()).toBe(200);
+  expect(await health.json()).toMatchObject({ ok: true });
+  for (const path of ["/", "/login", "/p/not-exist", "/api/health"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["content-security-policy"], path).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"], path).toBe("nosniff");
+    expect(headers["x-powered-by"], path).toBeUndefined();
+  }
+});
+
+test("Cloudflare 的排程會呼叫到清理與重試", async ({ request }) => {
+  test.skip(process.env.E2E_TARGET !== "cloudflare", "只有 Workers 有排程");
+  const response = await request.get("/cdn-cgi/handler/scheduled?format=json");
+  expect(await response.json()).toMatchObject({ outcome: "ok" });
+});
