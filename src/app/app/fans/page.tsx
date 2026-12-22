@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { deleteFanAction } from "@/app/actions/pages";
 import { ActionButton } from "@/components/form-bits";
+import { sourceName } from "@/components/pages/fan-harvest";
 import { pageInstead, Pager } from "@/components/pager";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { t } from "@/i18n/app";
@@ -109,7 +110,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
             {rows.map((fan) => {
               const email = fan.contact_points.find((c) => c.kind === "email")?.value;
               const reachable = fan.contact_points.some((c) => !c.opted_out_at);
-              const name = fan.display_name || email || "—";
+              const name = fan.display_name || email || (fan.contacts[0] ? contactName(fan.contacts[0]) : "—");
               return (
                 <li key={fan.id} className="px-4 py-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
@@ -118,7 +119,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
                   </div>
                   <p className="muted mt-0.5 text-[0.88rem] [overflow-wrap:anywhere]">
                     {fan.display_name && email ? `${email}　` : ""}
-                    {formatDateTime(fan.first_reachable_at)}　{text.from(fan.source?.title ?? t.home.deletedPage)}
+                    {formatDateTime(fan.first_reachable_at)}　{text.from(sourceName(fan.page?.title, fan.source))}
                   </p>
                   {fan.contacts.length > 0 ? (
                     <p className="mt-0.5 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
@@ -141,7 +142,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
                     </ul>
                   ) : null}
                   <details className="mt-2 text-[0.92rem]">
-                    <summary className="w-fit cursor-pointer text-jade-deep underline underline-offset-2">{text.answers}</summary>
+                    <summary className="w-fit cursor-pointer text-jade-deep underline underline-offset-2">{fan.page_entries.length > 0 ? text.answers : text.more}</summary>
                     <div className="mt-2 space-y-3 [overflow-wrap:anywhere]">
                       {fan.page_entries.map((entry) => {
                         const answers = (entry.answers ?? []) as Answer[];

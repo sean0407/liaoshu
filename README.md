@@ -16,6 +16,7 @@
 | 顧客名單、標籤、CSV 匯出、收件匣（真人接手） | 完成 |
 | 模擬測試：不連真實帳號，以相同格式的事件跑完整流程 | 完成，已實測 |
 | 連結真實 Instagram／Facebook 帳號（OAuth、Webhook、發訊） | 程式已依 Meta 文件寫好，**尚未用真實帳號驗證**，見 `docs/meta-app-setup.md` |
+| 連結 LINE 官方帳號、收發訊息、加好友與封鎖狀態 | 程式已依 LINE 文件寫好，**尚未用真實帳號驗證**，見 `docs/line-setup.md` |
 | 線上付款 | 未做（由平台管理員在 `/admin` 手動調整方案） |
 | 隱私權政策、服務條款、資料刪除說明頁，Meta 資料刪除回呼（`/api/meta/data-deletion`） | 完成，營運者資訊待填（`src/lib/brand.ts` 的 `LEGAL`），內容需法律審閱 |
 | 商家在後台刪除單一顧客（處理顧客的資料刪除要求） | 完成 |
@@ -84,7 +85,7 @@ Meta Webhook ─┐
 - `src/lib/ai/claude.ts`：呼叫 Claude 的唯一入口。先在資料庫預留最壞情況的費用，超過全平台每月上限（`AI_MONTHLY_LIMIT_USD`，預設 50 美元）就不呼叫；完成後改記實際費用。
 - `src/lib/ai/page.ts`：一句話做活動、請 AI 改一段字（`claude-sonnet-5-5`）。`tests/real-ai.test.ts` 會用真的 Claude 做 10 種需求，要花錢，平常不跑。
 - `src/lib/ai/reply.ts`：AI 回覆，預設模型 `claude-haiku-5-5`，可用 `AI_MODEL` 環境變數改。每次呼叫的 token 用量記在 `ai_usage_log`，平台後台 `/admin` 顯示本月加總與估算成本（定價在 `src/lib/ai/pricing.ts`）。
-- `src/app/actions/`：所有伺服器動作。`src/app/api/`：Webhook、排程、Meta 授權。
+- `src/app/actions/`：所有伺服器動作。`src/app/api/`：Webhook（Meta、LINE）、排程、Meta 授權。
 - `src/lib/accounts.ts`、`db/migrations/*_accounts.sql`：帳號、登入與重設密碼。密碼比對在資料庫裡做，表格不對外。
 - `src/lib/db/`：資料庫連線。走 HTTP（Neon Data API，本機用 PostgREST），每次帶伺服器簽的短效憑證。`userDb` 受 RLS 限制，`adminDb` 不受限制。
 - `db/migrations/`：資料表、RLS、欄位權限。登入者只能經由 RLS 讀寫自己工作區的資料；存取權杖、Webhook 事件、平台管理員表只有伺服器能碰。

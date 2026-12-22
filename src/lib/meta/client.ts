@@ -2,7 +2,7 @@ import "server-only";
 import { countSubrequest } from "../subrequests";
 import type { OutMessage } from "../flow/runner";
 import { isRich, renderMessage } from "./render";
-import type { Platform } from "./webhook";
+import type { MetaPlatform } from "../platforms";
 
 // Meta Graph API 發送端（graph.facebook.com）。Instagram 用商家授權的權杖，粉專用粉專權杖。
 // 端點與參數依官方文件 v27.0；尚未以真實帳號驗證，上線前請用測試帳號走過一次。
@@ -66,9 +66,9 @@ export type Outgoing =
   | { kind: "private_reply"; commentId: string; message: OutMessage }
   | { kind: "dm"; recipientId: string; message: OutMessage };
 
-export type SendResult = { ok: true; externalId: string | null; degraded: boolean } | { ok: false; error: GraphError };
+export type SendResult = { ok: true; externalId: string | null; degraded: boolean } | { ok: false; error: GraphError; /** 就算不確定有沒有送到，重送也不會重複 */ again?: boolean };
 
-export async function sendOutgoing(account: { platform: Platform; externalId: string }, token: string, out: Outgoing): Promise<SendResult> {
+export async function sendOutgoing(account: { platform: MetaPlatform; externalId: string }, token: string, out: Outgoing): Promise<SendResult> {
   const { platform } = account;
   if (out.kind === "public_reply") {
     // Instagram：POST /{comment-id}/replies；Facebook：POST /{comment-id}/comments
@@ -101,7 +101,7 @@ export type Profile = { username: string | null; name: string | null; isFollower
  * 查詢顧客資料。Instagram 只有在對方傳過訊息（或點過按鈕）之後才查得到，
  * 只留過言的人會回「需要使用者同意」的錯誤，這時回傳 null。
  */
-export async function fetchProfile(platform: Platform, token: string, userId: string): Promise<Profile | null> {
+export async function fetchProfile(platform: MetaPlatform, token: string, userId: string): Promise<Profile | null> {
   if (platform === "instagram") {
     const res = await graphRequest<{ name?: string; username?: string; is_user_follow_business?: boolean }>(
       "GET",

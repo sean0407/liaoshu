@@ -19,6 +19,7 @@ export function SimulatedChannelForm() {
           <select id="sim-platform" name="platform" className="field" defaultValue="instagram">
             <option value="instagram">Instagram</option>
             <option value="facebook">Facebook 粉專</option>
+            <option value="line">LINE</option>
           </select>
         </div>
         <div>

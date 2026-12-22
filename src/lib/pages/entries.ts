@@ -10,8 +10,9 @@ import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
 import type { Db } from "../db/client";
 import { allow, ipBucket, limitKey, takeAll } from "../rate-limit";
+import { PLATFORM_NAME } from "../platforms";
 import { claimedContact, purgeLinks } from "./contact-link";
-import { emailKey, PLATFORM_NAME, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
+import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
 
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。

@@ -37,7 +37,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
   );
 }
 
-const PLATFORM_LABEL: Record<string, string> = { instagram: "Instagram", facebook: "Facebook 粉專" };
+const PLATFORM_LABEL: Record<string, string> = { instagram: "Instagram", facebook: "Facebook 粉專", line: "LINE" };
 
 export function platformLabel(platform: string): string {
   return PLATFORM_LABEL[platform] ?? platform;

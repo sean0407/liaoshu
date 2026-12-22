@@ -28,7 +28,12 @@ const MEMBER: [name: string, path: (s: Seed) => string][] = [
   ["contacts", () => "/app/contacts"],
   ["contact", (s) => `/app/contacts/${s.contacts[0]}`],
   ["channels", () => "/app/channels"],
+  ["line-new", () => "/app/channels/line"],
+  ["line-fix", (s) => `/app/channels/line?id=${s.line}`],
+  ["inbox-line", (s) => `/app/inbox?c=${s.lineContacts[0]}`],
+  ["inbox-line-blocked", (s) => `/app/inbox?c=${s.lineContacts[1]}`],
   ["simulator", () => "/app/simulator"],
+  ["simulator-line", (s) => `/app/simulator?channel=${s.lineReady}`],
   ["settings", () => "/app/settings"],
   ["admin", () => "/admin"],
   ["reset-expired", () => "/reset-password"],
@@ -61,7 +66,7 @@ for (const width of [320, 375]) {
         for (const [name, path] of pages) {
           const response = await page.goto(path(seed), { waitUntil: "networkidle" });
           expect.soft(response?.status() ?? 200, name).toBe(200);
-          if (signedIn) expect.soft(new URL(page.url()).pathname, name).toBe(path(seed));
+          if (signedIn) expect.soft(new URL(page.url()).pathname, name).toBe(path(seed).split("?")[0]);
           expect.soft(await layoutProblems(page), `${name}（${width}px）`).toEqual([]);
           await page.screenshot({ path: `${SCREENS}/${name}-${width}.png`, fullPage: true });
         }

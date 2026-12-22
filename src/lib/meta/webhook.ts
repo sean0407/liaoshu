@@ -1,14 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { MetaPlatform, Platform } from "../platforms";
 
 // Meta Webhook：簽章驗證與事件解析。
 // 依 Meta 官方文件（Graph API v27.0）實作。Instagram 留言事件有兩種外型
 // （Instagram Login：欄位直接在 entry 上；Facebook Login：包在 entry.changes[] 裡），兩種都接受。
 
-export type Platform = "instagram" | "facebook";
-
 export type CommentEvent = {
   kind: "comment";
-  platform: Platform;
+  platform: MetaPlatform;
   channelExternalId: string;
   commentId: string;
   /** 回覆別人留言時才有 */
@@ -31,6 +30,10 @@ export type MessageEvent = {
   text: string;
   quickReplyPayload: string | null;
   hasAttachments: boolean;
+  /** 不是文字時，在對話紀錄裡顯示的字，例如［貼圖］ */
+  attachment?: string;
+  /** LINE：一分鐘內可以用它免費回覆一次 */
+  replyToken?: string | null;
   timestamp: number;
 };
 
@@ -42,10 +45,22 @@ export type PostbackEvent = {
   fromId: string;
   title: string;
   payload: string;
+  replyToken?: string | null;
   timestamp: number;
 };
 
-export type InboundEvent = CommentEvent | MessageEvent | PostbackEvent;
+/** LINE：加好友或封鎖 */
+export type FollowEvent = {
+  kind: "follow";
+  platform: "line";
+  channelExternalId: string;
+  mid: string;
+  fromId: string;
+  friend: boolean;
+  timestamp: number;
+};
+
+export type InboundEvent = CommentEvent | MessageEvent | PostbackEvent | FollowEvent;
 
 /**
  * 驗證 X-Hub-Signature-256。必須用「收到的原始內容」計算，
@@ -118,7 +133,7 @@ function parseFacebookComment(pageId: string, value: Json, time: number): Commen
   };
 }
 
-function parseMessaging(platform: Platform, accountId: string, item: Json): InboundEvent | null {
+function parseMessaging(platform: MetaPlatform, accountId: string, item: Json): InboundEvent | null {
   const sender = isObject(item.sender) ? str(item.sender.id) : null;
   const timestamp = typeof item.timestamp === "number" ? item.timestamp : Date.now();
   if (!sender) return null;
@@ -163,7 +178,7 @@ function parseMessaging(platform: Platform, accountId: string, item: Json): Inbo
 /** 把 Meta 送來的 Webhook 內容攤平成一筆一筆的事件。看不懂的內容直接略過。 */
 export function parseWebhook(body: unknown): InboundEvent[] {
   if (!isObject(body)) return [];
-  const platform: Platform | null = body.object === "instagram" ? "instagram" : body.object === "page" ? "facebook" : null;
+  const platform: MetaPlatform | null = body.object === "instagram" ? "instagram" : body.object === "page" ? "facebook" : null;
   if (!platform) return [];
 
   const events: InboundEvent[] = [];
@@ -204,12 +219,14 @@ export function parseWebhook(body: unknown): InboundEvent[] {
 
 /** 同一事件被 Meta 重送時用來去重的鍵 */
 export function dedupeKey(event: InboundEvent): string {
+  // LINE 的密鑰在客戶手上，代號要帶帳號：有人自己造事件也只會影響自己的帳號。
+  if (event.platform === "line") return `line:${event.channelExternalId}:${event.kind}:${event.mid}`;
   switch (event.kind) {
     case "comment":
       return `${event.platform}:c:${event.commentId}`;
     case "message":
       return `${event.platform}:m:${event.mid}`;
-    case "postback":
+    default:
       return `${event.platform}:p:${event.mid}`;
   }
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { appUrl } from "../app-url";
 import { countSubrequest } from "../subrequests";
 import { GRAPH_VERSION, graphRequest, type GraphResult } from "./client";
-import type { Platform } from "./webhook";
+import type { MetaPlatform } from "../platforms";
 
 // 商家連結帳號的兩條路，各用一組在 Meta 後台設定好的登入設定（權限寫在設定裡，不在網址上）：
 // - Instagram：Unified Login。不需要粉專，換到的權杖可以用在商家選的每個 Instagram 專業帳號。
@@ -11,19 +11,19 @@ import type { Platform } from "./webhook";
 
 const CONFIG = { instagram: "META_IG_CONFIG_ID", facebook: "META_FB_CONFIG_ID" } as const;
 
-const SUBSCRIBED_FIELDS: Record<Platform, string> = {
+const SUBSCRIBED_FIELDS: Record<MetaPlatform, string> = {
   instagram: "comments,live_comments,messages,messaging_postbacks",
   facebook: "feed,messages,messaging_postbacks",
 };
 
-export function metaConfigured(platform: Platform): boolean {
+export function metaConfigured(platform: MetaPlatform): boolean {
   const { META_APP_ID, META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN } = process.env;
   return Boolean(META_APP_ID && META_APP_SECRET && META_WEBHOOK_VERIFY_TOKEN && process.env[CONFIG[platform]]);
 }
 
 const redirectUri = () => `${appUrl()}/api/meta/callback`;
 
-export function buildLoginUrl(platform: Platform, state: string): string {
+export function buildLoginUrl(platform: MetaPlatform, state: string): string {
   const url = new URL("https://www.facebook.com/dialog/oauth");
   const params = {
     client_id: process.env.META_APP_ID ?? "",
@@ -53,7 +53,7 @@ async function tokenRequest(params: Record<string, string>): Promise<UserToken |
 }
 
 /** 授權碼換成權杖。Unified Login 的文件沒有帶 redirect_uri，不被接受時再照一般寫法帶一次。 */
-export async function exchangeCode(platform: Platform, code: string): Promise<UserToken | null> {
+export async function exchangeCode(platform: MetaPlatform, code: string): Promise<UserToken | null> {
   if (platform === "instagram") return (await tokenRequest({ code })) ?? (await tokenRequest({ code, redirect_uri: redirectUri() }));
   const short = await tokenRequest({ code, redirect_uri: redirectUri() });
   if (!short) return null;
@@ -84,7 +84,7 @@ async function readAll<T>(path: string, token: string, fields: string): Promise<
 }
 
 /** 商家授權了哪些帳號。讀取失敗時回傳 null，和「一個都沒選」分開。 */
-export async function listAccounts(platform: Platform, user: UserToken): Promise<GrantedAccount[] | null> {
+export async function listAccounts(platform: MetaPlatform, user: UserToken): Promise<GrantedAccount[] | null> {
   if (platform === "instagram") {
     const found = await readAll<{ id: string; username?: string }>("/me/assigned_instagram_accounts", user.token, "id,username");
     return found && found.map((a) => ({ externalId: a.id, name: a.username ?? "Instagram", username: a.username ?? null, avatar: null, token: user.token, expiresAt: user.expiresAt }));
@@ -95,7 +95,7 @@ export async function listAccounts(platform: Platform, user: UserToken): Promise
 }
 
 /** 讓這個帳號的留言與訊息送到我們的 Webhook */
-export const subscribeAccount = (platform: Platform, id: string, token: string): Promise<GraphResult<{ success?: boolean }>> =>
+export const subscribeAccount = (platform: MetaPlatform, id: string, token: string): Promise<GraphResult<{ success?: boolean }>> =>
   graphRequest("POST", `/${id}/subscribed_apps`, token, undefined, { subscribed_fields: SUBSCRIBED_FIELDS[platform] });
 
 export const unsubscribeAccount = (id: string, token: string): Promise<GraphResult<{ success?: boolean }>> => graphRequest("DELETE", `/${id}/subscribed_apps`, token);

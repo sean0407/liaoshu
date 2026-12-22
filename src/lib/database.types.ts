@@ -228,17 +228,23 @@ isOneToOne: false
                   ]
                 },"contact_points": {
                   Row: {
-                    "created_at": string,"id": string,"kind": string,"opted_out_at": string | null,"person_id": string,"value": string,"value_key": string,"verified_at": string | null,"workspace_id": string
+                    "contact_id": string | null,"created_at": string,"id": string,"kind": string,"opted_out_at": string | null,"person_id": string,"value": string,"value_key": string,"verified_at": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"kind": string,"opted_out_at"?: string | null,"person_id": string,"value": string,"value_key": string,"verified_at"?: string | null,"workspace_id": string
+                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"opted_out_at"?: string | null,"person_id": string,"value": string,"value_key": string,"verified_at"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"kind"?: string,"opted_out_at"?: string | null,"person_id"?: string,"value"?: string,"value_key"?: string,"verified_at"?: string | null,"workspace_id"?: string
+                    "contact_id"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"opted_out_at"?: string | null,"person_id"?: string,"value"?: string,"value_key"?: string,"verified_at"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "contact_points_contact_fk"
+      columns: ["workspace_id","contact_id"]
+isOneToOne: false
+      referencedRelation: "contacts"
+      referencedColumns: ["workspace_id","id"]
+    },{
       foreignKeyName: "contact_points_workspace_id_fkey"
       columns: ["workspace_id"]
 isOneToOne: false
@@ -254,14 +260,14 @@ isOneToOne: false
                   ]
                 },"contacts": {
                   Row: {
-                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"workspace_id": string
+                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"friend_changed_at": string | null,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id": string
+                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id"?: string
+                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -486,14 +492,14 @@ isOneToOne: false
                   ]
                 },"people": {
                   Row: {
-                    "created_at": string,"display_name": string | null,"first_reachable_at": string | null,"id": string,"source_page_id": string | null,"tags": (string)[],"updated_at": string,"workspace_id": string
+                    "created_at": string,"display_name": string | null,"first_reachable_at": string | null,"id": string,"source": string | null,"source_page_id": string | null,"tags": (string)[],"updated_at": string,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"display_name"?: string | null,"first_reachable_at"?: string | null,"id"?: string,"source_page_id"?: string | null,"tags"?: (string)[],"updated_at"?: string,"workspace_id": string
+                    "created_at"?: string,"display_name"?: string | null,"first_reachable_at"?: string | null,"id"?: string,"source"?: string | null,"source_page_id"?: string | null,"tags"?: (string)[],"updated_at"?: string,"workspace_id": string
                   }
                   Update: {
-                    "created_at"?: string,"display_name"?: string | null,"first_reachable_at"?: string | null,"id"?: string,"source_page_id"?: string | null,"tags"?: (string)[],"updated_at"?: string,"workspace_id"?: string
+                    "created_at"?: string,"display_name"?: string | null,"first_reachable_at"?: string | null,"id"?: string,"source"?: string | null,"source_page_id"?: string | null,"tags"?: (string)[],"updated_at"?: string,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -701,6 +707,35 @@ isOneToOne: false
 "claim_contact_link":
 { Args: { "p_claim_hash": string,"p_slug": string,"p_token_hash": string }; Returns: string
                            },
+"claim_message_batch":
+{ Args: { "p_first": string,"p_limit": number }; Returns: {
+              "attempts": number,
+"body": string,
+"campaign_id": string | null,
+"channel_id": string,
+"contact_id": string,
+"created_at": string,
+"direction": string,
+"error": string | null,
+"external_id": string | null,
+"id": string,
+"kind": string,
+"payload": NonNullable<Json>,
+"result": string | null,
+"result_note": string | null,
+"sending_at": string | null,
+"sent_at": string | null,
+"source": string,
+"status": string,
+"unsure": boolean,
+"workspace_id": string
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "messages"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "claim_next_message":
 { Args: { "p_contact": string }; Returns: {
               "attempts": number,
@@ -806,6 +841,9 @@ isOneToOne: false
 "is_workspace_admin":
 { Args: { "ws": string }; Returns: boolean
                            },
+"line_fan":
+{ Args: { "p_at": string,"p_contact": string,"p_friend": boolean }; Returns: undefined
+                           },
 "page_entry_counts":
 { Args: { "p_workspace": string }; Returns: {
               "page_id": string,"total": number
@@ -837,6 +875,7 @@ isOneToOne: false
 "display_name": string | null,
 "first_reachable_at": string | null,
 "id": string,
+"source": string | null,
 "source_page_id": string | null,
 "tags": (string)[],
 "updated_at": string,

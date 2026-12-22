@@ -7,7 +7,7 @@ const FAQ: { q: string; a: string }[] = [
   site.faq.fanData,
   {
     q: site.faq.accounts,
-    a: "Instagram 需要專業帳號（商業或創作者），並且綁定一個 Facebook 粉絲專頁。Facebook 支援的是粉絲專頁的貼文。",
+    a: "Instagram 需要專業帳號（商業或創作者），不用綁定粉專。Facebook 支援的是粉絲專頁。LINE 需要自己的官方帳號，免費方案就可以。",
   },
   {
     q: "現在就能連結我的 Instagram 或粉專嗎？",

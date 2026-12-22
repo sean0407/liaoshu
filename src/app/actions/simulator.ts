@@ -4,8 +4,7 @@ import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { ingestAndProcess } from "@/lib/engine/process";
 import { decodePayload } from "@/lib/flow/types";
-import { parseWebhook } from "@/lib/meta/webhook";
-import { simulateComment, simulateMessage, simulatePostback, type SimUser } from "@/lib/sim";
+import { parseSimulated, simulateComment, simulateMessage, simulatePostback, type SimUser } from "@/lib/sim";
 import { SIM_USERS } from "@/lib/sim-users";
 import { adminDb } from "@/lib/db/client";
 import { MESSAGE_COLUMNS, toThreadMessage, type ThreadMessage } from "@/lib/thread";
@@ -91,7 +90,7 @@ export async function simCommentAction(channelId: string, userId: string, postId
   const { channel, user } = await resolve(parsed.channelId, parsed.userId);
   const outcomes = await ingestAndProcess(
     adminDb(),
-    parseWebhook(simulateComment(channel, user, { postId: parsed.postId, text: parsed.text })),
+    parseSimulated(channel, simulateComment(channel, user, { postId: parsed.postId, text: parsed.text })),
   );
   return loadThread(parsed.channelId, parsed.userId, describe(outcomes));
 }
@@ -107,7 +106,7 @@ export async function simMessageAction(
   const payload = decodePayload(quickReplyPayload) ? quickReplyPayload : undefined;
   const outcomes = await ingestAndProcess(
     adminDb(),
-    parseWebhook(simulateMessage(channel, user, { text: parsed.text, quickReplyPayload: payload })),
+    parseSimulated(channel, simulateMessage(channel, user, { text: parsed.text, quickReplyPayload: payload })),
   );
   return loadThread(parsed.channelId, parsed.userId, describe(outcomes));
 }
@@ -117,7 +116,7 @@ export async function simPostbackAction(channelId: string, userId: string, title
   const { channel, user } = await resolve(parsed.channelId, parsed.userId);
   const outcomes = await ingestAndProcess(
     adminDb(),
-    parseWebhook(simulatePostback(channel, user, { title: parsed.title, payload: parsed.payload })),
+    parseSimulated(channel, simulatePostback(channel, user, { title: parsed.title, payload: parsed.payload })),
   );
   return loadThread(parsed.channelId, parsed.userId, describe(outcomes));
 }

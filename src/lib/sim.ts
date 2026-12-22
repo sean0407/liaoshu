@@ -1,10 +1,22 @@
 import { randomUUID } from "node:crypto";
+import { linePostbackData, parseLineWebhook } from "./line/webhook";
+import { parseWebhook, type InboundEvent } from "./meta/webhook";
 
-// 模擬器：產生和 Meta 一模一樣格式的 Webhook 內容。
-// 模擬事件會走和真實 Webhook 完全相同的解析與處理流程，差別只在最後不打 Meta API。
+// 模擬器：產生和平台一模一樣格式的 Webhook 內容。
+// 模擬事件會走和真實 Webhook 完全相同的解析與處理流程，差別只在最後不會真的送出去。
 
 export type SimChannel = { platform: string; external_id: string };
 export type SimUser = { id: string; username?: string | null; name?: string | null };
+
+/** 依平台解析模擬出來的內容 */
+export const parseSimulated = (channel: SimChannel, body: unknown): InboundEvent[] => (channel.platform === "line" ? parseLineWebhook(body) : parseWebhook(body));
+
+function lineEnvelope(channel: SimChannel, user: SimUser, event: Record<string, unknown>) {
+  return {
+    destination: channel.external_id,
+    events: [{ mode: "active", timestamp: Date.now(), source: { type: "user", userId: user.id }, webhookEventId: `sime_${randomUUID()}`, ...event }],
+  };
+}
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -80,6 +92,12 @@ export function simulateMessage(
   user: SimUser,
   input: { text: string; quickReplyPayload?: string },
 ): Record<string, unknown> {
+  if (channel.platform === "line") {
+    // LINE 的快速回覆和按鈕一樣，回來的都是 postback
+    return input.quickReplyPayload
+      ? lineEnvelope(channel, user, { type: "postback", postback: { data: linePostbackData(input.quickReplyPayload, input.text) } })
+      : lineEnvelope(channel, user, { type: "message", message: { id: `simm_${randomUUID()}`, type: "text", text: input.text } });
+  }
   return messagingEnvelope(channel, user, {
     message: {
       mid: `simm_${randomUUID()}`,
@@ -94,6 +112,7 @@ export function simulatePostback(
   user: SimUser,
   input: { title: string; payload: string },
 ): Record<string, unknown> {
+  if (channel.platform === "line") return lineEnvelope(channel, user, { type: "postback", postback: { data: linePostbackData(input.payload, input.title) } });
   return messagingEnvelope(channel, user, {
     postback: { mid: `simp_${randomUUID()}`, title: input.title, payload: input.payload },
   });

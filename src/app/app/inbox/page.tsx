@@ -26,10 +26,12 @@ function inboxHref({ human, c }: { human?: boolean; c?: string | null }): string
 }
 
 /**
- * 平台規定：只能在顧客最後一次傳訊後 24 小時內回覆（模擬帳號不受限）。
+ * Meta 規定：只能在顧客最後一次傳訊後 24 小時內回覆（模擬帳號不受限）。LINE 沒有期限，但對方封鎖後就送不到。
  * 回傳表單下方要顯示的說明；不能回覆時 blockedReason 有值。
  */
-function replyRule(lastInboundAt: string | null, simulated: boolean): { rule: string; blockedReason: string | null } {
+function replyRule({ last_inbound_at: lastInboundAt, is_follower, channels }: { last_inbound_at: string | null; is_follower: boolean | null; channels: { platform: string; mode: string } | null }): { rule: string; blockedReason: string | null } {
+  const simulated = channels?.mode === "simulated";
+  if (channels?.platform === "line") return { rule: simulated ? "" : t.line.replyRule, blockedReason: is_follower === false && !simulated ? t.line.fanBlocked : null };
   const rule = "平台規定只能在顧客最後一次傳訊後 24 小時內回覆。";
   const last = lastInboundAt ? Date.parse(lastInboundAt) : 0;
   if (!last) {
@@ -78,7 +80,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
     selectedId
       ? db
           .from("contacts")
-          .select("id, external_user_id, username, display_name, needs_human, last_inbound_at, channels (name, platform, mode)")
+          .select("id, external_user_id, username, display_name, needs_human, is_follower, last_inbound_at, channels (name, platform, mode)")
           .eq("id", selectedId)
           .maybeSingle()
           .then((r) => r.data)
@@ -118,7 +120,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
 
   const messages = messageRows.map(toThreadMessage).reverse();
   const selectedName = selected ? contactName(selected) : "";
-  const reply = selected ? replyRule(selected.last_inbound_at, selected.channels?.mode === "simulated") : null;
+  const reply = selected ? replyRule(selected) : null;
 
   return (
     <>

@@ -7,7 +7,7 @@ export type Plan = {
   id: PlanId;
   name: string;
   priceMonthly: number;
-  /** 可連結的真實社群帳號數（模擬帳號不計入） */
+  /** 每個平台可連結的真實帳號數（模擬帳號不計入） */
   channels: number | null;
   /** 同時啟用中的留言回覆數 */
   activeCampaigns: number | null;
@@ -27,7 +27,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: 1,
     monthlyTriggers: 100,
     monthlyAiReplies: 0,
-    highlights: ["1 個社群帳號", "1 個啟用中的活動", "每月 100 次留言觸發"],
+    highlights: ["每個平台 1 個帳號", "1 個啟用中的活動", "每月 100 次留言觸發"],
   },
   starter: {
     id: "starter",
@@ -37,7 +37,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: 5,
     monthlyTriggers: null,
     monthlyAiReplies: 300,
-    highlights: ["2 個社群帳號", "5 個啟用中的活動", "留言觸發不限次數", "每月 300 則 AI 回覆"],
+    highlights: ["每個平台 2 個帳號", "5 個啟用中的活動", "留言觸發不限次數", "每月 300 則 AI 回覆"],
   },
   pro: {
     id: "pro",
@@ -47,7 +47,7 @@ export const PLANS: Record<PlanId, Plan> = {
     activeCampaigns: null,
     monthlyTriggers: null,
     monthlyAiReplies: 2000,
-    highlights: ["5 個社群帳號", "活動數不限", "留言觸發不限次數", "每月 2,000 則 AI 回覆"],
+    highlights: ["每個平台 5 個帳號", "活動數不限", "留言觸發不限次數", "每月 2,000 則 AI 回覆"],
   },
   business: {
     id: "business",

@@ -1,0 +1,117 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { OutMessage } from "../flow/runner";
+import type { GraphResult, SendResult } from "../meta/client";
+import { countSubrequest } from "../subrequests";
+import { renderLine } from "./render";
+
+// LINE Messaging API。客戶只要給 Channel ID 和 Channel secret，
+// 權杖每次用時再換（stateless token，15 分鐘有效，不限發行次數），不必請客戶產生長期權杖。
+
+export type LineCredentials = { channelId: string; secret: string };
+
+/** 一次最多送幾則 */
+export const LINE_BATCH = 5;
+/** Channel ID 和 secret 對不起來時用的代碼，沿用 Meta 的「權杖失效」，後台會提醒重新連結 */
+const REVOKED = 190;
+
+export async function lineRequest<T = Record<string, unknown>>(
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  init: { token?: string; json?: unknown; form?: Record<string, string>; headers?: Record<string, string> },
+): Promise<GraphResult<T>> {
+  try {
+    countSubrequest();
+    const res = await fetch(`https://api.line.me${path}`, {
+      method,
+      headers: {
+        ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
+        ...(init.json !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...init.headers,
+      },
+      body: init.form ? new URLSearchParams(init.form) : init.json !== undefined ? JSON.stringify(init.json) : undefined,
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+    const body = (await res.json().catch(() => ({}))) as T & { message?: string; error_description?: string; details?: { message?: string }[] };
+    if (res.ok) return { ok: true, data: body };
+    const message = [body.message ?? body.error_description ?? `HTTP ${res.status}`, body.details?.[0]?.message].filter(Boolean).join("：");
+    const usedUp = res.status === 429 && message.includes("monthly limit");
+    return {
+      ok: false,
+      error: {
+        message: usedUp ? "這個月的 LINE 訊息額度用完了，到 LINE 官方帳號後台升級方案，或等下個月恢復" : message,
+        code: res.status === 401 ? REVOKED : null,
+        status: res.status,
+        transient: res.status >= 500 || (res.status === 429 && !usedUp),
+        unsure: res.status >= 500,
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: { message: err instanceof Error ? err.message : "network error", code: null, status: 0, transient: true, unsure: true } };
+  }
+}
+
+const tokens = new Map<string, { token: string; until: number }>();
+
+export async function lineToken({ channelId, secret }: LineCredentials): Promise<GraphResult<string>> {
+  const key = createHash("sha256").update(`${channelId}:${secret}`).digest("hex");
+  const kept = tokens.get(key);
+  if (kept && kept.until > Date.now()) return { ok: true, data: kept.token };
+  const res = await lineRequest<{ access_token: string; expires_in: number }>("POST", "/oauth2/v3/token", {
+    form: { grant_type: "client_credentials", client_id: channelId, client_secret: secret },
+  });
+  if (!res.ok) {
+    const refused = res.error.status === 400 || res.error.status === 401;
+    // 還沒開始送訊息，所以不會有「不確定有沒有送到」
+    return { ok: false, error: { ...res.error, unsure: false, ...(refused ? { code: REVOKED, message: "LINE 不接受這組 Channel ID 和 Channel secret" } : {}) } };
+  }
+  if (tokens.size > 500) tokens.clear();
+  tokens.set(key, { token: res.data.access_token, until: Date.now() + (res.data.expires_in - 120) * 1000 });
+  return { ok: true, data: res.data.access_token };
+}
+
+/** 由訊息編號算出固定的重送代碼：同一則不管送幾次，LINE 只收一次 */
+const retryKey = (id: string, part: string) => {
+  const h = createHash("sha256").update(`${id}:${part}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+
+/**
+ * 送出一批訊息（最多 5 則）。粉絲剛傳訊時用回覆，不佔客戶的訊息額度；回覆代碼過期了才用主動傳送。
+ * 主動傳送帶固定的重送代碼，連線中斷時可以安心重送（again）。
+ */
+export async function sendLine(
+  credentials: LineCredentials,
+  to: string,
+  messages: OutMessage[],
+  options: { id: string; replyToken?: string },
+): Promise<SendResult> {
+  const token = await lineToken(credentials);
+  if (!token.ok) return token;
+  const rendered = messages.slice(0, LINE_BATCH).map(renderLine);
+  const done = (data: { sentMessages?: { id: string }[] }): SendResult => ({ ok: true, externalId: data.sentMessages?.[0]?.id ?? null, degraded: false });
+  if (options.replyToken) {
+    const res = await lineRequest("POST", "/v2/bot/message/reply", { token: token.data, json: { replyToken: options.replyToken, messages: rendered } });
+    if (res.ok) return done(res.data);
+    // 只有「明確沒送出」才改用主動傳送，否則粉絲可能收到兩次
+    if (res.error.status !== 400) return res;
+  }
+  const push = (body: unknown[], part: string) =>
+    lineRequest("POST", "/v2/bot/message/push", { token: token.data, json: { to, messages: body }, headers: { "X-Line-Retry-Key": retryKey(options.id, part) } });
+  const settle = (res: GraphResult<Record<string, unknown>>): SendResult =>
+    // 409：同一個代碼先前已經收下了
+    res.ok ? done(res.data) : res.error.status === 409 ? { ok: true, externalId: null, degraded: false } : { ...res, again: true };
+  return settle(await push(rendered, "push"));
+}
+
+export type LineBot = { userId: string; basicId: string; displayName: string; pictureUrl?: string; chatMode: "chat" | "bot" };
+export const fetchBot = (token: string) => lineRequest<LineBot>("GET", "/v2/bot/info", { token });
+
+/** 粉絲的顯示名稱。沒加好友或封鎖的人查不到 */
+export async function fetchLineName(credentials: LineCredentials, userId: string): Promise<string | null> {
+  const token = await lineToken(credentials);
+  if (!token.ok) return null;
+  const res = await lineRequest<{ displayName?: string }>("GET", `/v2/bot/profile/${encodeURIComponent(userId)}`, { token: token.data });
+  return res.ok ? (res.data.displayName ?? null) : null;
+}

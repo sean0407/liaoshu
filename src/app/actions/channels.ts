@@ -11,7 +11,7 @@ import { adminDb } from "@/lib/db/client";
 import { done, fail, splitList, type ActionState } from "./types";
 
 const simulated = z.object({
-  platform: z.enum(["instagram", "facebook"]),
+  platform: z.enum(["instagram", "facebook", "line"]),
   name: z.string().trim().min(1, "請輸入帳號名稱").max(60, "名稱最多 60 字"),
 });
 
@@ -53,7 +53,8 @@ export async function removeChannelAction(channelId: string): Promise<ActionStat
   if (!channel) return fail("找不到這個帳號。");
 
   const db = adminDb();
-  if (channel.mode === "live") {
+  // LINE 沒有取消接收的功能；之後送來的事件會因為找不到帳號而被拒絕。
+  if (channel.mode === "live" && channel.platform !== "line") {
     const { data: secret } = await db.from("channel_secrets").select("access_token_enc").eq("channel_id", channel.id).maybeSingle();
     // 取消訂閱失敗不影響移除；Meta 那邊之後送來的事件會因為找不到帳號而被略過。
     if (secret) {

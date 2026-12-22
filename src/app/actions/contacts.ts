@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { deliverQueued } from "@/lib/engine/deliver";
 import { normalizeEmail, normalizePhone } from "@/lib/flow/runner";
@@ -89,15 +90,17 @@ export async function sendAgentReplyAction(_prev: ActionState, formData: FormDat
 
   const { data: contact } = await ctx.db
     .from("contacts")
-    .select("id, workspace_id, channel_id, last_inbound_at, channels (mode)")
+    .select("id, workspace_id, channel_id, last_inbound_at, is_follower, channels (mode, platform)")
     .eq("id", parsed.data.contactId)
     .maybeSingle();
   if (!contact) return fail("找不到這位顧客。");
 
-  // 平台規定：只能在顧客最後一次傳訊後的 24 小時內回覆。
+  // Meta 規定：只能在顧客最後一次傳訊後的 24 小時內回覆。LINE 沒有期限，但封鎖後就送不到。
+  const line = contact.channels?.platform === "line";
+  if (line && contact.channels?.mode === "live" && contact.is_follower === false) return fail(t.line.fanBlocked);
   const lastInbound = contact.last_inbound_at ? Date.parse(contact.last_inbound_at) : 0;
-  if (!lastInbound) return fail("這位顧客還沒有傳過私訊，平台不允許主動發訊息給他。");
-  if (contact.channels?.mode === "live" && Date.now() - lastInbound > WINDOW_MS) {
+  if (!line && !lastInbound) return fail("這位顧客還沒有傳過私訊，平台不允許主動發訊息給他。");
+  if (!line && contact.channels?.mode === "live" && Date.now() - lastInbound > WINDOW_MS) {
     return fail("距離顧客上次傳訊已超過 24 小時，平台不允許再發訊息。要等顧客再次傳訊後才能回覆。");
   }
 

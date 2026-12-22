@@ -25,7 +25,7 @@ async function Content() {
       )
       .order("created_at", { ascending: false })
       .limit(100),
-    ctx.db.from("channels").select("id", { count: "exact", head: true }),
+    ctx.db.from("channels").select("id", { count: "exact", head: true }).in("platform", ["instagram", "facebook"]),
   ]);
   const list = campaigns ?? [];
   const counts = await Promise.all(

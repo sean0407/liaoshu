@@ -612,7 +612,7 @@ describe("私訊的 24 小時時限、轉真人與重試", () => {
 
     const old = Date.now() - 25 * 3600_000;
     const late = await ingestAndProcess(admin, parseWebhook(withTimestamp(simulateMessage(fresh, user, { text: "昨天的問題" }), old)), { ai });
-    expect(late[0]).toMatchObject({ status: "ignored", reason: "這則訊息超過 24 小時才收到，已經不能回覆" });
+    expect(late[0]).toMatchObject({ status: "ignored", reason: "這則訊息超過 24 小時才收到，沒有自動回覆" });
     expect(calls).toBe(1);
     const { contact: after, messages } = await outbound(user.id, channel.id);
     expect(messages).toHaveLength(1);

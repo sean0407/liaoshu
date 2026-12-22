@@ -6,7 +6,7 @@ import { readLocale } from "./pages/types";
 /** 留言回覆編輯器需要的選項：這個工作區的社群帳號、活動頁與私訊流程 */
 export async function loadEditorOptions(ctx: AppContext) {
   const [{ data: channels }, { data: flows }, { data: pages }] = await Promise.all([
-    ctx.db.from("channels").select("id, name, platform, mode").order("created_at", { ascending: true }),
+    ctx.db.from("channels").select("id, name, platform, mode").in("platform", ["instagram", "facebook"]).order("created_at", { ascending: true }),
     ctx.db.from("flows").select("id, name, definition").order("created_at", { ascending: false }).limit(200),
     ctx.db.from("activity_pages").select("id, title, status, locale, ends_at").order("created_at", { ascending: false }).limit(200),
   ]);

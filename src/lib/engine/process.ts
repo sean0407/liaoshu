@@ -2,6 +2,7 @@ import "server-only";
 import { aiConfigured } from "../ai/claude";
 import { demoAiReply, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
 import { decryptSecret } from "../crypto";
+import { lineCredentials } from "../line/credentials";
 import type { Database, Json } from "../database.types";
 import {
   fillVariables,
@@ -14,7 +15,9 @@ import {
 } from "../flow/runner";
 import { decodePayload, parseFlowDefinition, parseFlowState, usesFollowerCheck, type FlowDefinition } from "../flow/types";
 import { fetchProfile, type Profile } from "../meta/client";
-import { dedupeKey, type CommentEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
+import { fetchLineName } from "../line/client";
+import { dedupeKey, type CommentEvent, type FollowEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
+import type { Platform } from "../platforms";
 import { fanText } from "@/i18n/fan";
 import { pageUrl } from "../pages/contact-link";
 import { readLocale } from "../pages/types";
@@ -47,7 +50,7 @@ export type Outcome = {
 type ChannelRow = {
   id: string;
   workspace_id: string;
-  platform: "instagram" | "facebook";
+  platform: Platform;
   mode: string;
   name: string;
   external_id: string;
@@ -73,6 +76,7 @@ type ContactRow = {
   flow_state: Json | null;
   flow_version: number;
   last_inbound_at: string | null;
+  person_id: string | null;
 };
 
 /** 顧客的流程狀態在處理途中被另一則訊息更新了：重新讀取最新狀態再處理一次 */
@@ -195,9 +199,11 @@ async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Ou
   const now = deps.now?.() ?? new Date();
   for (let attempt = 0; ; attempt += 1) {
     const contact = await upsertContact(db, channel as ChannelRow, event);
+    if (channel.platform === "line") await registerLineFan(db, channel as ChannelRow, contact, event as MessageEvent | PostbackEvent | FollowEvent, now);
+    if (event.kind === "follow") return processed(contact.id, event.friend ? "加好友" : "封鎖");
     // 這次處理排出的訊息先保留（held），整個事件處理成功才放行送出；
     // 中途失敗或要重來時直接刪掉，不會在撤回之前被別的處理程序先送出去。
-    const batch: Batch = { ids: [] };
+    const batch: Batch = { ids: [], ...("replyToken" in event && event.replyToken ? { reply: { token: event.replyToken, at: event.timestamp } } : {}) };
     try {
       const outcome =
         event.kind === "comment"
@@ -215,7 +221,7 @@ async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Ou
 
 async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): Promise<ContactRow> {
   const columns =
-    "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at";
+    "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at, person_id";
   const base = {
     workspace_id: channel.workspace_id,
     channel_id: channel.id,
@@ -233,10 +239,26 @@ async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): 
   return data as ContactRow;
 }
 
+/** LINE 上的人只要加好友或傳過訊息，就算可以再聯絡的粉絲；封鎖後就不算。模擬帳號不進粉絲名單。 */
+async function registerLineFan(db: Db, channel: ChannelRow, contact: ContactRow, event: MessageEvent | PostbackEvent | FollowEvent, now: Date) {
+  if (channel.mode === "simulated") return;
+  const follow = event.kind === "follow" ? event.friend : null;
+  if (follow === null && contact.person_id) return;
+  if (!contact.display_name && follow !== false) {
+    const { data: secret, error } = await db.from("channel_secrets").select("access_token_enc, meta").eq("channel_id", channel.id).maybeSingle();
+    if (error) throw new Error(`無法讀取帳號設定：${error.message}`);
+    const credentials = secret && lineCredentials(secret);
+    contact.display_name = credentials ? await fetchLineName(credentials, contact.external_user_id) : null;
+    if (contact.display_name) await db.from("contacts").update({ display_name: contact.display_name }).eq("id", contact.id);
+  }
+  const { error } = await db.rpc("line_fan", { p_contact: contact.id, p_friend: follow as boolean, p_at: eventTime(event.timestamp, now).toISOString() });
+  if (error) throw new Error(`無法登記 LINE 好友：${error.message}`);
+}
+
 // ───────────────────────── 排入要送的訊息 ─────────────────────────
 
 /** 這次事件處理排出、還在保留中的訊息 */
-type Batch = { ids: string[] };
+type Batch = { ids: string[]; /** LINE 的回覆代碼：一分鐘內用它回覆不佔訊息額度 */ reply?: { token: string; at: number } };
 
 type QueueItem = {
   kind: "public_reply" | "private_reply" | "dm";
@@ -272,6 +294,7 @@ async function queue(
     payload: json({
       ...(item.commentId ? { comment_id: item.commentId } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(batch.reply ? { reply: batch.reply } : {}),
       ...(item.page ? { page: item.page } : {}),
       ...(item.message.buttons.length > 0 ? { buttons: item.message.buttons } : {}),
       ...(item.message.quickReplies.length > 0 ? { quick_replies: item.message.quickReplies } : {}),
@@ -602,10 +625,10 @@ async function refreshProfile(
   contact: ContactRow,
   deps: EngineDeps,
 ): Promise<ContactRow> {
-  if (channel.platform === "facebook") {
-    // 粉專沒有可查詢的追蹤狀態，條件一律視為成立。
-    return { ...contact, is_follower: true };
-  }
+  // 粉專沒有可查詢的追蹤狀態，條件一律視為成立。
+  if (channel.platform === "facebook") return { ...contact, is_follower: true };
+  // LINE 會主動通知加好友與封鎖；連結之前就是好友的人沒有紀錄，能傳訊就當作是好友。
+  if (channel.platform === "line") return { ...contact, is_follower: contact.is_follower ?? true };
   if (channel.mode === "simulated") return contact;
 
   let profile: Profile | null = null;
@@ -661,7 +684,7 @@ async function handleMessage(
     contact_id: contact.id,
     direction: "in",
     kind: event.kind === "postback" ? "postback" : "dm",
-    body: text || (event.kind === "message" && event.hasAttachments ? "［附件］" : ""),
+    body: text || (event.kind === "message" && event.hasAttachments ? (event.attachment ?? "［附件］") : ""),
     payload: json(payload ? { payload } : {}),
     source: "user",
     status: "received",
@@ -671,7 +694,7 @@ async function handleMessage(
   const replyAt = new Date(now.getTime() + 10);
   const replyTo = event.mid;
 
-  if (expired) return ignored("這則訊息超過 24 小時才收到，已經不能回覆", contact.id);
+  if (expired) return ignored("這則訊息超過 24 小時才收到，沒有自動回覆", contact.id);
 
   // 事件重試：這則訊息之前已經處理到排入回覆了，不再回一次。
   if (!firstTime) {

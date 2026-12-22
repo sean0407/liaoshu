@@ -4,11 +4,12 @@ import { Suspense } from "react";
 import { EmptyState, PageHeader, PageSkeleton } from "@/components/page";
 import { Simulator } from "@/components/simulator";
 import { requireContext } from "@/lib/auth";
+import { readParam } from "@/lib/contact-list";
 
 export const metadata: Metadata = { title: "模擬測試" };
 
-async function Content() {
-  const ctx = await requireContext();
+async function Content({ searchParams }: Pick<PageProps<"/app/simulator">, "searchParams">) {
+  const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const { data: channels } = await ctx.db
     .from("channels")
     .select("id, name, platform")
@@ -25,22 +26,22 @@ async function Content() {
           </Link>
         }
       >
-        模擬帳號不會連到真實的 Instagram 或 Facebook，專門用來測試留言回覆與流程。
+        模擬帳號不會連到真實的平台，專門用來測試留言回覆與流程。
       </EmptyState>
     );
   }
-  return <Simulator channels={channels} />;
+  return <Simulator channels={channels} initial={readParam(params.channel)} />;
 }
 
-export default function SimulatorPage() {
+export default function SimulatorPage({ searchParams }: PageProps<"/app/simulator">) {
   return (
     <>
       <PageHeader
         title="模擬測試"
-        description="扮演顧客在貼文留言、傳私訊、點按鈕，確認留言回覆與流程的實際效果。這裡的訊息不會送到真實的 Instagram 或 Facebook。"
+        description="扮演顧客在貼文留言、傳私訊、點按鈕，確認留言回覆與流程的實際效果。這裡的訊息不會真的送出去。"
       />
       <Suspense fallback={<PageSkeleton />}>
-        <Content />
+        <Content searchParams={searchParams} />
       </Suspense>
     </>
   );

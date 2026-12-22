@@ -359,8 +359,8 @@ describe("AC02 首頁數字", () => {
         total: 2,
         fresh: 2,
         sources: [
-          { pageId: p1.id, title: "一", count: 1 },
-          { pageId: p2.id, title: "二", count: 1 },
+          { pageId: p1.id, source: null, title: "一", count: 1 },
+          { pageId: p2.id, source: null, title: "二", count: 1 },
         ],
       });
 
@@ -413,7 +413,7 @@ describe("AC02 首頁數字", () => {
       await join(page, address());
       const { error } = await t.client.from("activity_pages").delete().eq("id", page.id);
       expect(error).toBeNull();
-      expect(await summary(t)).toEqual({ total: 1, fresh: 1, sources: [{ pageId: null, title: null, count: 1 }] });
+      expect(await summary(t)).toEqual({ total: 1, fresh: 1, sources: [{ pageId: null, source: null, title: null, count: 1 }] });
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
       await removeUser(t.userId);

@@ -8,7 +8,7 @@ import { adminDb } from "@/lib/db/client";
 import { deliverQueued } from "@/lib/engine/deliver";
 import { processEvent } from "@/lib/engine/process";
 import { recentPosts, type Post } from "@/lib/meta/posts";
-import type { Platform } from "@/lib/meta/webhook";
+import type { MetaPlatform } from "@/lib/platforms";
 import { withSubrequests } from "@/lib/subrequests";
 import { t } from "@/i18n/app";
 import { done, fail, type ActionState } from "./types";
@@ -153,7 +153,7 @@ export async function listPostsAction(channelId: string): Promise<Post[] | null>
   if (!z.string().uuid().safeParse(channelId).success) return null;
   const ctx = await requireContext();
   const { data: channel } = await ctx.db.from("channels").select("id, platform, mode, external_id").eq("id", channelId).eq("workspace_id", ctx.workspace.id).maybeSingle();
-  return channel ? recentPosts(adminDb(), { ...channel, platform: channel.platform as Platform }) : null;
+  return channel ? recentPosts(adminDb(), { ...channel, platform: channel.platform as MetaPlatform }) : null;
 }
 
 /** 重試一則沒有回覆成功的留言。已經送出的不會再送一次。 */

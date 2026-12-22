@@ -115,7 +115,20 @@ export async function seedHeavyWorkspace() {
       }
     }
     await db.query("update public.contacts set person_id = (select id from public.people where workspace_id = $1 order by first_reachable_at desc limit 1) where id = any($2)", [ws, contacts.slice(0, 3)]);
+    // LINE 官方帳號：還差一步的、已經連好的，以及從 LINE 來的粉絲
+    const line = await insert("public.channels", {
+      workspace_id: ws, platform: "line", mode: "live", external_id: `U${randomBytes(16).toString("hex")}`, name: `${LONG}官方帳號`, username: "123abcde", status: "error",
+      status_detail: "Webhook 還沒打開。到「設定 → 回應設定」打開後，再檢查一次。",
+    });
+    const lineReady = await insert("public.channels", { workspace_id: ws, platform: "line", mode: "simulated", external_id: `sim_${randomUUID()}`, name: "LINE 模擬帳號", username: "line_demo" });
+    const lineContacts: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = await insert("public.contacts", { workspace_id: ws, channel_id: line, external_user_id: `U${randomBytes(16).toString("hex")}`, display_name: i % 2 ? `LINE 粉絲${i}` : `${LONG}${i}`, last_inbound_at: new Date(Date.now() - 60_000 * (i + 1)) });
+      await db.query("select public.line_fan($1, $2, now())", [id, i !== 1]);
+      await insert("public.messages", { workspace_id: ws, channel_id: line, contact_id: id, direction: "in", kind: "dm", body: `${LONG}？`, source: "user", status: "received" });
+      lineContacts.push(id);
+    }
     const openDraw = await page("openDraw", "進行中的抽獎活動名稱也可以很長很長很長", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { ends_at: soon });
-    return { userId, ws, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
+    return { userId, ws, line, lineReady, lineContacts, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
   });
 }

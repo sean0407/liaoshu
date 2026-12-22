@@ -1,5 +1,5 @@
 import type { OutMessage } from "../flow/runner";
-import type { Platform } from "./webhook";
+import type { MetaPlatform } from "../platforms";
 
 // 把流程產生的訊息轉成 Meta Send API 的 message 物件。純函式，方便測試。
 //
@@ -41,7 +41,7 @@ function quickReplies(items: { title: string; payload: string }[]) {
 }
 
 /** 太長時只截短前面的文字，後面的網址與選項一定留著：網址被切掉的話整則私訊就沒用了。 */
-function fit(platform: Platform, text: string, tail: string): string {
+function fit(platform: MetaPlatform, text: string, tail: string): string {
   return platform === "instagram"
     ? truncateBytes(truncateBytes(text, Math.max(0, IG_TEXT_BYTES - Buffer.byteLength(tail, "utf8"))) + tail, IG_TEXT_BYTES)
     : clip(text, Math.max(1, FB_TEXT_CHARS - tail.length)) + tail;
@@ -67,7 +67,7 @@ function plainTail(msg: OutMessage): string {
 
 export const toPlainText = (msg: OutMessage): string => msg.text + plainTail(msg);
 
-export function renderMessage(platform: Platform, msg: OutMessage, plain = false): MetaMessage {
+export function renderMessage(platform: MetaPlatform, msg: OutMessage, plain = false): MetaMessage {
   if (plain) return { text: fit(platform, msg.text, plainTail(msg)) };
 
   const buttons = msg.buttons.slice(0, 3).map((b) =>

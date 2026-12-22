@@ -2,7 +2,10 @@ import { t } from "@/i18n/app";
 
 // 首頁主角：這週新增的每一位粉絲都是一顆熟了的果子，顏色對應是哪個活動帶來的。
 
-export type FanSummary = { total: number; fresh: number; sources: { pageId: string | null; title: string | null; count: number }[] };
+export type FanSummary = { total: number; fresh: number; sources: { pageId: string | null; source: string | null; title: string | null; count: number }[] };
+
+/** 粉絲來源的名稱：活動標題，或直接從 LINE 進來 */
+export const sourceName = (title: string | null | undefined, source: string | null) => title ?? (source === "line" ? t.home.fromLine : t.home.deletedPage);
 
 /** 前五個來源各有顏色，其餘合併成灰色 */
 const FRUIT = ["#f2a900", "#d9480f", "#3f8f4f", "#a8245a", "#4a78b5"];
@@ -12,7 +15,7 @@ const MAX_DOTS = 72;
 const n = (value: number) => value.toLocaleString("zh-TW");
 
 export function FanHarvest({ summary }: { summary: FanSummary }) {
-  const top = summary.sources.slice(0, FRUIT.length).map((s, i) => ({ title: s.title ?? t.home.deletedPage, count: s.count, color: FRUIT[i] }));
+  const top = summary.sources.slice(0, FRUIT.length).map((s, i) => ({ title: sourceName(s.title, s.source), count: s.count, color: FRUIT[i] }));
   const rest = summary.sources.slice(FRUIT.length);
   const restCount = rest.reduce((sum, s) => sum + s.count, 0);
   const sources = restCount > 0 ? [...top, { title: t.home.others(rest.length), count: restCount, color: REST }] : top;
@@ -60,8 +63,8 @@ export function FanHarvest({ summary }: { summary: FanSummary }) {
                 <summary className="w-fit cursor-pointer text-[0.88rem] text-jade-deep underline underline-offset-2">{t.home.othersOpen}</summary>
                 <ul className="mt-2 space-y-1.5 text-[0.93rem]">
                   {rest.map((s) => (
-                    <li key={s.pageId ?? "deleted"} className="flex items-start gap-2.5">
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.title ?? t.home.deletedPage}</span>
+                    <li key={s.pageId ?? s.source ?? "deleted"} className="flex items-start gap-2.5">
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceName(s.title, s.source)}</span>
                       <span className="shrink-0">
                         {n(s.count)} {t.home.unit}
                       </span>

@@ -1,8 +1,10 @@
 import "server-only";
 import { decryptSecret } from "../crypto";
 import type { OutMessage } from "../flow/runner";
-import { sendOutgoing, type Outgoing } from "../meta/client";
-import type { Platform } from "../meta/webhook";
+import { LINE_BATCH, sendLine, type LineCredentials } from "../line/client";
+import { lineCredentials } from "../line/credentials";
+import { sendOutgoing, type Outgoing, type SendResult } from "../meta/client";
+import type { MetaPlatform, Platform } from "../platforms";
 import type { Db } from "../db/client";
 import { pageOpen, personalPageUrl } from "../pages/contact-link";
 import { hasRoom } from "../subrequests";
@@ -23,19 +25,20 @@ type QueuedRow = {
   attempts: number;
 };
 
-type ChannelInfo = { id: string; platform: Platform; mode: string; externalId: string; token: string | null };
+type ChannelInfo = { id: string; platform: Platform; mode: string; externalId: string; token: string | null; line?: LineCredentials | null };
 
-function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"]; page?: { id: string; slug: string } } {
+function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"]; page?: { id: string; slug: string }; reply?: { token: string; at: number } } {
   return typeof row.payload === "object" && row.payload !== null ? (row.payload as Record<string, never>) : {};
+}
+
+function messageOf(row: QueuedRow): OutMessage {
+  const payload = payloadOf(row);
+  return { text: row.body, buttons: payload.buttons ?? [], quickReplies: payload.quick_replies ?? [] };
 }
 
 function toOutgoing(row: QueuedRow, recipientId: string): Outgoing | null {
   const payload = payloadOf(row);
-  const message: OutMessage = {
-    text: row.body,
-    buttons: payload.buttons ?? [],
-    quickReplies: payload.quick_replies ?? [],
-  };
+  const message = messageOf(row);
   if (row.kind === "public_reply") {
     return payload.comment_id ? { kind: "public_reply", commentId: payload.comment_id, text: row.body } : null;
   }
@@ -58,20 +61,18 @@ async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | nul
   }
   const { data: secret } = await db
     .from("channel_secrets")
-    .select("access_token_enc")
+    .select("access_token_enc, meta")
     .eq("channel_id", channelId)
     .maybeSingle();
   if (!secret) return null;
-  return {
-    id: channel.id,
-    platform: channel.platform as Platform,
-    mode: channel.mode,
-    externalId: channel.external_id,
-    token: decryptSecret(secret.access_token_enc),
-  };
+  const platform = channel.platform as Platform;
+  const info = { id: channel.id, platform, mode: channel.mode, externalId: channel.external_id };
+  return platform === "line" ? { ...info, token: null, line: lineCredentials(secret) } : { ...info, token: decryptSecret(secret.access_token_enc) };
 }
 
-/** 平台規定：顧客最後一次傳訊後 24 小時內才能再傳私訊給他 */
+/** LINE 的回覆代碼一分鐘內有效，留一點時間給連線 */
+const LINE_REPLY_MS = 50_000;
+/** Meta 規定：顧客最後一次傳訊後 24 小時內才能再傳私訊給他（LINE 沒有這個限制） */
 const REPLY_WINDOW_MS = 24 * 3600 * 1000;
 const STUCK_MS = 5 * 60 * 1000;
 const RETRY_AFTER_MS = 2 * 60 * 1000;
@@ -88,7 +89,7 @@ const MESSAGE_COST = 9;
 export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: number; failed: number }> {
   const { data: contact } = await db
     .from("contacts")
-    .select("external_user_id, last_inbound_at")
+    .select("external_user_id, last_inbound_at, is_follower")
     .eq("id", contactId)
     .maybeSingle();
 
@@ -135,7 +136,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
 
     // 真實帳號的一般私訊：送出前再確認一次還在 24 小時內（訊息可能在佇列裡等了很久）。
     // 留言觸發的那一則私訊與公開回覆不受這個限制。
-    if (row.kind === "dm") {
+    if (row.kind === "dm" && channel.platform !== "line") {
       const last = contact.last_inbound_at ? Date.parse(contact.last_inbound_at) : NaN;
       if (!(now.getTime() - last < REPLY_WINDOW_MS)) {
         await db
@@ -148,7 +149,8 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     }
 
     const outgoing = toOutgoing(row, contact.external_user_id);
-    if (!outgoing || !channel.token) {
+    const ready = channel.platform === "line" ? channel.line && outgoing?.kind === "dm" : channel.token;
+    if (!outgoing || !ready) {
       await db.from("messages").update({ status: "failed", error: "訊息內容不完整，無法送出" }).eq("id", row.id);
       failed += 1;
       continue;
@@ -160,7 +162,27 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
       outgoing.message.buttons = outgoing.message.buttons.map((button) => (button.type === "url" ? { ...button, url } : button));
     }
 
-    const result = await sendOutgoing(channel, channel.token, outgoing);
+    const rows = [row];
+    let result: SendResult;
+    if (channel.platform === "line") {
+      const { reply } = payloadOf(row);
+      const replyToken = reply && now.getTime() - reply.at < LINE_REPLY_MS ? reply.token : undefined;
+      if (!replyToken && contact.is_follower === false) {
+        await db.from("messages").update({ status: "failed", error: "這位粉絲封鎖了你的 LINE 官方帳號，訊息送不到" }).eq("id", row.id);
+        failed += 1;
+        continue;
+      }
+      // 同一次回覆的幾則一起送，只算一則額度
+      if (reply) {
+        const { data: more, error } = await db.rpc("claim_message_batch", { p_first: row.id, p_limit: LINE_BATCH - 1 });
+        if (error) console.error("[line] 無法一起送出：", error.message);
+        rows.push(...((more ?? []) as (QueuedRow & { created_at: string })[]).sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at)));
+      }
+      result = await sendLine(channel.line!, contact.external_user_id, rows.map(messageOf), { id: row.id, replyToken });
+    } else {
+      result = await sendOutgoing({ platform: channel.platform as MetaPlatform, externalId: channel.externalId }, channel.token!, outgoing);
+    }
+    const ids = rows.map((r) => r.id);
     if (result.ok) {
       await db
         .from("messages")
@@ -170,8 +192,8 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
           external_id: result.externalId,
           error: result.degraded ? "平台不接受按鈕格式，已改用純文字送出" : null,
         })
-        .eq("id", row.id);
-      sent += 1;
+        .in("id", ids);
+      sent += ids.length;
       continue;
     }
 
@@ -179,12 +201,12 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     // 連線中斷時不知道對方收到沒有：公開回覆與一般私訊不自動重送，免得重複；
     // 留言後的私訊可以重送，平台同一則留言只收一次。
     const unsure = result.error.unsure;
-    const retry = result.error.transient && row.attempts < MAX_ATTEMPTS && (!unsure || row.kind === "private_reply");
+    const retry = result.error.transient && row.attempts < MAX_ATTEMPTS && (!unsure || result.again || row.kind === "private_reply");
     await db
       .from("messages")
       .update({ status: retry ? "queued" : "failed", error: unsure ? "連線中斷，不確定對方有沒有收到" : result.error.message.slice(0, 500), unsure })
-      .eq("id", row.id);
-    if (!retry) failed += 1;
+      .in("id", ids);
+    if (!retry) failed += ids.length;
     // 存取權杖失效或被撤銷：把帳號標成中斷，後台會提示商家重新連結。
     if (result.error.code === 190 || result.error.code === 102) {
       await db

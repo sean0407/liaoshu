@@ -6,7 +6,8 @@ import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
 import type { Linked } from "@/lib/pages/contact-link";
 import { deadlineText } from "@/lib/pages/deadline";
-import { PLATFORM_NAME, quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
+import { quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
+import { PLATFORM_NAME } from "@/lib/platforms";
 
 // 粉絲看到的活動頁：整頁就是一段對話。主辦人在左邊說話，粉絲的回答在右邊。
 // 編輯器的預覽用同一個元件，差別只在不會真的送出。

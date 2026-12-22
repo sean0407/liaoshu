@@ -17,14 +17,14 @@ import { platformLabel } from "./page";
 import { MessageBubble } from "./thread";
 
 // 模擬測試：扮演顧客在貼文留言、傳私訊、點按鈕，看系統實際會怎麼回。
-// 事件走的是和正式環境同一套處理流程，只是不會真的送到 Instagram／Facebook。
+// 事件走的是和正式環境同一套處理流程，只是不會真的送出去。
 
 export type SimChannelOption = { id: string; name: string; platform: string };
 
 const EMPTY: SimThread = { contact: null, messages: [], note: null };
 
-export function Simulator({ channels }: { channels: SimChannelOption[] }) {
-  const [channelId, setChannelId] = useState(channels[0].id);
+export function Simulator({ channels, initial }: { channels: SimChannelOption[]; initial?: string }) {
+  const [channelId, setChannelId] = useState((channels.find((c) => c.id === initial) ?? channels[0]).id);
   const [userId, setUserId] = useState<SimUserId>(SIM_USERS[0].id);
   const [postId, setPostId] = useState(SIM_POSTS[0]);
   const [comment, setComment] = useState("");
@@ -122,7 +122,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
               <label key={u.id} className="flex items-center gap-2">
                 <input type="radio" name="sim-user" checked={userId === u.id} onChange={() => switchTo(channelId, u.id)} />
                 {u.name}
-                <span className="faint text-[0.84rem]">@{u.username}</span>
+                {channel.platform === "line" ? null : <span className="faint text-[0.84rem]">@{u.username}</span>}
               </label>
             ))}
           </div>
@@ -130,7 +130,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
 
         <div className="border-line-soft space-y-2 border-t pt-4 text-[0.9rem]">
           <p className="label">這位顧客目前的狀態</p>
-          {channel.platform === "instagram" ? (
+          {channel.platform !== "facebook" ? (
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -138,7 +138,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
                 disabled={pending}
                 onChange={(e) => run(() => simSetFollowerAction(channelId, userId, e.target.checked))}
               />
-              已追蹤這個帳號
+              {channel.platform === "line" ? "已加這個帳號好友" : "已追蹤這個帳號"}
             </label>
           ) : (
             <p className="muted">Facebook 粉專沒有追蹤狀態可查，流程裡的「是否已追蹤」一律視為是。</p>
@@ -178,13 +178,13 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
           </button>
         </div>
 
-        <p className="faint text-[0.84rem]">
+        {channel.platform === "line" ? null : <p className="faint text-[0.84rem]">
           只有
           <Link href="/app/campaigns" className="underline underline-offset-2">
             啟用中的留言回覆
           </Link>
           會被觸發。開啟「每人只觸發一次」時，同一位顧客在同一篇貼文再留言不會重複回覆，換貼文或清除紀錄可以再測。
-        </p>
+        </p>}
       </aside>
 
       <section className="panel flex min-h-[32rem] flex-col">
@@ -192,13 +192,13 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
           <p className="font-medium">
             {user.name} 與 {channel.name}
           </p>
-          <p className="faint text-[0.82rem]">留言與私訊依時間排在同一串，方便看前後關係。</p>
+          {channel.platform === "line" ? null : <p className="faint text-[0.82rem]">留言與私訊依時間排在同一串，方便看前後關係。</p>}
         </div>
 
         <div ref={scroller} className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
           {thread.messages.length === 0 ? (
             <p className="muted py-10 text-center">
-              還沒有任何互動。在下方用顧客的身分留言（例如你設定的關鍵字），看看會收到什麼。
+              還沒有任何互動。在下方用粉絲的身分{channel.platform === "line" ? "傳訊" : "留言"}（例如你設定的關鍵字），看看會收到什麼。
             </p>
           ) : (
             thread.messages.map((message) => (
@@ -225,7 +225,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
         ) : null}
 
         <div className="border-line-soft grid gap-4 border-t px-4 py-4 md:grid-cols-2">
-          <form onSubmit={sendComment}>
+          {channel.platform === "line" ? null : <form onSubmit={sendComment}>
             <label className="label" htmlFor="sim-comment">
               在貼文底下留言
             </label>
@@ -252,7 +252,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
             <button type="submit" className="btn btn-sm mt-2" disabled={pending || !comment.trim()}>
               送出留言
             </button>
-          </form>
+          </form>}
 
           <form onSubmit={sendDm}>
             <label className="label" htmlFor="sim-dm">

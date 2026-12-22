@@ -435,9 +435,9 @@ describe("分頁", () => {
 
 describe("總覽的粉絲來源", () => {
   it("超過五個活動時，其餘每一個的名稱與人數都看得到", () => {
-    const sources = Array.from({ length: 7 }, (_, i) => ({ pageId: `p${i}`, title: `活動${i}`, count: 10 - i }));
+    const sources = Array.from({ length: 7 }, (_, i) => ({ source: null, pageId: `p${i}`, title: `活動${i}`, count: 10 - i }));
     render(<FanHarvest summary={{ total: 49, fresh: 49, sources }} />);
-    expect(screen.getByText("其他 2 個活動")).toBeTruthy();
+    expect(screen.getByText("其他 2 個來源")).toBeTruthy();
     for (const { title } of sources) expect(screen.getByText(title)).toBeTruthy();
   });
 });

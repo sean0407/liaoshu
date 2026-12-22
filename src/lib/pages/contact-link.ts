@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { appUrl } from "../app-url";
 import type { Db } from "../db/client";
+import type { MetaPlatform } from "../platforms";
 
 // 留言後私訊的活動頁連結：帶一個一次性代碼，讓留言的人和活動裡留下的信箱接成同一位粉絲。
 // 第一個打開的瀏覽器領走代碼，之後把連結轉傳給別人，別人不會被當成同一位。資料庫只存雜湊。
@@ -11,9 +12,8 @@ const SLUG = /^[a-z0-9]{6,40}$/;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const newToken = () => randomBytes(24).toString("base64url");
 
-export type LinkPlatform = "instagram" | "facebook";
 /** 畫面記住自己領到的是哪一個。ref 只是用來指認，沒有 cookie 裡的代碼就沒有用。 */
-export type Linked = { platform: LinkPlatform; name: string | null; ref: string };
+export type Linked = { platform: MetaPlatform; name: string | null; ref: string };
 const claimRef = (claim: string) => hash(`ref:${claim}`).slice(0, 16);
 
 export const pageUrl = (slug: string) => `${appUrl()}/p/${slug}`;
@@ -34,12 +34,12 @@ export async function personalPageUrl(db: Db, contact: { workspace_id: string; c
 }
 
 /** 粉絲打開頁面時領走代碼。回傳要放進瀏覽器的新代碼；已經被領走、過期或不是這個活動的，回傳 null。 */
-export async function claimLink(db: Db, slug: string, token: string): Promise<{ claim: string; platform: LinkPlatform } | null> {
+export async function claimLink(db: Db, slug: string, token: string): Promise<{ claim: string; platform: MetaPlatform } | null> {
   if (!SLUG.test(slug) || !TOKEN.test(token)) return null;
   const claim = newToken();
   const { data, error } = await db.rpc("claim_contact_link", { p_token_hash: hash(token), p_slug: slug, p_claim_hash: hash(claim) });
   if (error) throw new Error(`無法領取連結：${error.message}`);
-  return data ? { claim, platform: data as LinkPlatform } : null;
+  return data ? { claim, platform: data as MetaPlatform } : null;
 }
 
 /** 給畫面看的部分，不含內部編號 */
@@ -56,7 +56,7 @@ export async function claimedContact(db: Db, slug: string, claim: string | undef
   const { data, error } = await db.rpc("contact_of_claim", { p_claim_hash: hash(claim), p_slug: slug });
   if (error) throw new Error(`無法讀取連結：${error.message}`);
   const found = data?.[0];
-  return found ? { contactId: found.contact_id, platform: found.platform as LinkPlatform, name: found.name, ref: claimRef(claim) } : null;
+  return found ? { contactId: found.contact_id, platform: found.platform as MetaPlatform, name: found.name, ref: claimRef(claim) } : null;
 }
 
 /** 代碼 7 天就失效，領走後再用 7 天；都過了就刪掉 */
