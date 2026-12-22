@@ -1,0 +1,95 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { tagArrayLiteral } from "../contact-list";
+import type { Database } from "../database.types";
+
+// 後台的活動列表與粉絲名單查詢。用登入者自己的連線，受 RLS 限制。
+
+type Db = SupabaseClient<Database>;
+
+/** 頁碼超過範圍時 PostgREST 回的代碼。這時不會附上總數，要另外再數一次。 */
+const OUT_OF_RANGE = "PGRST103";
+
+export const FANS_PER_PAGE = 50;
+export const PAGES_PER_PAGE = 50;
+
+/** 活動列表的一頁，附上每個活動完成的人數。超過最後一頁時回傳空的 rows。 */
+export async function listPages(db: Db, workspaceId: string, page: number) {
+  const { data, count, error } = await db
+    .from("activity_pages")
+    .select("id, slug, title, status, ends_at, kind:content->>kind", { count: "exact" })
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range((page - 1) * PAGES_PER_PAGE, page * PAGES_PER_PAGE - 1);
+  if (error?.code === OUT_OF_RANGE) {
+    const all = await db.from("activity_pages").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId);
+    if (all.error) throw new Error(`無法計算活動數：${all.error.message}`);
+    return { rows: [], total: all.count ?? 0 };
+  }
+  if (error) throw new Error(`無法讀取活動：${error.message}`);
+  const pages = data;
+  if (pages.length === 0) return { rows: [], total: count ?? 0 };
+  const counts = await db.rpc("page_entry_counts", { p_workspace: workspaceId }).in("page_id", pages.map((p) => p.id));
+  if (counts.error) throw new Error(`無法計算完成人數：${counts.error.message}`);
+  const totals = new Map(counts.data.map((row) => [row.page_id, row.total]));
+  return { rows: pages.map((p) => ({ ...p, fans: totals.get(p.id) ?? 0 })), total: count ?? 0 };
+}
+
+export type FanFilters = { q: string; tag: string; from: string; page: number };
+
+/** 粉絲名單的一頁。超過最後一頁時回傳空的 rows。 */
+export async function listFans(db: Db, workspaceId: string, { q, tag, from, page }: FanFilters) {
+  const people = () => {
+    let query = db.rpc("search_people", { p_workspace: workspaceId, p_query: q }, { count: "exact" });
+    if (tag) query = query.contains("tags", tagArrayLiteral(tag));
+    if (from) query = query.eq("source_page_id", from);
+    return query;
+  };
+  const { data, count, error } = await people()
+    .select(
+      "id, display_name, tags, first_reachable_at, contact_points (kind, value, opted_out_at), page_entries (id, answers, confirmed_at, activity_pages (title)), source:activity_pages (title)",
+    )
+    .order("first_reachable_at", { ascending: false })
+    .order("id")
+    .order("confirmed_at", { referencedTable: "page_entries", ascending: false })
+    .range((page - 1) * FANS_PER_PAGE, page * FANS_PER_PAGE - 1);
+  if (error?.code === OUT_OF_RANGE) {
+    const all = await people().select("id").limit(1);
+    if (all.error) throw new Error(`無法計算粉絲人數：${all.error.message}`);
+    return { rows: [], total: all.count ?? 0 };
+  }
+  if (error) throw new Error(`無法讀取粉絲名單：${error.message}`);
+  return { rows: data, total: count ?? 0 };
+}
+
+/** 一個抽獎活動的登記人數與每次抽獎的紀錄，舊的在前 */
+export async function loadDraws(db: Db, workspaceId: string, pageId: string) {
+  const [pool, draws] = await Promise.all([
+    db.rpc("draw_pool", { p_workspace: workspaceId, p_page: pageId }),
+    db
+      .from("page_draws")
+      .select(
+        "id, kind, pool, drawn_at, winner_tag, page_draw_winners (id, position, people (id, display_name, contact_points (kind, value, value_key, opted_out_at), page_entries (page_id, email_key)))",
+      )
+      .eq("workspace_id", workspaceId)
+      .eq("page_id", pageId)
+      .order("drawn_at")
+      .order("position", { referencedTable: "page_draw_winners" }),
+  ]);
+  const error = pool.error ?? draws.error;
+  if (error) throw new Error(`無法讀取抽獎紀錄：${error.message}`);
+  return { pool: pool.data ?? 0, draws: draws.data ?? [] };
+}
+type Winner = {
+  contact_points: { kind: string; value: string; value_key: string; opted_out_at: string | null }[];
+  page_entries: { page_id: string; email_key: string }[];
+};
+
+/** 聯絡得獎者用的信箱：先用他參加這個活動的那一個；已經退出就換其他還能聯絡的。 */
+export function winnerEmail({ contact_points, page_entries }: Winner, pageId: string) {
+  const used = new Set(page_entries.filter((e) => e.page_id === pageId).map((e) => e.email_key));
+  const emails = contact_points.filter((c) => c.kind === "email").sort((a, b) => Number(used.has(b.value_key)) - Number(used.has(a.value_key)));
+  return emails.find((c) => !c.opted_out_at) ?? emails[0] ?? null;
+}
+
+export type DrawRecord = Awaited<ReturnType<typeof loadDraws>>["draws"][number];

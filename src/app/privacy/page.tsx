@@ -1,0 +1,55 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Fragment, type ReactNode } from "react";
+import { ContactEmail, LegalPage, operatorName } from "@/components/legal-page";
+import { privacy, type LegalBlock } from "@/i18n/privacy";
+import { BRAND, LEGAL } from "@/lib/brand";
+
+export const metadata: Metadata = { title: privacy.title };
+
+/** 把文字裡的記號換成粗體、聯絡信箱與連結 */
+function rich(text: string): ReactNode[] {
+  return text.split(/(\*\*.+?\*\*|\{email\}|\{deletion\})/).map((part, i) => {
+    if (part === "{email}") return <ContactEmail key={i} />;
+    if (part === "{deletion}") {
+      return (
+        <Link key={i} href="/data-deletion">
+          {privacy.deletionLink}
+        </Link>
+      );
+    }
+    return part.startsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part;
+  });
+}
+
+function Block({ block }: { block: LegalBlock }) {
+  if (typeof block === "string") return <p>{rich(block)}</p>;
+  return (
+    <ul>
+      {block.map((item) => (
+        <li key={item}>{rich(item)}</li>
+      ))}
+    </ul>
+  );
+}
+
+export default function PrivacyPage() {
+  const sections = privacy.sections({
+    brand: BRAND.name,
+    operator: operatorName,
+    region: LEGAL.dataRegion ?? privacy.regionMissing,
+    mailProvider: LEGAL.mailProvider ?? privacy.mailProviderMissing,
+  });
+  return (
+    <LegalPage title={privacy.title}>
+      {sections.map((section, i) => (
+        <Fragment key={section.title ?? i}>
+          {section.title ? <h2>{section.title}</h2> : null}
+          {section.blocks.map((block, j) => (
+            <Block key={j} block={block} />
+          ))}
+        </Fragment>
+      ))}
+    </LegalPage>
+  );
+}

@@ -1,0 +1,82 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page";
+import { DrawPanel } from "@/components/pages/draw-panel";
+import { PageEditor } from "@/components/pages/page-editor";
+import { t } from "@/i18n/app";
+import { appUrl } from "@/lib/app-url";
+import { requireContext } from "@/lib/auth";
+import { isUuid } from "@/lib/contact-list";
+import { toTaipeiInput } from "@/lib/pages/draft";
+import { loadDraws } from "@/lib/pages/lists";
+import { pageContentSchema, readLocale } from "@/lib/pages/types";
+
+export const metadata: Metadata = { title: t.editor.editTitle };
+
+/** 上線過的抽獎活動才有開獎區 */
+async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: { id: string; ends_at: string | null }; winners: number }) {
+  const ctx = await requireContext();
+  const data = await loadDraws(ctx.supabase, workspaceId, row.id).catch((err: Error) => {
+    console.error("[pages]", err.message);
+    return null;
+  });
+  if (!data) {
+    return (
+      <p role="alert" className="notice notice-error mb-6">
+        {t.draw.loadError}
+      </p>
+    );
+  }
+  const ended = row.ends_at !== null && Date.parse(row.ends_at) <= new Date().getTime();
+  return <DrawPanel pageId={row.id} winners={winners} endsAt={row.ends_at} ended={ended} {...data} />;
+}
+
+async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
+  const [ctx, { id }, { done }] = await Promise.all([requireContext(), params, searchParams]);
+  if (!isUuid(id)) notFound();
+  const { data: row, error } = await ctx.supabase.from("activity_pages").select("*").eq("id", id).maybeSingle();
+  if (error) {
+    return (
+      <p role="alert" className="notice notice-error">
+        {t.pages.loadError}
+      </p>
+    );
+  }
+  if (!row) notFound();
+  const content = pageContentSchema.parse(row.content);
+  return (
+    <>
+      <header className="mb-6">
+        <Link href="/app/pages" className="muted text-[0.88rem] underline underline-offset-2">
+          {t.home.allPages}
+        </Link>
+        <h1 className="page-title mt-1 [overflow-wrap:anywhere]">{row.title}</h1>
+      </header>
+      {content.kind === "draw" && row.status !== "draft" ? <Draw workspaceId={ctx.workspace.id} row={row} winners={content.winners} /> : null}
+      <PageEditor
+        key={row.id}
+        outcome={typeof done === "string" ? done : undefined}
+        initial={{
+          id: row.id,
+          status: row.status as "draft" | "live" | "paused",
+          title: row.title,
+          locale: readLocale(row.locale),
+          content,
+          tags: row.tags.join("，"),
+          endsAt: toTaipeiInput(row.ends_at),
+          url: `${appUrl()}/p/${row.slug}`,
+        }}
+      />
+    </>
+  );
+}
+
+export default function EditPagePage(props: PageProps<"/app/pages/[id]">) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <Content {...props} />
+    </Suspense>
+  );
+}

@@ -1,0 +1,194 @@
+import "server-only";
+import { decryptSecret } from "../crypto";
+import type { OutMessage } from "../flow/runner";
+import { sendOutgoing, type Outgoing } from "../meta/client";
+import type { Platform } from "../meta/webhook";
+import type { AdminDb } from "../supabase/admin";
+
+// 發送佇列：把 messages 裡 status = queued 的訊息送出去。
+// 模擬帳號不打 Meta API，直接標記為 simulated。
+
+const MAX_ATTEMPTS = 3;
+
+type QueuedRow = {
+  id: string;
+  channel_id: string;
+  contact_id: string;
+  kind: string;
+  body: string;
+  payload: unknown;
+  attempts: number;
+};
+
+type ChannelInfo = { id: string; platform: Platform; mode: string; token: string | null };
+
+function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"] } {
+  return typeof row.payload === "object" && row.payload !== null ? (row.payload as Record<string, never>) : {};
+}
+
+function toOutgoing(row: QueuedRow, recipientId: string): Outgoing | null {
+  const payload = payloadOf(row);
+  const message: OutMessage = {
+    text: row.body,
+    buttons: payload.buttons ?? [],
+    quickReplies: payload.quick_replies ?? [],
+  };
+  if (row.kind === "public_reply") {
+    return payload.comment_id ? { kind: "public_reply", commentId: payload.comment_id, text: row.body } : null;
+  }
+  if (row.kind === "private_reply") {
+    return payload.comment_id ? { kind: "private_reply", commentId: payload.comment_id, message } : null;
+  }
+  if (row.kind === "dm") return { kind: "dm", recipientId, message };
+  return null;
+}
+
+async function loadChannel(db: AdminDb, channelId: string): Promise<ChannelInfo | null> {
+  const { data: channel } = await db
+    .from("channels")
+    .select("id, platform, mode, status")
+    .eq("id", channelId)
+    .maybeSingle();
+  if (!channel || channel.status !== "connected") return null;
+  if (channel.mode === "simulated") {
+    return { id: channel.id, platform: channel.platform as Platform, mode: channel.mode, token: null };
+  }
+  const { data: secret } = await db
+    .from("channel_secrets")
+    .select("access_token_enc")
+    .eq("channel_id", channelId)
+    .maybeSingle();
+  if (!secret) return null;
+  return {
+    id: channel.id,
+    platform: channel.platform as Platform,
+    mode: channel.mode,
+    token: decryptSecret(secret.access_token_enc),
+  };
+}
+
+/** 平台規定：顧客最後一次傳訊後 24 小時內才能再傳私訊給他 */
+const REPLY_WINDOW_MS = 24 * 3600 * 1000;
+const STUCK_MS = 5 * 60 * 1000;
+
+/** 一次呼叫最多送幾則（避免單次請求跑太久，剩下的由排程補送） */
+const MAX_PER_CALL = 30;
+
+/**
+ * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
+ * 每則都由資料庫鎖住顧客後才認領：同一位顧客同時只會有一則訊息在送出，兩個處理程序同時跑也不會插隊。
+ */
+export async function deliverQueued(db: AdminDb, contactId: string): Promise<{ sent: number; failed: number }> {
+  const { data: contact } = await db
+    .from("contacts")
+    .select("external_user_id, last_inbound_at")
+    .eq("id", contactId)
+    .maybeSingle();
+
+  const channels = new Map<string, ChannelInfo | null>();
+  let sent = 0;
+  let failed = 0;
+
+  for (let i = 0; i < MAX_PER_CALL; i += 1) {
+    const { data: claimed, error: claimError } = await db.rpc("claim_next_message", { p_contact: contactId });
+    if (claimError) throw new Error(`無法認領訊息：${claimError.message}`);
+    const row = claimed?.[0] as QueuedRow | undefined;
+    // 沒有要送的，或另一個處理程序正在送這位顧客的訊息（交給它接著送）。
+    if (!row) break;
+    const now = new Date();
+
+    if (!channels.has(row.channel_id)) channels.set(row.channel_id, await loadChannel(db, row.channel_id));
+    const channel = channels.get(row.channel_id);
+
+    if (!channel || !contact) {
+      await db.from("messages").update({ status: "failed", error: "社群帳號已中斷連結" }).eq("id", row.id);
+      failed += 1;
+      continue;
+    }
+
+    if (channel.mode === "simulated") {
+      await db.from("messages").update({ status: "simulated", sent_at: now.toISOString(), error: null }).eq("id", row.id);
+      sent += 1;
+      continue;
+    }
+
+    // 真實帳號的一般私訊：送出前再確認一次還在 24 小時內（訊息可能在佇列裡等了很久）。
+    // 留言觸發的那一則私訊與公開回覆不受這個限制。
+    if (row.kind === "dm") {
+      const last = contact.last_inbound_at ? Date.parse(contact.last_inbound_at) : NaN;
+      if (!(now.getTime() - last < REPLY_WINDOW_MS)) {
+        await db
+          .from("messages")
+          .update({ status: "failed", error: "顧客超過 24 小時沒有傳訊，平台不允許再傳私訊給他" })
+          .eq("id", row.id);
+        failed += 1;
+        continue;
+      }
+    }
+
+    const outgoing = toOutgoing(row, contact.external_user_id);
+    if (!outgoing || !channel.token) {
+      await db.from("messages").update({ status: "failed", error: "訊息內容不完整，無法送出" }).eq("id", row.id);
+      failed += 1;
+      continue;
+    }
+
+    const result = await sendOutgoing(channel.platform, channel.token, outgoing);
+    if (result.ok) {
+      await db
+        .from("messages")
+        .update({
+          status: "sent",
+          sent_at: new Date().toISOString(),
+          external_id: result.externalId,
+          error: result.degraded ? "平台不接受按鈕格式，已改用純文字送出" : null,
+        })
+        .eq("id", row.id);
+      sent += 1;
+      continue;
+    }
+
+    // row.attempts 是認領時已經加 1 之後的次數。
+    const retry = result.error.transient && row.attempts < MAX_ATTEMPTS;
+    await db
+      .from("messages")
+      .update({ status: retry ? "queued" : "failed", error: result.error.message.slice(0, 500) })
+      .eq("id", row.id);
+    if (!retry) failed += 1;
+    // 存取權杖失效或被撤銷：把帳號標成中斷，後台會提示商家重新連結。
+    if (result.error.code === 190 || result.error.code === 102) {
+      await db
+        .from("channels")
+        .update({ status: "error", status_detail: "授權已失效，請重新連結這個帳號" })
+        .eq("id", row.channel_id);
+    }
+    // 這則沒送成功就先停，避免後面的訊息插隊；要重試的由排程補送。
+    break;
+  }
+  return { sent, failed };
+}
+
+/** 排程用：補送卡在佇列裡的訊息（例如上次遇到暫時性錯誤） */
+export async function deliverStale(db: AdminDb, olderThanSeconds = 30): Promise<number> {
+  // 送到一半就中斷的訊息（開始送出超過 5 分鐘還沒有結果）標記為失敗，不自動重送以免重複。
+  // 先做這一步，卡住的訊息才不會一直擋住同一位顧客後面的訊息。
+  const stuck = new Date(Date.now() - STUCK_MS).toISOString();
+  const interrupted = { status: "failed", error: "發送中斷，未確認是否送達" };
+  await db.from("messages").update(interrupted).eq("status", "sending").lt("sending_at", stuck);
+  await db.from("messages").update(interrupted).eq("status", "sending").is("sending_at", null).lt("created_at", stuck);
+  // 事件處理到一半就中斷、一直沒被放行的保留訊息：從來沒送出過，直接清掉。
+  await db.from("messages").delete().eq("status", "held").lt("created_at", stuck);
+
+  const cutoff = new Date(Date.now() - olderThanSeconds * 1000).toISOString();
+  const { data: rows } = await db
+    .from("messages")
+    .select("contact_id")
+    .eq("status", "queued")
+    .lt("created_at", cutoff)
+    .order("created_at", { ascending: true })
+    .limit(200);
+  const contactIds = [...new Set((rows ?? []).map((r) => r.contact_id))];
+  let total = 0;
+  for (const id of contactIds) total += (await deliverQueued(db, id)).sent;
+  return total;
+}

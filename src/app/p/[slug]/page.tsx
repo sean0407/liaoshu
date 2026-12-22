@@ -1,0 +1,40 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { cache } from "react";
+import { PageChat, FanShell } from "@/components/pages/page-chat";
+import { fanText } from "@/i18n/fan";
+import { getPublicPage } from "@/lib/pages/entries";
+import { adminDb } from "@/lib/supabase/admin";
+
+// 粉絲打開的活動頁。草稿與不存在的網址由 src/proxy.ts 先回 404，這裡再擋一次內容。
+export const instant = false;
+
+const load = cache(async (slug: string) => {
+  await connection(); // 是否過期要用打開當下的時間判斷，不能預先產生
+  return getPublicPage(adminDb(), slug);
+});
+
+export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
+  const found = await load((await params).slug);
+  if (!found) return { title: "404", robots: { index: false } };
+  const { title, intro, organizer } = found.page;
+  const absolute = `${title}｜${organizer}`;
+  return { title: { absolute }, description: intro.slice(0, 120), openGraph: { title: absolute, description: intro.slice(0, 120) } };
+}
+
+export default async function ActivityPage({ params }: PageProps<"/p/[slug]">) {
+  const found = await load((await params).slug);
+  if (!found) notFound();
+  const { page, open } = found;
+  if (open) return <PageChat page={page} />;
+  const text = fanText(page.locale);
+  return (
+    <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title}>
+      <div className="fan-bubble fan-bubble-host">
+        <p className="font-bold">{text.ended}</p>
+        <p className="mt-1">{(page.draw ? text.draw : text).endedHint(page.organizer)}</p>
+      </div>
+    </FanShell>
+  );
+}

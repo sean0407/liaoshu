@@ -1,0 +1,112 @@
+# 聊熟
+
+讓創作者與品牌用互動活動、留言與私訊認識粉絲，並能再聯絡他們的多租戶 SaaS。產品名稱集中在 `src/lib/brand.ts`，方案與價格在 `src/lib/plans.ts`（都是暫定值）。
+
+## 現在做到哪裡
+
+| 項目 | 狀態 |
+| --- | --- |
+| 註冊、登入、建立工作區（多租戶，資料以 RLS 隔離） | 完成 |
+| 活動頁（`/p/<代碼>`）：粉絲在手機上回答問題、留 Email、點驗證信後進粉絲名單；商家填空編輯並即時試玩 | 完成，本機的信寄到 Mailpit；正式環境填 `SMTP_URL` 與 `MAIL_FROM` 後走 SMTP，寄信服務與網域還沒申請 |
+| 粉絲名單、首頁本週新增與來源 | 完成 |
+| 留言活動：指定／全部貼文、關鍵字比對、排除字、標註人數、每人一次、多則公開回覆隨機 | 完成 |
+| 私訊流程：訊息、按鈕、快速回覆、收集 Email／電話、條件判斷、貼標籤、轉真人 | 完成 |
+| 私訊關鍵字規則、AI 私訊回覆（依商家知識回答，答不了轉真人） | 完成 |
+| 顧客名單、標籤、CSV 匯出、收件匣（真人接手） | 完成 |
+| 模擬測試：不連真實帳號，以相同格式的事件跑完整流程 | 完成，已實測 |
+| 連結真實 Instagram／Facebook 帳號（OAuth、Webhook、發訊） | 程式已依 Meta 文件寫好，**尚未用真實帳號驗證**，見 `docs/meta-app-setup.md` |
+| 線上付款 | 未做（由平台管理員在 `/admin` 手動調整方案） |
+| 隱私權政策、服務條款、資料刪除說明頁，Meta 資料刪除回呼（`/api/meta/data-deletion`） | 完成，營運者資訊待填（`src/lib/brand.ts` 的 `LEGAL`），內容需法律審閱 |
+| 商家在後台刪除單一顧客（處理顧客的資料刪除要求） | 完成 |
+| 註冊信箱驗證、重寄驗證信、忘記密碼與重設密碼 | 完成（正式環境設定見 `docs/supabase-auth-setup.md`） |
+| 成員邀請、切換工作區 | 未做 |
+
+## 本機啟動
+
+需要 Node.js 22 以上、Docker、Supabase CLI。
+
+```bash
+npm install
+```
+
+```bash
+supabase start -x studio
+```
+
+本機埠用 5562x（API 55621、資料庫 55622、Mailpit 55624），避開其他專案的預設埠。
+
+```bash
+supabase db reset
+```
+
+把 `.env.example` 複製成 `.env.local`，填入 `supabase status` 顯示的 API URL、publishable key、secret key，並產生 `TOKEN_ENCRYPTION_KEY` 與 `CRON_SECRET`（產生方式寫在 `.env.example`）。`META_*` 與 `ANTHROPIC_API_KEY` 可以先留空：留空時只能用模擬帳號，AI 在模擬帳號上回示範文字。
+
+```bash
+npm run dev
+```
+
+打開 http://localhost:3000 ，註冊一個帳號（驗證信會寄到本機的 Mailpit：http://127.0.0.1:55624 ，打開信點連結完成驗證），照總覽頁的四個步驟走：建立模擬帳號、建立私訊流程、建立留言活動、到「模擬測試」扮演顧客留言。
+
+### 設定平台管理員
+
+`/admin` 只有列在 `platform_admins` 的使用者能進。先註冊帳號，再在資料庫執行（本機可用 `psql` 連 55622 埠）：
+
+```sql
+insert into public.platform_admins (user_id)
+select id from auth.users where email = '你的登入 Email';
+```
+
+## 常用指令
+
+| 指令 | 用途 |
+| --- | --- |
+| `npm test` | 單元與整合測試（整合測試需要本機 Supabase 在執行）。每次推上 GitHub，Actions 會自動跑全部測試、型別、lint 與建置 |
+| `npm run typecheck` | 型別檢查 |
+| `npm run lint` | ESLint |
+| `npm run build` | 正式版建置 |
+| `npm run db:types` | 改了 migration 後重新產生 `src/lib/database.types.ts` |
+| `npx next typegen` | 新增路由後重新產生 `PageProps`／`LayoutProps` 型別 |
+| `supabase migration up` | 套用新增的 migration（不清空本機資料） |
+
+## 架構
+
+```
+Meta Webhook ─┐
+              ├─ parseWebhook ─ webhook_events（去重）─ 引擎 ─ messages（佇列）─ 送出
+模擬測試 ─────┘                                              └ 模擬帳號：直接標記為已模擬
+```
+
+- `src/lib/pages/`：活動頁。`types.ts` 內容格式、`entries.ts` 送出與驗證（驗證過才建立粉絲）。
+- `src/i18n/`：`fan.ts` 粉絲看到的文字（中、英），`app.ts` 後台文字，`site.ts` 產品首頁，`privacy.ts` 隱私權政策。新增的畫面文字放這裡。
+- `src/lib/email/send.ts`：寄信的唯一出口（正式用 SMTP、本機用 Mailpit）。沒設定好時活動不能上線。
+- `src/lib/meta/`：Webhook 驗簽與解析、訊息格式轉換、Graph API 呼叫、OAuth。
+- `src/lib/engine/`：`match.ts` 關鍵字比對、`process.ts` 事件處理（留言活動、私訊規則、流程、AI）、`deliver.ts` 送出佇列。
+- `src/lib/flow/`：流程資料格式（`types.ts`）、執行器（`runner.ts`）、內建範本（`templates.ts`）。
+- `src/lib/ai/reply.ts`：AI 回覆，預設模型 `claude-haiku-5-5`，可用 `AI_MODEL` 環境變數改。每次呼叫的 token 用量記在 `ai_usage_log`，平台後台 `/admin` 顯示本月加總與估算成本（定價在 `src/lib/ai/pricing.ts`）。
+- `src/app/actions/`：所有伺服器動作。`src/app/api/`：Webhook、排程、Meta 授權。
+- `supabase/migrations/`：資料表、RLS、欄位權限。客戶端只能經由 RLS 讀寫自己工作區的資料；存取權杖、Webhook 事件、平台管理員表只有伺服器能碰。
+- 活動的啟用狀態不開放客戶端直接寫入，一律經過伺服器檢查方案上限後才更新。
+- 方案用量（留言觸發、AI 回覆）記在 `usage_counters`，只有伺服器能累加；刪除活動、帳號或對話紀錄不會讓用量歸零。額度只計真實帳號，模擬帳號的 AI 另有每月試用上限（`SIMULATED_AI_MONTHLY`）。
+
+這個專案用的 Next.js 16 與舊版差異不小，寫程式前先看 `AGENTS.md` 與 `node_modules/next/dist/docs/`。
+
+## 部署（Vercel＋Supabase）
+
+還沒有實際部署過，以下是需要做的事：
+
+1. 建立 Supabase 專案，`supabase link` 後 `supabase db push` 套用 migration。登入、驗證信與寄信服務照 `docs/supabase-auth-setup.md` 設定。
+   之後每次更新都先套用 migration 再部署程式。
+2. 在 Vercel 建立專案，環境變數照 `.env.example` 全部填入；`NEXT_PUBLIC_APP_URL` 填正式網址。
+3. 排程：`/api/cron/process` 負責重試沒處理完的事件、補送訊息、補做沒完成的資料刪除請求，建議每分鐘呼叫一次，請求要帶 `Authorization: Bearer <CRON_SECRET>`。Vercel Cron 的最短間隔依方案而定，不夠密時改用 Supabase 的 pg_cron＋pg_net 或其他排程服務呼叫同一個網址。
+4. Meta App 設定與審查：照 `docs/meta-app-setup.md`。
+
+## 已知限制
+
+- 真實帳號的收發尚未驗證，以下幾點是依文件推論，上線前要用自己的帳號逐一確認：Instagram 留言觸發的私訊能否帶按鈕（被拒時程式會自動改送純文字，流程可用文字回覆接續）、粉專的 `instagram_business_account` 欄位、長效權杖交換、Facebook 留言事件的欄位。
+- 平台規則：留言觸發的私訊只能送一則，顧客回應後 24 小時內才能繼續對話；不能主動傳訊給沒互動的人。
+- Instagram 要顧客傳過訊息後才查得到是否已追蹤；Facebook 粉專沒有追蹤狀態，流程裡的「是否已追蹤」一律視為是。
+- 每個帳號目前只能有一個工作區（還沒有切換工作區與邀請成員的功能；成員角色的權限檢查要在加入邀請功能時一併補上）。
+- 一個 Instagram 帳號或粉專只能連結在一個工作區。已被別的工作區連結時新工作區連不上，目前要由平台管理員人工處理，沒有轉移流程。
+- 註冊與寄信只靠 Supabase 內建的速率限制，還沒有加驗證碼（CAPTCHA）。
+- CSV 匯出一次最多 5,000 筆，超過的部分不會匯出。
+- 事件重試與訊息補送完全靠 `/api/cron/process`，部署時一定要設定排程。

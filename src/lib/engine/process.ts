@@ -1,0 +1,827 @@
+import "server-only";
+import { aiConfigured, demoAiReply, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
+import { decryptSecret } from "../crypto";
+import type { Database, Json } from "../database.types";
+import {
+  fillVariables,
+  resumeAtNode,
+  resumeWithText,
+  startFlow,
+  type ContactView,
+  type OutMessage,
+  type RunResult,
+} from "../flow/runner";
+import { decodePayload, parseFlowDefinition, parseFlowState, usesFollowerCheck, type FlowDefinition } from "../flow/types";
+import { fetchProfile, type Profile } from "../meta/client";
+import { dedupeKey, type CommentEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
+import { getPlan, SIMULATED_AI_MONTHLY } from "../plans";
+import type { AdminDb } from "../supabase/admin";
+import { consumeUsage, recordAiUsage, releaseUsage } from "../usage";
+import { deliverQueued } from "./deliver";
+import { matchKeywords, pickCampaign, pickPublicReply, type CampaignRule } from "./match";
+
+// 事件處理引擎：Webhook 事件進來後，決定要不要回、回什麼，並把要送的訊息排進佇列。
+// 這裡用的是不受 RLS 限制的連線，所以每個查詢都明確帶上 channel_id / workspace_id。
+
+export type EngineDeps = {
+  now?: () => Date;
+  random?: () => number;
+  /** 測試時可以換掉 AI 與平台查詢 */
+  ai?: (input: AiInput) => Promise<AiResult | null>;
+  profile?: (channel: ChannelRow, externalUserId: string) => Promise<Profile | null>;
+};
+
+export type Outcome = {
+  status: "processed" | "ignored" | "failed" | "skipped";
+  reason?: string;
+  contactId?: string;
+};
+
+type ChannelRow = {
+  id: string;
+  workspace_id: string;
+  platform: "instagram" | "facebook";
+  mode: string;
+  name: string;
+  external_id: string;
+  ai_enabled: boolean;
+  ai_persona: string;
+  ai_knowledge: string;
+  ai_handoff_keywords: string[];
+};
+
+type ContactRow = {
+  id: string;
+  workspace_id: string;
+  channel_id: string;
+  external_user_id: string;
+  username: string | null;
+  display_name: string | null;
+  email: string | null;
+  phone: string | null;
+  tags: string[];
+  fields: Json;
+  is_follower: boolean | null;
+  needs_human: boolean;
+  flow_state: Json | null;
+  flow_version: number;
+  last_inbound_at: string | null;
+};
+
+/** 顧客的流程狀態在處理途中被另一則訊息更新了：重新讀取最新狀態再處理一次 */
+class StaleContactError extends Error {}
+
+/** 寫入 jsonb 欄位用：物件一定不是 null */
+const json = (value: unknown) => value as NonNullable<Json>;
+
+const FLOW_STATE_TTL_MS = 24 * 3600 * 1000;
+/** 平台規定：顧客最後一次傳訊後 24 小時內才能回覆 */
+export const REPLY_WINDOW_MS = 24 * 3600 * 1000;
+const HANDOFF_NOTICE = "已為你轉接真人客服，請稍候，我們會盡快回覆你。";
+
+const ignored = (reason: string, contactId?: string): Outcome => ({ status: "ignored", reason, contactId });
+const processed = (contactId: string, reason?: string): Outcome => ({ status: "processed", reason, contactId });
+
+function toView(contact: ContactRow): ContactView {
+  const fields: Record<string, string> = {};
+  if (typeof contact.fields === "object" && contact.fields !== null && !Array.isArray(contact.fields)) {
+    for (const [k, v] of Object.entries(contact.fields)) if (typeof v === "string") fields[k] = v;
+  }
+  return {
+    tags: contact.tags,
+    email: contact.email,
+    phone: contact.phone,
+    fields,
+    is_follower: contact.is_follower,
+    username: contact.username,
+    display_name: contact.display_name,
+  };
+}
+
+// ───────────────────────── 寫入事件 ─────────────────────────
+
+/** 把解析好的事件存進 webhook_events。重複的事件（Meta 重送）會被唯一鍵擋掉，回傳的只有新事件的 id。 */
+export async function ingestEvents(db: AdminDb, events: InboundEvent[]): Promise<string[]> {
+  if (events.length === 0) return [];
+  const rows = events.map((event) => ({
+    dedupe_key: dedupeKey(event),
+    platform: event.platform,
+    channel_external_id: event.channelExternalId,
+    kind: event.kind,
+    from_id: event.fromId,
+    payload: json(event),
+  }));
+  const { data, error } = await db
+    .from("webhook_events")
+    .upsert(rows, { onConflict: "dedupe_key", ignoreDuplicates: true })
+    .select("id");
+  if (error) throw new Error(`無法寫入事件：${error.message}`);
+  return (data ?? []).map((r) => r.id);
+}
+
+// ───────────────────────── 處理單一事件 ─────────────────────────
+
+export async function processEvent(db: AdminDb, eventId: string, deps: EngineDeps = {}): Promise<Outcome> {
+  const { data: claimed, error } = await db.rpc("claim_webhook_event", { p_id: eventId });
+  if (error) throw new Error(`無法領取事件：${error.message}`);
+  const row = claimed?.[0];
+  if (!row) return { status: "skipped", reason: "事件已被處理或正在處理中" };
+
+  let outcome: Outcome;
+  try {
+    outcome = await handle(db, row.payload as unknown as InboundEvent, deps);
+    const finish = () =>
+      db
+        .from("webhook_events")
+        .update({
+          status: outcome.status === "processed" ? "processed" : "ignored",
+          error: outcome.reason ?? null,
+          processed_at: new Date().toISOString(),
+          // 處理完就不再需要原始內容（含留言與私訊全文），只留去重用的紀錄。
+          payload: {},
+        })
+        .eq("id", row.id);
+    // 狀態沒寫成功就再寫一次。還是失敗的話事件會停在處理中，5 分鐘後由排程重新領取；
+    // 重跑時留言靠觸發紀錄、私訊靠「這則已回覆過」的檢查，不會重複回覆。
+    if ((await finish()).error) await finish();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await db.from("webhook_events").update({ status: "failed", error: message.slice(0, 500) }).eq("id", row.id);
+    return { status: "failed", reason: message };
+  }
+
+  if (outcome.contactId) {
+    try {
+      await deliverQueued(db, outcome.contactId);
+    } catch {
+      // 送不出去的訊息留在佇列，由排程補送。
+    }
+  }
+  return outcome;
+}
+
+async function handle(db: AdminDb, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
+  const { data: channel } = await db
+    .from("channels")
+    .select(
+      "id, workspace_id, platform, mode, name, external_id, status, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
+    )
+    .eq("platform", event.platform)
+    .eq("external_id", event.channelExternalId)
+    .maybeSingle();
+  if (!channel || channel.status !== "connected") return ignored("找不到已連結的社群帳號");
+  if (event.fromId === channel.external_id) return ignored("帳號自己的留言或訊息");
+
+  const now = deps.now?.() ?? new Date();
+  for (let attempt = 0; ; attempt += 1) {
+    const contact = await upsertContact(db, channel as ChannelRow, event);
+    // 這次處理排出的訊息先保留（held），整個事件處理成功才放行送出；
+    // 中途失敗或要重來時直接刪掉，不會在撤回之前被別的處理程序先送出去。
+    const batch: Batch = { ids: [] };
+    try {
+      const outcome =
+        event.kind === "comment"
+          ? await handleComment(db, channel as ChannelRow, contact, event, now, deps, batch)
+          : await handleMessage(db, channel as ChannelRow, contact, event, now, deps, batch);
+      await release(db, batch);
+      return outcome;
+    } catch (err) {
+      await discard(db, batch).catch(() => undefined);
+      // 同一位顧客的另一則訊息搶先更新了流程狀態：用最新的狀態重新處理，最多重來兩次。
+      if (!(err instanceof StaleContactError) || attempt >= 2) throw err;
+    }
+  }
+}
+
+async function upsertContact(db: AdminDb, channel: ChannelRow, event: InboundEvent): Promise<ContactRow> {
+  const columns =
+    "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at";
+  const base = {
+    workspace_id: channel.workspace_id,
+    channel_id: channel.id,
+    external_user_id: event.fromId,
+    // 只寫入這次事件有帶的欄位，避免把已知的名稱蓋成空值。
+    ...(event.kind === "comment" && event.fromUsername ? { username: event.fromUsername } : {}),
+    ...(event.kind === "comment" && event.fromName ? { display_name: event.fromName } : {}),
+  };
+  const { data, error } = await db
+    .from("contacts")
+    .upsert(base, { onConflict: "channel_id,external_user_id" })
+    .select(columns)
+    .single();
+  if (error || !data) throw new Error(`無法建立顧客資料：${error?.message ?? "unknown"}`);
+  return data as ContactRow;
+}
+
+// ───────────────────────── 排入要送的訊息 ─────────────────────────
+
+/** 這次事件處理排出、還在保留中的訊息 */
+type Batch = { ids: string[] };
+
+type QueueItem = {
+  kind: "public_reply" | "private_reply" | "dm";
+  message: OutMessage;
+  source: "campaign" | "flow" | "ai" | "system";
+  campaignId?: string | null;
+  commentId?: string;
+};
+
+/**
+ * replyTo：這批訊息是在回覆哪一則進站訊息（平台的訊息 ID）。
+ * 事件重試時用它判斷「這則已經回覆過」，不會重複回覆。
+ */
+async function queue(
+  db: AdminDb,
+  batch: Batch,
+  contact: ContactRow,
+  items: QueueItem[],
+  now: Date,
+  replyTo?: string,
+): Promise<string[]> {
+  if (items.length === 0) return [];
+  // created_at 依序加 1 毫秒，保證送出與顯示的順序。
+  const rows = items.map((item, index) => ({
+    workspace_id: contact.workspace_id,
+    channel_id: contact.channel_id,
+    contact_id: contact.id,
+    direction: "out",
+    kind: item.kind,
+    body: item.message.text,
+    payload: json({
+      ...(item.commentId ? { comment_id: item.commentId } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(item.message.buttons.length > 0 ? { buttons: item.message.buttons } : {}),
+      ...(item.message.quickReplies.length > 0 ? { quick_replies: item.message.quickReplies } : {}),
+    }),
+    source: item.source,
+    campaign_id: item.campaignId ?? null,
+    status: "held",
+    created_at: new Date(now.getTime() + 1 + index).toISOString(),
+  }));
+  const { data, error } = await db.from("messages").insert(rows).select("id");
+  if (error) throw new Error(`無法排入訊息：${error.message}`);
+  const ids = (data ?? []).map((row) => row.id);
+  batch.ids.push(...ids);
+  return ids;
+}
+
+/** 撤回還在保留中的訊息（後續步驟失敗時用，讓事件重試不會重複送） */
+async function unqueue(db: AdminDb, ids: string[]): Promise<void> {
+  if (ids.length > 0) await db.from("messages").delete().in("id", ids).eq("status", "held");
+}
+
+/** 事件處理成功：把保留中的訊息放行，交給送出佇列 */
+async function release(db: AdminDb, batch: Batch): Promise<void> {
+  if (batch.ids.length === 0) return;
+  const { error } = await db.from("messages").update({ status: "queued" }).in("id", batch.ids).eq("status", "held");
+  if (error) throw new Error(`無法送出訊息：${error.message}`);
+}
+
+/** 事件處理失敗：丟掉這次保留的訊息 */
+async function discard(db: AdminDb, batch: Batch): Promise<void> {
+  await unqueue(db, batch.ids);
+  batch.ids = [];
+}
+
+/** 標記為待真人處理並結束進行中的流程。和流程狀態用同一個版本號，避免被同時進來的訊息蓋掉。 */
+async function markHandoff(db: AdminDb, contact: ContactRow): Promise<void> {
+  const { data, error } = await db
+    .from("contacts")
+    .update({ needs_human: true, flow_state: null, flow_version: contact.flow_version + 1 })
+    .eq("id", contact.id)
+    .eq("flow_version", contact.flow_version)
+    .select("id");
+  if (error) throw new Error(`無法標記轉真人：${error.message}`);
+  if (!data || data.length === 0) throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+}
+
+/**
+ * 清掉已失效的流程狀態。和其他流程狀態的寫入一樣比對並增加版本號：
+ * 沒清成功（別的訊息先改了）就重新處理；清成功後，拿舊版本的處理程序也寫不回舊狀態。
+ */
+async function clearFlowState(db: AdminDb, contact: ContactRow): Promise<ContactRow> {
+  const next = contact.flow_version + 1;
+  const { data, error } = await db
+    .from("contacts")
+    .update({ flow_state: null, flow_version: next })
+    .eq("id", contact.id)
+    .eq("flow_version", contact.flow_version)
+    .select("id");
+  if (error) throw new Error(`無法更新顧客資料：${error.message}`);
+  if (!data || data.length === 0) throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+  return { ...contact, flow_state: null, flow_version: next };
+}
+
+/**
+ * 記錄顧客傳進來的留言或訊息。同一則（平台的訊息 ID 相同）只記一次，
+ * 事件重試時不會在對話紀錄裡重複出現。回傳 false 代表這則之前已經記錄過。
+ */
+async function recordInbound(db: AdminDb, row: Database["public"]["Tables"]["messages"]["Insert"]): Promise<boolean> {
+  const { error } = await db.from("messages").insert(row);
+  if (error && error.code !== "23505") throw new Error(`無法記錄訊息：${error.message}`);
+  return !error;
+}
+
+/** 把流程執行結果寫回：更新顧客資料與流程狀態，並把訊息排進佇列 */
+async function applyRun(
+  db: AdminDb,
+  batch: Batch,
+  contact: ContactRow,
+  result: RunResult,
+  now: Date,
+  options: { first?: { kind: "private_reply"; commentId: string }; campaignId?: string | null; replyTo?: string } = {},
+): Promise<string[]> {
+  // 先排訊息再更新顧客狀態；狀態沒寫成功就把訊息撤回，兩者要嘛都生效、要嘛都不生效。
+  const queued = await queue(
+    db,
+    batch,
+    contact,
+    result.messages.map((message, index) =>
+      index === 0 && options.first
+        ? { kind: options.first.kind, message, source: "flow" as const, commentId: options.first.commentId, campaignId: options.campaignId }
+        : { kind: "dm" as const, message, source: "flow" as const, campaignId: options.campaignId },
+    ),
+    now,
+    options.replyTo,
+  );
+
+  const update: Database["public"]["Tables"]["contacts"]["Update"] = {
+    flow_state: result.state,
+    flow_version: contact.flow_version + 1,
+  };
+  if (result.patch.tags) update.tags = result.patch.tags;
+  if (result.patch.email) update.email = result.patch.email;
+  if (result.patch.phone) update.phone = result.patch.phone;
+  if (result.patch.fields) update.fields = result.patch.fields;
+  if (result.needsHuman) update.needs_human = true;
+  // 只在版本號沒變時才寫入：同一位顧客的另一則訊息已經先更新流程狀態的話，這次就整個重來。
+  const { data: updated, error } = await db
+    .from("contacts")
+    .update(update)
+    .eq("id", contact.id)
+    .eq("flow_version", contact.flow_version)
+    .select("id");
+  if (error || !updated || updated.length === 0) {
+    await unqueue(db, queued);
+    if (error) throw new Error(`無法更新顧客資料：${error.message}`);
+    throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+  }
+  return queued;
+}
+
+async function loadFlow(
+  db: AdminDb,
+  workspaceId: string,
+  flowId: string,
+): Promise<{ id: string; def: FlowDefinition } | null> {
+  // 一定要同時比對 workspace_id：按鈕帶回來的流程 ID 來自外部，不能直接相信。
+  const { data } = await db
+    .from("flows")
+    .select("id, definition")
+    .eq("id", flowId)
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (!data) return null;
+  return { id: data.id, def: parseFlowDefinition(data.definition) };
+}
+
+// ───────────────────────── 留言 ─────────────────────────
+
+async function handleComment(
+  db: AdminDb,
+  channel: ChannelRow,
+  contact: ContactRow,
+  event: CommentEvent,
+  now: Date,
+  deps: EngineDeps,
+  batch: Batch,
+): Promise<Outcome> {
+  await recordInbound(db, {
+    workspace_id: channel.workspace_id,
+    channel_id: channel.id,
+    contact_id: contact.id,
+    direction: "in",
+    kind: "comment",
+    body: event.text,
+    payload: json({ post_id: event.postId, comment_id: event.commentId, is_live: event.isLive }),
+    source: "user",
+    status: "received",
+    external_id: event.commentId,
+    created_at: now.toISOString(),
+  });
+
+  const { data: campaigns } = await db
+    .from("campaigns")
+    .select(
+      "id, post_scope, post_ids, match_mode, keywords, exclude_keywords, min_mentions, starts_at, ends_at, created_at, public_reply_enabled, public_replies, flow_id, once_per_user",
+    )
+    .eq("channel_id", channel.id)
+    .eq("workspace_id", channel.workspace_id)
+    .eq("status", "active");
+  const campaign = pickCampaign((campaigns ?? []) as (CampaignRule & NonNullable<typeof campaigns>[number])[], {
+    text: event.text,
+    postId: event.postId,
+    now,
+  });
+  if (!campaign) return ignored("沒有符合的活動", contact.id);
+
+  // 靠唯一鍵擋重複：同一人在同一篇貼文只觸發一次（或同一則留言只觸發一次）。
+  const key = campaign.once_per_user
+    ? `${campaign.id}:${contact.id}:${event.postId ?? "-"}`
+    : `${campaign.id}:${event.commentId}`;
+  const { data: inserted, error: hitError } = await db
+    .from("campaign_hits")
+    .insert({
+      workspace_id: channel.workspace_id,
+      campaign_id: campaign.id,
+      contact_id: contact.id,
+      post_id: event.postId,
+      comment_id: event.commentId,
+      dedupe_key: key,
+      created_at: now.toISOString(),
+    })
+    .select("id, usage_charged")
+    .single();
+  let hit = inserted;
+  if (hitError || !hit) {
+    if (hitError?.code !== "23505") throw new Error(`無法記錄觸發：${hitError?.message ?? "unknown"}`);
+    // 已經有觸發紀錄。如果是這則留言自己上次處理到一半就中斷（例如逾時）留下的，接手把它做完；
+    // 否則就是同一位顧客觸發過了。
+    const { data: existing } = await db
+      .from("campaign_hits")
+      .select("id, comment_id, completed_at, usage_charged")
+      .eq("dedupe_key", key)
+      .maybeSingle();
+    if (!existing || existing.completed_at !== null || existing.comment_id !== event.commentId) {
+      return ignored("這位顧客已經觸發過這個活動", contact.id);
+    }
+    hit = existing;
+  }
+  const hitId = hit.id;
+
+  // 從這裡開始任何一步失敗，都把觸發紀錄、額度與已排的訊息還原，
+  // 事件重試時才會重新完整處理一次，不會變成「已觸發過」而漏掉回覆。
+  const live = channel.mode !== "simulated";
+  // 額度用觸發紀錄當代號：中斷後接手時不會再扣一次。
+  const usageKey = `trigger:${hitId}`;
+  let consumed = hit.usage_charged;
+  const undo = async () => {
+    await discard(db, batch);
+    // 只還原還沒完成的觸發：「標記完成」其實成功、只是回應沒收到時，不能把它刪掉再退額度，否則重試會再回覆一次。
+    const { data: removed, error } = await db
+      .from("campaign_hits")
+      .delete()
+      .eq("id", hitId)
+      .is("completed_at", null)
+      .select("id");
+    if (error) return;
+    if (removed.length > 0 && consumed) await releaseUsage(db, channel.workspace_id, "trigger_live", now, usageKey);
+  };
+
+  try {
+    // 方案額度：每月留言觸發次數。只計真實帳號，模擬帳號的測試不佔額度。
+    // 接手上次中斷的觸發時，額度已經扣過就不再扣。
+    if (live && !consumed) {
+      const { data: workspace } = await db.from("workspaces").select("plan").eq("id", channel.workspace_id).single();
+      const plan = getPlan(workspace?.plan);
+      consumed = await consumeUsage(db, channel.workspace_id, "trigger_live", plan.monthlyTriggers, now, usageKey);
+      if (!consumed) {
+        await undo();
+        return ignored("本月留言觸發次數已達方案上限", contact.id);
+      }
+      await db.from("campaign_hits").update({ usage_charged: true }).eq("id", hitId);
+    }
+
+    if (campaign.public_reply_enabled) {
+      const reply = pickPublicReply(campaign.public_replies, deps.random);
+      if (reply) {
+        const text = fillVariables(reply, toView(contact)) || reply;
+        await queue(
+          db,
+          batch,
+          contact,
+          [
+            {
+              kind: "public_reply",
+              message: { text, buttons: [], quickReplies: [] },
+              source: "campaign",
+              campaignId: campaign.id,
+              commentId: event.commentId,
+            },
+          ],
+          now,
+        );
+      }
+    }
+
+    if (campaign.flow_id) {
+      const flow = await loadFlow(db, channel.workspace_id, campaign.flow_id);
+      if (flow) {
+        // 留言觸發的私訊只能送一則，之後要等顧客回應。
+        const result = startFlow(flow.id, flow.def, toView(contact), { singleMessage: true, now });
+        await applyRun(db, batch, contact, result, new Date(now.getTime() + 10), {
+          first: { kind: "private_reply", commentId: event.commentId },
+          campaignId: campaign.id,
+        });
+      }
+    }
+
+    // 「標記觸發完成」與「放行訊息」在資料庫裡一次完成：不會標了完成卻沒送，也不會送了卻沒標完成。
+    const { error: doneError } = await db.rpc("finish_campaign_hit", { p_hit: hitId, p_messages: batch.ids });
+    if (doneError) throw new Error(`無法記錄觸發：${doneError.message}`);
+    batch.ids = [];
+  } catch (err) {
+    await undo().catch(() => undefined);
+    throw err;
+  }
+  return processed(contact.id, `觸發活動 ${campaign.id}`);
+}
+
+// ───────────────────────── 私訊與按鈕 ─────────────────────────
+
+/** 流程要判斷「是否已追蹤」時，先向平台查一次最新狀態 */
+async function refreshProfile(
+  db: AdminDb,
+  channel: ChannelRow,
+  contact: ContactRow,
+  deps: EngineDeps,
+): Promise<ContactRow> {
+  if (channel.platform === "facebook") {
+    // 粉專沒有可查詢的追蹤狀態，條件一律視為成立。
+    return { ...contact, is_follower: true };
+  }
+  if (channel.mode === "simulated") return contact;
+
+  let profile: Profile | null = null;
+  if (deps.profile) {
+    profile = await deps.profile(channel, contact.external_user_id);
+  } else {
+    const { data: secret } = await db
+      .from("channel_secrets")
+      .select("access_token_enc")
+      .eq("channel_id", channel.id)
+      .maybeSingle();
+    if (secret) {
+      profile = await fetchProfile(channel.platform, decryptSecret(secret.access_token_enc), contact.external_user_id);
+    }
+  }
+  if (!profile) return contact;
+
+  const update = {
+    ...(profile.isFollower !== null ? { is_follower: profile.isFollower } : {}),
+    ...(profile.username ? { username: profile.username } : {}),
+    ...(profile.name ? { display_name: profile.name } : {}),
+  };
+  if (Object.keys(update).length > 0) await db.from("contacts").update(update).eq("id", contact.id);
+  return { ...contact, ...update };
+}
+
+async function handleMessage(
+  db: AdminDb,
+  channel: ChannelRow,
+  contactInput: ContactRow,
+  event: MessageEvent | PostbackEvent,
+  now: Date,
+  deps: EngineDeps,
+  batch: Batch,
+): Promise<Outcome> {
+  let contact = contactInput;
+  const text = event.kind === "message" ? event.text : event.title;
+  const payload = event.kind === "message" ? event.quickReplyPayload : event.payload;
+
+  // 以平台記錄的傳訊時間為準，不用處理事件的時間：事件延遲很久才處理時，
+  // 不能把舊訊息當成剛收到，否則會在 24 小時時限外回覆。
+  const rawTime = event.timestamp < 1e12 ? event.timestamp * 1000 : event.timestamp;
+  const sentAt = new Date(Number.isFinite(rawTime) && rawTime > 0 ? Math.min(rawTime, now.getTime()) : now.getTime());
+  const expired = now.getTime() - sentAt.getTime() >= REPLY_WINDOW_MS;
+  // 只往後更新，晚到的舊事件不會把較新的時間蓋掉。
+  await db
+    .from("contacts")
+    .update({ last_inbound_at: sentAt.toISOString() })
+    .eq("id", contact.id)
+    .or(`last_inbound_at.is.null,last_inbound_at.lt."${sentAt.toISOString()}"`);
+  const firstTime = await recordInbound(db, {
+    workspace_id: channel.workspace_id,
+    channel_id: channel.id,
+    contact_id: contact.id,
+    direction: "in",
+    kind: event.kind === "postback" ? "postback" : "dm",
+    body: text || (event.kind === "message" && event.hasAttachments ? "［附件］" : ""),
+    payload: json(payload ? { payload } : {}),
+    source: "user",
+    status: "received",
+    external_id: event.mid,
+    created_at: now.toISOString(),
+  });
+  const replyAt = new Date(now.getTime() + 10);
+  const replyTo = event.mid;
+
+  if (expired) return ignored("這則訊息超過 24 小時才收到，已經不能回覆", contact.id);
+
+  // 事件重試：這則訊息之前已經處理到排入回覆了，不再回一次。
+  if (!firstTime) {
+    // 上次處理到一半中斷留下、沒放行的訊息先清掉，再看有沒有真的回覆過。
+    await db
+      .from("messages")
+      .delete()
+      .eq("contact_id", contact.id)
+      .eq("status", "held")
+      .filter("payload->>reply_to", "eq", replyTo);
+    const { data: replied } = await db
+      .from("messages")
+      .select("id")
+      .eq("contact_id", contact.id)
+      .eq("direction", "out")
+      .neq("status", "held")
+      .filter("payload->>reply_to", "eq", replyTo)
+      .limit(1);
+    if (replied && replied.length > 0) return processed(contact.id, "這則訊息已經回覆過");
+  }
+
+  // 1. 顧客點了按鈕或快速回覆：接到該選項指向的步驟
+  const target = decodePayload(payload);
+  if (target) {
+    const flow = await loadFlow(db, channel.workspace_id, target.flowId);
+    if (flow) {
+      if (usesFollowerCheck(flow.def)) contact = await refreshProfile(db, channel, contact, deps);
+      const result = resumeAtNode(flow.id, flow.def, target.nodeId, toView(contact), { now });
+      // 按鈕指向的步驟已經被刪掉時不接續，往下交給關鍵字規則或 AI，顧客才不會石沉大海。
+      if (!result.unmatched) {
+        await applyRun(db, batch, contact, result, replyAt, { replyTo });
+        return processed(contact.id, "接續流程（按鈕）");
+      }
+    }
+  }
+
+  // 已轉給真人客服：顧客打字進來的訊息不再自動回覆（流程、關鍵字規則、AI 都暫停），等商家在收件匣處理。
+  // 只有顧客自己點按鈕（上一步）時照常接續，那是顧客明確選的。
+  if (contact.needs_human) return ignored("等待真人客服回覆", contact.id);
+
+  // 2. 顧客正在流程中：把這則文字交給流程
+  const state = parseFlowState(contact.flow_state);
+  const stateFresh = state !== null && now.getTime() - Date.parse(state.started_at) < FLOW_STATE_TTL_MS;
+  if (state && !stateFresh) contact = await clearFlowState(db, contact);
+  if (state && stateFresh && text) {
+    const flow = await loadFlow(db, channel.workspace_id, state.flow_id);
+    if (!flow) {
+      contact = await clearFlowState(db, contact);
+    } else {
+      if (usesFollowerCheck(flow.def)) contact = await refreshProfile(db, channel, contact, deps);
+      const result = resumeWithText(flow.def, state, text, toView(contact), { now });
+      if (!result.unmatched) {
+        await applyRun(db, batch, contact, result, replyAt, { replyTo });
+        return processed(contact.id, "接續流程（文字）");
+      }
+      if (result.state === null) contact = await clearFlowState(db, contact);
+    }
+  }
+
+  if (!text) return ignored("沒有文字內容", contact.id);
+
+  // 3. 私訊關鍵字規則
+  const { data: rules } = await db
+    .from("dm_rules")
+    .select("id, match_mode, keywords, flow_id, created_at")
+    .eq("channel_id", channel.id)
+    .eq("workspace_id", channel.workspace_id)
+    .eq("status", "active")
+    .order("created_at", { ascending: true });
+  const rule = (rules ?? []).find((r) => matchKeywords(r.match_mode as "contains_any" | "exact", r.keywords, text));
+  if (rule) {
+    const flow = await loadFlow(db, channel.workspace_id, rule.flow_id);
+    if (flow) {
+      if (usesFollowerCheck(flow.def)) contact = await refreshProfile(db, channel, contact, deps);
+      const result = startFlow(flow.id, flow.def, toView(contact), { now });
+      await applyRun(db, batch, contact, result, replyAt, { replyTo });
+      return processed(contact.id, `觸發私訊規則 ${rule.id}`);
+    }
+  }
+
+  // 4. AI 回覆
+  if (!channel.ai_enabled) return ignored("沒有符合的規則", contact.id);
+
+  // 先排通知再標記轉真人：標記失敗時通知會一起撤回，重試時重新處理一次。
+  const handoff = async (notice: string) => {
+    await queue(db, batch, contact, [{ kind: "dm", message: { text: notice, buttons: [], quickReplies: [] }, source: "system" }], replyAt, replyTo);
+    await markHandoff(db, contact);
+  };
+
+  if (matchKeywords("contains_any", channel.ai_handoff_keywords, text)) {
+    await handoff(HANDOFF_NOTICE);
+    return processed(contact.id, "顧客要求真人客服");
+  }
+
+  const { data: workspace } = await db.from("workspaces").select("plan").eq("id", channel.workspace_id).single();
+  const plan = getPlan(workspace?.plan);
+  const { data: recent } = await db
+    .from("messages")
+    .select("direction, kind, body, created_at")
+    .eq("contact_id", contact.id)
+    .in("kind", ["dm", "private_reply", "postback"])
+    .order("created_at", { ascending: false })
+    .limit(12);
+  const history: AiTurn[] = (recent ?? [])
+    .reverse()
+    .map((m) => ({ role: m.direction === "in" ? ("user" as const) : ("assistant" as const), text: m.body }));
+
+  const input: AiInput = {
+    channelName: channel.name,
+    persona: channel.ai_persona,
+    knowledge: channel.ai_knowledge,
+    history,
+  };
+  const simulated = channel.mode === "simulated";
+  const willCallAi = Boolean(deps.ai) || aiConfigured();
+  const usageKind = simulated ? "ai_simulated" : "ai_live";
+  // 額度用這則私訊的 ID 當代號：處理到一半中斷、事件重試時不會重複扣。
+  const aiUsageKey = `ai:${channel.id}:${replyTo}`;
+  let charged = false;
+  let reply: AiResult | null;
+  if (!willCallAi) {
+    if (!simulated) return ignored("尚未設定 AI 金鑰", contact.id);
+    reply = demoAiReply(text);
+  } else {
+    // 先佔用額度再呼叫 AI，每一次呼叫都算得到。真實帳號照方案額度；
+    // 模擬帳號另有固定的試用則數（任何方案都能試，但不能無限呼叫），兩邊分開計算。
+    const allowed = await consumeUsage(
+      db,
+      channel.workspace_id,
+      usageKind,
+      simulated ? SIMULATED_AI_MONTHLY : plan.monthlyAiReplies,
+      now,
+      aiUsageKey,
+    );
+    if (!allowed) {
+      if (!simulated) return ignored("本月 AI 回覆則數已達方案上限", contact.id);
+      reply = demoAiReply(text, "trial-used-up");
+    } else {
+      charged = true;
+      try {
+        reply = deps.ai ? await deps.ai(input) : await generateAiReply(input);
+      } catch (err) {
+        await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
+        throw err;
+      }
+      if (reply?.usage) {
+        const outcome = !reply.text.trim() ? "empty" : reply.handoff ? "handoff" : "reply";
+        await recordAiUsage(db, { workspaceId: channel.workspace_id, channelId: channel.id, simulated, usage: reply.usage, outcome });
+      }
+      // 有呼叫模型但沒有產生可用的回覆：用量照記，但不算方案額度。
+      if (reply && !reply.text.trim()) reply = null;
+      // 這裡已經呼叫過 AI：退回失敗只留錯誤，不讓事件重試（重試會再呼叫一次 AI），代價是這一則多算額度。
+      if (!reply) {
+        await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch((err: unknown) =>
+          console.error(`[ai-usage] 無法退回 AI 額度：${err instanceof Error ? err.message : String(err)}`),
+        );
+      }
+    }
+  }
+
+  if (!reply) return ignored("AI 沒有產生回覆", contact.id);
+  try {
+    await queue(db, batch, contact, [{ kind: "dm", message: { text: reply.text, buttons: [], quickReplies: [] }, source: "ai" }], replyAt, replyTo);
+    if (reply.handoff) await markHandoff(db, contact);
+  } catch (err) {
+    // 回覆沒有成功送出排程就不算用量。
+    if (charged) await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
+    throw err;
+  }
+  return processed(contact.id, reply.handoff ? "AI 回覆並轉真人" : "AI 回覆");
+}
+
+// ───────────────────────── 入口 ─────────────────────────
+
+/** Webhook 與模擬器共用：寫入事件後逐一處理 */
+export async function ingestAndProcess(db: AdminDb, events: InboundEvent[], deps: EngineDeps = {}): Promise<Outcome[]> {
+  const ids = await ingestEvents(db, events);
+  const outcomes: Outcome[] = [];
+  for (const id of ids) outcomes.push(await processEvent(db, id, deps));
+  return outcomes;
+}
+
+/** 排程用：重試還沒處理完或處理失敗的事件 */
+export async function retryPendingEvents(db: AdminDb, deps: EngineDeps = {}): Promise<number> {
+  const cutoff = new Date(Date.now() - 30_000).toISOString();
+  const { data: rows } = await db
+    .from("webhook_events")
+    .select("id")
+    .in("status", ["pending", "failed", "processing"])
+    .lt("created_at", cutoff)
+    .lt("attempts", 5)
+    .order("created_at", { ascending: true })
+    .limit(50);
+  // 重試次數用完、又停在處理中的事件不會再被領取，標成失敗留下紀錄。
+  await db
+    .from("webhook_events")
+    .update({ status: "failed", error: "重試次數已達上限" })
+    .eq("status", "processing")
+    .gte("attempts", 5)
+    .lt("claimed_at", new Date(Date.now() - 5 * 60_000).toISOString());
+
+  let done = 0;
+  for (const row of rows ?? []) {
+    const outcome = await processEvent(db, row.id, deps);
+    if (outcome.status === "processed" || outcome.status === "ignored") done += 1;
+  }
+  return done;
+}

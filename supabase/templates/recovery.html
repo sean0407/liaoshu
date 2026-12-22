@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+  </head>
+  <body style="margin:0;padding:24px;background:#f3f7ee;font-family:-apple-system,'PingFang TC','Noto Sans TC',sans-serif;color:#1d2521;">
+    <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px;">
+      <p style="font-size:18px;font-weight:600;margin:0 0 16px;">聊熟</p>
+      <p style="margin:0 0 12px;line-height:1.7;">你好，</p>
+      <p style="margin:0 0 20px;line-height:1.7;">我們收到 {{ .Email }} 重設密碼的申請。請點下面的按鈕設定新密碼。</p>
+      <p style="margin:0 0 24px;">
+        <a href="{{ .SiteURL }}/auth/confirm#type=recovery&token_hash={{ .TokenHash }}"
+           style="display:inline-block;background:#1f7a4d;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600;">設定新密碼</a>
+      </p>
+      <p style="margin:0;font-size:13px;line-height:1.7;color:#5b6660;">連結 1 小時內有效，只能使用一次。如果不是你申請的，可以忽略這封信，你的密碼不會改變。</p>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,120 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireContext } from "@/lib/auth";
+import { deliverQueued } from "@/lib/engine/deliver";
+import { normalizeEmail, normalizePhone } from "@/lib/flow/runner";
+import { adminDb } from "@/lib/supabase/admin";
+import { done, fail, splitList, type ActionState } from "./types";
+
+const WINDOW_MS = 24 * 3600 * 1000;
+
+const contactInput = z.object({
+  id: z.string().uuid(),
+  tags: z.string().max(600),
+  email: z.string().trim().max(254),
+  phone: z.string().trim().max(30),
+});
+
+export async function updateContactAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = contactInput.safeParse({
+    id: formData.get("id"),
+    tags: formData.get("tags") ?? "",
+    email: formData.get("email") ?? "",
+    phone: formData.get("phone") ?? "",
+  });
+  if (!parsed.success) return fail("資料格式不正確。");
+  const email = parsed.data.email ? normalizeEmail(parsed.data.email) : null;
+  const phone = parsed.data.phone ? normalizePhone(parsed.data.phone) : null;
+  if (parsed.data.email && !email) return fail("Email 格式不正確。");
+  if (parsed.data.phone && !phone) return fail("電話格式不正確。");
+
+  const ctx = await requireContext();
+  const { data, error } = await ctx.supabase
+    .from("contacts")
+    .update({ tags: splitList(parsed.data.tags, 20).map((t) => t.slice(0, 30)), email, phone })
+    .eq("id", parsed.data.id)
+    .select("id");
+  if (error || !data || data.length === 0) return fail("無法儲存，請稍後再試。");
+  revalidatePath("/app/contacts");
+  revalidatePath("/app/inbox");
+  return done("已儲存。");
+}
+
+export async function setNeedsHumanAction(contactId: string, needsHuman: boolean): Promise<ActionState> {
+  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
+  const ctx = await requireContext();
+  const { data, error } = await ctx.supabase
+    .from("contacts")
+    .update({ needs_human: needsHuman })
+    .eq("id", contactId)
+    .select("id");
+  if (error || !data || data.length === 0) return fail("無法更新，請稍後再試。");
+  revalidatePath("/app/inbox");
+  return done(needsHuman ? "已標記為待真人處理。" : "已交還給自動回覆。");
+}
+
+/**
+ * 刪除一位顧客：連同對話紀錄、觸發紀錄一起刪除，無法復原（用來處理顧客的資料刪除要求）。
+ * 客戶端不能直接刪除顧客資料表，這裡確認是自己工作區的顧客後用伺服器權限刪除。
+ * 顧客之後再留言或傳私訊，會被當成新顧客重新建立。
+ */
+export async function deleteContactAction(contactId: string): Promise<ActionState> {
+  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
+  const ctx = await requireContext();
+  // 刪除與相關的原始事件在資料庫裡一次完成，並限定在自己的工作區。
+  const { data: result, error } = await adminDb().rpc("delete_contact", {
+    p_workspace: ctx.workspace.id,
+    p_contact: contactId,
+  });
+  if (error) return fail("無法刪除，請稍後再試。");
+  if (result === "not_found") return fail("找不到這位顧客。");
+  if (result === "busy") return fail("這位顧客有訊息正在處理或送出，請過幾秒再試一次。");
+  revalidatePath("/app/contacts");
+  revalidatePath("/app/inbox");
+  return done("已刪除這位顧客的資料。");
+}
+
+const replyInput = z.object({
+  contactId: z.string().uuid(),
+  text: z.string().trim().min(1, "請輸入訊息內容").max(300, "訊息最多 300 字"),
+});
+
+/** 真人客服從收件匣回覆顧客 */
+export async function sendAgentReplyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = replyInput.safeParse({ contactId: formData.get("contactId"), text: formData.get("text") });
+  if (!parsed.success) return fail(parsed.error.issues[0].message);
+  const ctx = await requireContext();
+
+  const { data: contact } = await ctx.supabase
+    .from("contacts")
+    .select("id, workspace_id, channel_id, last_inbound_at, channels (mode)")
+    .eq("id", parsed.data.contactId)
+    .maybeSingle();
+  if (!contact) return fail("找不到這位顧客。");
+
+  // 平台規定：只能在顧客最後一次傳訊後的 24 小時內回覆。
+  const lastInbound = contact.last_inbound_at ? Date.parse(contact.last_inbound_at) : 0;
+  if (!lastInbound) return fail("這位顧客還沒有傳過私訊，平台不允許主動發訊息給他。");
+  if (contact.channels?.mode === "live" && Date.now() - lastInbound > WINDOW_MS) {
+    return fail("距離顧客上次傳訊已超過 24 小時，平台不允許再發訊息。要等顧客再次傳訊後才能回覆。");
+  }
+
+  const db = adminDb();
+  const { error } = await db.from("messages").insert({
+    workspace_id: contact.workspace_id,
+    channel_id: contact.channel_id,
+    contact_id: contact.id,
+    direction: "out",
+    kind: "dm",
+    body: parsed.data.text,
+    source: "agent",
+    status: "queued",
+  });
+  if (error) return fail("無法送出訊息，請稍後再試。");
+  const result = await deliverQueued(db, contact.id);
+  revalidatePath("/app/inbox");
+  if (result.failed > 0) return fail("訊息送出失敗，原因已記錄在對話裡。");
+  return done();
+}
