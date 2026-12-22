@@ -20,7 +20,7 @@ create index ai_usage_log_created_idx on public.ai_usage_log (created_at);
 create index ai_usage_log_workspace_idx on public.ai_usage_log (workspace_id, created_at);
 create index ai_usage_log_channel_idx on public.ai_usage_log (channel_id);
 alter table public.ai_usage_log enable row level security;
-revoke all on public.ai_usage_log from anon, authenticated;
+revoke all on public.ai_usage_log from anonymous, authenticated;
 
 -- 平台後台用：某個時間點之後，依模型與真實／模擬帳號加總。
 create or replace function public.ai_usage_summary(p_since timestamptz)
@@ -45,5 +45,5 @@ as $$
   order by l.model, l.simulated;
 $$;
 
-revoke execute on function public.ai_usage_summary(timestamptz) from public, anon, authenticated;
+revoke execute on function public.ai_usage_summary(timestamptz) from public, anonymous, authenticated;
 grant execute on function public.ai_usage_summary(timestamptz) to service_role;

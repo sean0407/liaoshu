@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmLink, hashToken, newToken, passwordProblem, readSession, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
+import { confirmLink, hashToken, newToken, passwordProblem, purgeAccounts, readSession, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
 import type { Database } from "@/lib/database.types";
 import { connect } from "@/lib/db/client";
 import { publicKeys } from "@/lib/db/token";
@@ -48,8 +48,7 @@ describe("註冊與驗證信箱", () => {
     expect(await signUp({ email, password, browser }, deps())).toBe("sent");
     expect(mails).toHaveLength(1);
     expect(mails[0].to).toBe(email);
-    expect(await login(email, password)).toEqual({ result: "unverified" });
-    expect(await login(email, "wrong-password")).toEqual({ result: "bad" });
+    expect(await login(email, password)).toEqual({ result: "bad" });
 
     const token = tokenIn(mails[0]);
     const confirmed = await confirmLink("email", token, browser, admin);
@@ -218,10 +217,69 @@ describe("登入狀態", () => {
       await db.query("update accounts.users set created_at = now() - interval '8 days' where email = any($1)", [[stale, kept.email]]);
       await db.query("update accounts.links set expires_at = now() - interval '1 second' where user_id = (select id from accounts.users where email = $1)", [stale]);
     });
-    for (let round = 0; round < 2; round++) expect((await admin.rpc("account_purge")).error).toBeNull();
+    for (let round = 0; round < 2; round++) await purgeAccounts(admin);
     const { rows } = await sql((db) => db.query("select email from accounts.users where email = any($1)", [[stale, kept.email]]));
     expect(rows).toEqual([{ email: kept.email }]);
   });
+});
+
+describe("不能被人利用", () => {
+  it("拿別人的信箱先註冊再登入，看不出那個信箱有沒有帳號", async () => {
+    const existing = (await register()).email;
+    const answers = [];
+    for (const email of [existing, newEmail()]) {
+      const password = newPassword();
+      answers.push([await signUp({ email, password, browser: newToken() }, deps()), await login(email, password)]);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it("重設密碼的同時用舊密碼登入，重設完成後不會留下登入", async () => {
+    const { email, password } = await register();
+    const waiting = await sql(async (db) => {
+      await db.query("begin");
+      await db.query("update accounts.users set password_hash = accounts.hash_password('new-password') where email = $1", [email]);
+      // 這時登入讀到的還是舊密碼；等它比對完、卡在鎖上，重設才完成。
+      const attempt = login(email, password);
+      await vi.waitFor(async () => {
+        const { rows } = await sql((other) => other.query("select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%account_sign_in%'"));
+        expect(rows).toHaveLength(1);
+      }, 5000);
+      await db.query("delete from accounts.sessions where user_id = (select id from accounts.users where email = $1)", [email]);
+      await db.query("commit");
+      return attempt;
+    });
+    expect(waiting).toEqual({ result: "bad" });
+    const { rows } = await sql((db) => db.query("select 1 from accounts.sessions s join accounts.users u on u.id = s.user_id where u.email = $1", [email]));
+    expect(rows).toEqual([]);
+  });
+
+  it("別人一直替你的信箱重寄驗證信，你還是收得到重設密碼的信", async () => {
+    const { email } = await register();
+    const attacker = deps();
+    for (let i = 0; i < 10; i++) {
+      await requestLink("email", { email }, attacker);
+      await requestLink("recovery", { email }, attacker);
+      await waitAMinute();
+    }
+    mails = [];
+    await requestLink("recovery", { email }, deps());
+    expect(mails.map((m) => m.to)).toEqual([email]);
+  });
+
+  it("單一來源就算每次都等解除，也鎖不住別人的登入；登入成功不算次數", async () => {
+    const { email, password } = await register();
+    const attacker = deps();
+    const skipWindow = () => sql((db) => db.query("delete from public.rate_limits where key like 'login-email-ip:%' or key like 'login-ip:%'"));
+    const results = [];
+    for (let round = 0; round < 4; round++) {
+      for (let i = 0; i < 10; i++) results.push((await signIn({ email, password: "wrong" }, attacker)).result);
+      await skipWindow();
+    }
+    expect(results.filter((r) => r === "bad")).toHaveLength(30);
+    const owner = deps();
+    for (let i = 0; i < 12; i++) expect((await signIn({ email, password }, owner)).result).toBe("ok");
+  }, 30_000);
 });
 
 describe("次數限制", () => {
@@ -229,7 +287,7 @@ describe("次數限制", () => {
     const email = newEmail();
     await signUp({ email, password: newPassword(), browser: newToken() }, deps());
     expect(await signUp({ email, password: newPassword(), browser: newToken() }, deps())).toBe("sent");
-    expect(await requestLink("recovery", { email }, deps())).toBe("sent");
+    expect(await requestLink("email", { email }, deps())).toBe("sent");
     expect(mails).toHaveLength(1);
   });
 
@@ -304,17 +362,17 @@ describe("資料庫憑證與權限", () => {
   it("沒登入的角色沒有任何權限；登入者能呼叫的函式只有列出來的這些；每個表格都有 RLS", async () => {
     await sql(async (db) => {
       const tables = await db.query(`
-        select c.relname, c.relrowsecurity as rls,
-          has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate') or has_any_column_privilege('anon', c.oid, 'select, insert, update') as anon
+        select c.relname, c.relrowsecurity as rls, has_table_privilege('authenticated', c.oid, 'truncate, references, trigger') as unsafe,
+          has_table_privilege('anonymous', c.oid, 'select, insert, update, delete, truncate') or has_any_column_privilege('anonymous', c.oid, 'select, insert, update') as visitor
         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p')`);
       expect(tables.rows.length).toBeGreaterThan(15);
-      expect(tables.rows.filter((r) => !r.rls || r.anon)).toEqual([]);
+      expect(tables.rows.filter((r) => !r.rls || r.visitor || r.unsafe)).toEqual([]);
 
-      const functions = await db.query<{ name: string; anon: boolean; member: boolean; trigger: boolean }>(`
-        select p.proname as name, has_function_privilege('anon', p.oid, 'execute') as anon,
+      const functions = await db.query<{ name: string; visitor: boolean; member: boolean; trigger: boolean }>(`
+        select p.proname as name, has_function_privilege('anonymous', p.oid, 'execute') as visitor,
           has_function_privilege('authenticated', p.oid, 'execute') as member, p.prorettype = 'trigger'::regtype as trigger
         from pg_proc p where p.pronamespace = 'public'::regnamespace`);
-      expect(functions.rows.filter((f) => f.anon)).toEqual([]);
+      expect(functions.rows.filter((f) => f.visitor)).toEqual([]);
       expect([...new Set(functions.rows.filter((f) => f.member && !f.trigger).map((f) => f.name))].sort()).toMatchInlineSnapshot(`
         [
           "create_workspace",
@@ -328,7 +386,7 @@ describe("資料庫憑證與權限", () => {
         ]
       `);
 
-      const accounts = await db.query("select has_schema_privilege(r, 'accounts', 'usage') as usage from unnest(array['anon', 'authenticated', 'service_role']) r");
+      const accounts = await db.query("select has_schema_privilege(r, 'accounts', 'usage') as usage from unnest(array['anonymous', 'authenticated', 'service_role']) r");
       expect(accounts.rows.map((r) => r.usage)).toEqual([false, false, false]);
     });
   });

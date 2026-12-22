@@ -23,7 +23,7 @@ services:
     environment:
       PGRST_DB_URI: postgres://authenticator:local@db:5432/liaoshu
       PGRST_DB_SCHEMAS: public
-      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_ANON_ROLE: anonymous
       PGRST_DB_MAX_ROWS: 1000
       PGRST_JWT_SECRET: "@/etc/jwks.json"
       PGRST_JWT_AUD: liaoshu-db

@@ -1,11 +1,16 @@
 // 依檔名順序套用 db/migrations 裡還沒跑過的 SQL，每個檔案一筆交易。
-//   DATABASE_URL 沒設定時用本機的資料庫。Neon 要用直連網址，不要用 -pooler 的。
+//   不加參數只會動本機的資料庫，就算 shell 裡設了 DATABASE_URL 也一樣。
+//   正式環境：DATABASE_URL=<Neon 直連網址，不要用 -pooler 的> npm run db:deploy
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import pg from "pg";
 
 const dir = new URL("../db/migrations/", import.meta.url);
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL ?? "postgres://app_owner:local@127.0.0.1:55622/liaoshu" });
+const deploy = process.argv.includes("--deploy");
+if (deploy && !process.env.DATABASE_URL) throw new Error("沒有設定 DATABASE_URL");
+const connectionString = deploy ? process.env.DATABASE_URL : "postgres://app_owner:local@127.0.0.1:55622/liaoshu";
+const db = new pg.Client({ connectionString });
+if (deploy) console.log(`套用到 ${db.host} 的 ${db.database}`);
 await db.connect();
 try {
   // 同時有兩個部署在跑時，後面的等前面做完。

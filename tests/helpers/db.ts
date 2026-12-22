@@ -14,7 +14,7 @@ export const admin: Db = adminDb();
 
 /** 直接連資料庫（最高權限），用來準備一般連線做不到的狀態。跑完一段就關掉連線。 */
 export async function sql<T>(run: (db: Client) => Promise<T>): Promise<T> {
-  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:55622/liaoshu" });
+  const db = new Client({ connectionString: "postgres://postgres:postgres@127.0.0.1:55622/liaoshu" });
   await db.connect();
   try {
     return await run(db);

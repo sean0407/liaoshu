@@ -9,9 +9,10 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:types": "supabase gen types typescript --db-url postgres://app_owner:local@127.0.0.1:55622/liaoshu --schema public > src/lib/database.types.ts",
+    "db:types": "node scripts/db-types.mjs",
     "setup": "node scripts/dev-env.mjs && docker compose up -d --wait && node scripts/migrate.mjs",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:deploy": "node scripts/migrate.mjs --deploy",
     "db:reset": "docker compose down -v && npm run setup",
     "e2e": "playwright test"
   },

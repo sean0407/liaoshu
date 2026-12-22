@@ -234,7 +234,7 @@ $$;
 
 alter table public.page_draws enable row level security;
 alter table public.page_draw_winners enable row level security;
-revoke all on public.page_draws, public.page_draw_winners from anon, authenticated;
+revoke all on public.page_draws, public.page_draw_winners from anonymous, authenticated;
 -- 紀錄只能看，不能改也不能刪（刪除整個活動時才會一起刪）。
 grant select on public.page_draws, public.page_draw_winners to authenticated;
 create policy page_draws_select on public.page_draws
@@ -242,8 +242,8 @@ create policy page_draws_select on public.page_draws
 create policy page_draw_winners_select on public.page_draw_winners
   for select to authenticated using (public.is_member(workspace_id));
 
-revoke execute on function public.guard_activity_page() from public, anon, authenticated;
-revoke execute on function public.draw_winners(uuid, uuid, uuid, uuid, text, int) from public, anon, authenticated;
+revoke execute on function public.guard_activity_page() from public, anonymous, authenticated;
+revoke execute on function public.draw_winners(uuid, uuid, uuid, uuid, text, int) from public, anonymous, authenticated;
 grant execute on function public.draw_winners(uuid, uuid, uuid, uuid, text, int) to service_role;
 
 -- 還沒抽中過的登記人數。以呼叫者身分執行，受 RLS 限制。
@@ -258,5 +258,5 @@ as $$
   where e.workspace_id = p_workspace and e.page_id = p_page and e.confirmed_at is not null
     and not exists (select 1 from public.page_draw_winners w where w.page_id = p_page and w.person_id = e.person_id);
 $$;
-revoke execute on function public.draw_pool(uuid, uuid) from public, anon;
+revoke execute on function public.draw_pool(uuid, uuid) from public, anonymous;
 grant execute on function public.draw_pool(uuid, uuid) to authenticated, service_role;

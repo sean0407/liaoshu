@@ -258,7 +258,7 @@ alter table public.page_entries enable row level security;
 alter table public.rate_limits enable row level security;
 
 revoke all on public.activity_pages, public.people, public.contact_points, public.page_entries, public.rate_limits
-  from anon, authenticated;
+  from anonymous, authenticated;
 
 -- 活動頁：成員可讀寫內容；網址代碼與狀態由伺服器決定。
 grant select, delete on public.activity_pages to authenticated;
@@ -286,11 +286,11 @@ grant select (id, workspace_id, page_id, person_id, answers, tags, consent_text,
 create policy page_entries_select on public.page_entries
   for select to authenticated using (public.is_member(workspace_id) and confirmed_at is not null);
 
-revoke execute on function public.hit_rate_limit(text, int, int) from public, anon, authenticated;
+revoke execute on function public.hit_rate_limit(text, int, int) from public, anonymous, authenticated;
 grant execute on function public.hit_rate_limit(text, int, int) to service_role;
-revoke execute on function public.confirm_page_entry(text) from public, anon, authenticated;
+revoke execute on function public.confirm_page_entry(text) from public, anonymous, authenticated;
 grant execute on function public.confirm_page_entry(text) to service_role;
-revoke execute on function public.delete_person(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.delete_person(uuid, uuid) from public, anonymous, authenticated;
 grant execute on function public.delete_person(uuid, uuid) to service_role;
-revoke execute on function public.fan_summary(uuid, timestamptz) from public, anon;
+revoke execute on function public.fan_summary(uuid, timestamptz) from public, anonymous;
 grant execute on function public.fan_summary(uuid, timestamptz) to authenticated, service_role;

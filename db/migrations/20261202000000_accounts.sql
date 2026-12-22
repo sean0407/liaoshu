@@ -123,23 +123,17 @@ begin
 end;
 $$;
 
--- 密碼登入。result：ok、unverified（密碼正確但還沒驗證信箱）、bad。
+-- 密碼登入。result：ok、bad。還沒驗證信箱的人也是 bad：分開回答的話，拿別人的信箱先註冊再登入，
+-- 就能從答案看出那個信箱有沒有帳號。
 create function public.account_sign_in(p_email text, p_password text, p_session text)
 returns text
 language plpgsql security definer set search_path = '' as
 $$
 declare
-  v_user accounts.users;
+  v_id uuid;
   v_hash text;
 begin
-  select * into v_user from accounts.users u where u.email = p_email;
-  if v_user.verified_at is null then
-    select l.password_hash into v_hash from accounts.links l
-    where l.user_id = v_user.id and l.kind = 'email' and l.password_hash is not null and l.expires_at > now()
-    order by l.created_at desc limit 1;
-  else
-    v_hash := v_user.password_hash;
-  end if;
+  select u.id, u.password_hash into v_id, v_hash from accounts.users u where u.email = p_email and u.verified_at is not null;
   -- 沒有這個帳號也照樣比對一次，回應時間不會透露信箱有沒有註冊。
   if v_hash is null then
     perform accounts.hash_password(p_password);
@@ -148,10 +142,12 @@ begin
   if accounts.crypt(p_password, v_hash) <> v_hash then
     return 'bad';
   end if;
-  if v_user.verified_at is null then
-    return 'unverified';
+  -- 比對要花時間，這段期間密碼可能剛被重設。鎖住後再確認一次，舊密碼才不會在重設後留下登入。
+  perform 1 from accounts.users u where u.id = v_id and u.password_hash = v_hash for share;
+  if not found then
+    return 'bad';
   end if;
-  insert into accounts.sessions (token_hash, user_id) values (p_session, v_user.id);
+  insert into accounts.sessions (token_hash, user_id) values (p_session, v_id);
   return 'ok';
 end;
 $$;
@@ -224,7 +220,7 @@ declare
 begin
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
            where p.pronamespace = 'public'::regnamespace and p.proname like 'account\_%' loop
-    execute format('revoke execute on function %s from public, anon, authenticated', f);
+    execute format('revoke execute on function %s from public, anonymous, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;
 end;

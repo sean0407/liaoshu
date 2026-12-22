@@ -35,5 +35,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.activate_campaign(uuid, uuid, int) from public, anon, authenticated;
+revoke execute on function public.activate_campaign(uuid, uuid, int) from public, anonymous, authenticated;
 grant execute on function public.activate_campaign(uuid, uuid, int) to service_role;

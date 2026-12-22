@@ -78,7 +78,7 @@ end;
 $$;
 create trigger activity_pages_keep_draws before delete on public.activity_pages
   for each row execute function public.keep_drawn_page();
-revoke execute on function public.keep_drawn_page() from public, anon, authenticated;
+revoke execute on function public.keep_drawn_page() from public, anonymous, authenticated;
 
 drop function public.draw_winners(uuid, uuid, uuid, uuid, text, int);
 
@@ -166,7 +166,7 @@ begin
   return query select 'drawn'::text, v_won;
 end;
 $$;
-revoke execute on function public.draw_winners(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.draw_winners(uuid, uuid, uuid, uuid, uuid) from public, anonymous, authenticated;
 grant execute on function public.draw_winners(uuid, uuid, uuid, uuid, uuid) to service_role;
 
 -- 開獎區要顯示粉絲參加這個活動用的信箱。成員只看得到已確認的紀錄，這些信箱本來就在粉絲名單裡。

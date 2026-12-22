@@ -3,7 +3,7 @@ import { expect, test as base, type BrowserContext, type Page } from "@playwrigh
 import { Client } from "pg";
 import { baseURL } from "../playwright.config";
 
-const DATABASE = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:55622/liaoshu";
+const DATABASE = "postgres://postgres:postgres@127.0.0.1:55622/liaoshu";
 const MAILBOX = "http://127.0.0.1:55624";
 
 /** 每個測試當成不同的網路來源，才不會共用次數限制 */

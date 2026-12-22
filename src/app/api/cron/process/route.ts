@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { deliverStale } from "@/lib/engine/deliver";
+import { purgeAccounts } from "@/lib/accounts";
 import { retryPendingEvents } from "@/lib/engine/process";
 import { processPendingDeletions } from "@/lib/meta/deletion";
 import { purgePageLeftovers } from "@/lib/pages/entries";
@@ -36,8 +37,9 @@ export async function GET(request: Request) {
   const deletions = await step("deletions", () => processPendingDeletions(db));
   const purged = await step("purge", () => purgeExpiredRecords(db));
   const pageEntries = await step("page-entries", () => purgePageLeftovers(db));
+  const accounts = await step("accounts", () => purgeAccounts(db));
   const events = await step("events", () => retryPendingEvents(db));
   const messages = await step("messages", () => deliverStale(db));
-  const failed = [deletions, purged, pageEntries, events, messages].some((r) => r === null);
-  return Response.json({ deletions, purged, pageEntries, events, messages }, { status: failed ? 500 : 200 });
+  const failed = [deletions, purged, pageEntries, accounts, events, messages].some((r) => r === null);
+  return Response.json({ deletions, purged, pageEntries, accounts, events, messages }, { status: failed ? 500 : 200 });
 }

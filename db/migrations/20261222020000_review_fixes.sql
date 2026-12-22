@@ -125,7 +125,7 @@ as $$
   update public.rate_limits r set count = greatest(r.count - 1, 0) where r.key = p_key;
 $$;
 
-revoke execute on function public.confirm_page_entry(text, text) from public, anon, authenticated;
+revoke execute on function public.confirm_page_entry(text, text) from public, anonymous, authenticated;
 grant execute on function public.confirm_page_entry(text, text) to service_role;
-revoke execute on function public.release_rate_limit(text) from public, anon, authenticated;
+revoke execute on function public.release_rate_limit(text) from public, anonymous, authenticated;
 grant execute on function public.release_rate_limit(text) to service_role;

@@ -41,5 +41,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.create_workspace(text) from public, anon;
+revoke execute on function public.create_workspace(text) from public, anonymous;
 grant execute on function public.create_workspace(text) to authenticated;

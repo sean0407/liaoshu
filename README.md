@@ -62,6 +62,7 @@ select id from accounts.users where email = '你的登入 Email';
 | `npm run db:types` | 改了 migration 後重新產生 `src/lib/database.types.ts` |
 | `npx next typegen` | 新增路由後重新產生 `PageProps`／`LayoutProps` 型別 |
 | `npm run db:migrate` | 套用新增的 migration。已套用的檔案不能再改，要改就新增一個 |
+| `npm run db:deploy` | 把 migration 套用到 `DATABASE_URL` 指定的正式資料庫；其他指令都只會動本機 |
 | `npm run db:reset` | 清空本機資料庫重來 |
 
 ## 架構

@@ -35,7 +35,7 @@ as $$
     );
 $$;
 
-revoke execute on function public.page_entry_counts(uuid) from public, anon;
+revoke execute on function public.page_entry_counts(uuid) from public, anonymous;
 grant execute on function public.page_entry_counts(uuid) to authenticated, service_role;
-revoke execute on function public.search_people(uuid, text) from public, anon;
+revoke execute on function public.search_people(uuid, text) from public, anonymous;
 grant execute on function public.search_people(uuid, text) to authenticated, service_role;

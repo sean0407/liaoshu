@@ -75,9 +75,9 @@ as $$
   );
 $$;
 
-revoke execute on function public.take_rate_limits(text[], int[], int[]) from public, anon, authenticated;
+revoke execute on function public.take_rate_limits(text[], int[], int[]) from public, anonymous, authenticated;
 grant execute on function public.take_rate_limits(text[], int[], int[]) to service_role;
-revoke execute on function public.release_rate_limits(text[], timestamptz[]) from public, anon, authenticated;
+revoke execute on function public.release_rate_limits(text[], timestamptz[]) from public, anonymous, authenticated;
 grant execute on function public.release_rate_limits(text[], timestamptz[]) to service_role;
-revoke execute on function public.purge_rate_limits() from public, anon, authenticated;
+revoke execute on function public.purge_rate_limits() from public, anonymous, authenticated;
 grant execute on function public.purge_rate_limits() to service_role;

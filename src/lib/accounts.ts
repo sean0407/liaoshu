@@ -22,14 +22,19 @@ const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
 
-/** 登入。同一個辦公室共用網路，所以來源的上限比信箱高；單一信箱的總上限擋住換很多來源慢慢猜。 */
+/**
+ * 登入，只算失敗的次數。同一個辦公室共用網路，所以來源的上限比信箱高；單一信箱的總上限擋住換很多來源慢慢猜。
+ * 每個來源對同一個信箱另有每日上限，單一來源用不完信箱的總額度，也就鎖不住別人。
+ */
 const LOGIN_IP = { window: 15 * MINUTE, max: 60 };
 const LOGIN_EMAIL_IP = { window: 15 * MINUTE, max: 10 };
-const LOGIN_EMAIL = { window: DAY, max: 200 };
-/** 註冊、重寄與忘記密碼共用：每個來源的次數，以及同一個信箱收到的信 */
+const LOGIN_EMAIL_IP_DAY = { window: DAY, max: 30 };
+const LOGIN_EMAIL = { window: DAY, max: 300 };
+/** 寄信。驗證信和重設密碼信分開算，一種被別人用完，另一種還寄得出去；每個來源的上限遠低於信箱的總上限，理由同上。 */
 const MAIL_IP = { window: HOUR, max: 20 };
 const MAIL_MINUTE = { window: MINUTE, max: 1 };
-const MAIL_DAY = { window: DAY, max: 8 };
+const MAIL_IP_DAY = { window: DAY, max: 6 };
+const MAIL_DAY = { window: DAY, max: 30 };
 
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -45,11 +50,13 @@ function check(error: { message: string } | null, what: string) {
 }
 
 /** 可以寄信回傳 ok；來源太頻繁回傳 busy；這個信箱太頻繁回傳 quiet（畫面和成功一樣，但不寄） */
-async function mailQuota({ db, ip }: AccountDeps, email: string): Promise<"ok" | "busy" | "quiet"> {
+async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string): Promise<"ok" | "busy" | "quiet"> {
+  const source = ipBucket(ip);
   const quotas: Quota<"ip" | "email">[] = [
-    { name: "ip", key: limitKey("account-mail-ip", ipBucket(ip)), limit: MAIL_IP },
-    { name: "email", key: limitKey("account-mail-minute", email), limit: MAIL_MINUTE },
-    { name: "email", key: limitKey("account-mail-day", email), limit: MAIL_DAY },
+    { name: "ip", key: limitKey("account-mail-ip", source), limit: MAIL_IP },
+    { name: "email", key: limitKey("account-mail-minute", `${kind} ${email}`), limit: MAIL_MINUTE },
+    { name: "email", key: limitKey("account-mail-ip-day", `${kind} ${email} ${source}`), limit: MAIL_IP_DAY },
+    { name: "email", key: limitKey("account-mail-day", `${kind} ${email}`), limit: MAIL_DAY },
   ];
   const { over } = await takeAll(db, quotas);
   return over === null ? "ok" : over === "ip" ? "busy" : "quiet";
@@ -57,7 +64,7 @@ async function mailQuota({ db, ip }: AccountDeps, email: string): Promise<"ok" |
 
 /** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。 */
 export async function signUp(input: { email: string; password: string; browser: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
-  const quota = await mailQuota(deps, input.email);
+  const quota = await mailQuota(deps, "email", input.email);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
   const { data, error } = await deps.db.rpc("account_sign_up", {
@@ -74,7 +81,7 @@ export async function signUp(input: { email: string; password: string; browser: 
 
 /** 重寄驗證信（email）或申請重設密碼（recovery） */
 export async function requestLink(kind: LinkKind, input: { email: string; browser?: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
-  const quota = await mailQuota(deps, input.email);
+  const quota = await mailQuota(deps, kind, input.email);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
   const { data, error } = await deps.db.rpc("account_new_link", {
@@ -104,21 +111,23 @@ export async function confirmLink(kind: LinkKind, token: string, browser: string
   return data === "verified" || data === "set_password" ? { result: data, session } : { result: "expired" };
 }
 
-export type SignedIn = { result: "ok"; session: string } | { result: "unverified" | "bad" | "busy" };
+export type SignedIn = { result: "ok"; session: string } | { result: "bad" | "busy" };
 
 export async function signIn(input: { email: string; password: string }, { db, ip }: Omit<AccountDeps, "send">): Promise<SignedIn> {
   const source = ipBucket(ip);
-  const { over } = await takeAll(db, [
+  const quota = await takeAll(db, [
     { name: "ip", key: limitKey("login-ip", source), limit: LOGIN_IP },
     { name: "email", key: limitKey("login-email-ip", `${input.email} ${source}`), limit: LOGIN_EMAIL_IP },
+    { name: "email", key: limitKey("login-email-ip-day", `${input.email} ${source}`), limit: LOGIN_EMAIL_IP_DAY },
     { name: "email", key: limitKey("login-email", input.email), limit: LOGIN_EMAIL },
   ]);
-  if (over) return { result: "busy" };
+  if (quota.over !== null) return { result: "busy" };
   const session = newToken();
   const { data, error } = await db.rpc("account_sign_in", { p_email: input.email, p_password: input.password, p_session: hashToken(session) });
   check(error, "無法登入");
-  if (data === "ok") return { result: "ok", session };
-  return { result: data === "unverified" ? "unverified" : "bad" };
+  if (data !== "ok") return { result: "bad" };
+  await quota.release();
+  return { result: "ok", session };
 }
 
 export type SessionUser = { id: string; email: string; canReset: boolean };
@@ -140,6 +149,13 @@ export async function setPassword(session: string, password: string, db: Db): Pr
 export async function signOut(session: string, db: Db): Promise<void> {
   const { error } = await db.rpc("account_sign_out", { p_session: hashToken(session) });
   check(error, "無法登出");
+}
+
+/** 排程清理：過期的登入與連結，以及 7 天內沒完成驗證的帳號 */
+export async function purgeAccounts(db: Db): Promise<true> {
+  const { error } = await db.rpc("account_purge");
+  check(error, "無法清理帳號");
+  return true;
 }
 
 // ───────── 密碼規則 ─────────

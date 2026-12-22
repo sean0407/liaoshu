@@ -17,6 +17,7 @@ const emailField = z.string().trim().toLowerCase().max(254, "Email 太長了").p
 const textField = z.string().max(500);
 
 const BUSY = "嘗試太多次了，請過幾分鐘再試。";
+const BAD_LOGIN = "Email 或密碼不正確。剛註冊的話，要先點驗證信裡的連結，才能登入。";
 const FAILED = "暫時無法完成，請稍後再試。";
 const NO_MAIL = "寄信服務暫時不能用，請稍後再試。";
 
@@ -34,7 +35,9 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
   const email = emailField.safeParse(formData.get("email"));
   if (!email.success) return fail(email.error.issues[0].message);
   const password = textField.safeParse(formData.get("password"));
-  if (!password.success) return { ...fail("Email 或密碼不正確。"), email: email.data };
+  // 還沒驗證信箱的人也看到同一句話，並且一律附上重寄驗證信的按鈕，才不會透露信箱有沒有註冊過。
+  const bad: ActionState = { ...fail(BAD_LOGIN), email: email.data, pendingEmail: email.data };
+  if (!password.success) return bad;
   let signedIn;
   try {
     signedIn = await signIn({ email: email.data, password: password.data }, await deps());
@@ -42,10 +45,8 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
     logFailure("登入失敗", err);
     return { ...fail(FAILED), email: email.data };
   }
-  if (signedIn.result === "busy") return { ...fail(BUSY), email: email.data };
-  // 密碼正確但還沒驗證信箱時才會是這個結果，所以不會讓人藉此猜出哪些 Email 註冊過。
-  if (signedIn.result === "unverified") return { ok: false, error: "這個 Email 還沒完成驗證，請到信箱點選驗證信裡的連結。", pendingEmail: email.data, email: email.data };
-  if (signedIn.result !== "ok") return { ...fail("Email 或密碼不正確。"), email: email.data };
+  if (signedIn.result === "busy") return { ...fail("嘗試太多次了，請過幾分鐘再試，或按「忘記密碼」用信箱登入。"), email: email.data };
+  if (signedIn.result !== "ok") return bad;
   await sessionCookie.write(signedIn.session);
   redirect("/app");
 }

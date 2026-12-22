@@ -38,7 +38,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.claim_next_message(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_next_message(uuid) from public, anonymous, authenticated;
 grant execute on function public.claim_next_message(uuid) to service_role;
 
 -- ───────────────────────── 用量的用途代號 ─────────────────────────
@@ -52,7 +52,7 @@ create table public.usage_events (
   primary key (workspace_id, key)
 );
 alter table public.usage_events enable row level security;
-revoke all on public.usage_events from anon, authenticated;
+revoke all on public.usage_events from anonymous, authenticated;
 
 drop function public.consume_usage(uuid, date, text, int);
 drop function public.release_usage(uuid, date, text);
@@ -114,7 +114,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.consume_usage(uuid, date, text, int, text) from public, anon, authenticated;
+revoke execute on function public.consume_usage(uuid, date, text, int, text) from public, anonymous, authenticated;
 grant execute on function public.consume_usage(uuid, date, text, int, text) to service_role;
-revoke execute on function public.release_usage(uuid, date, text, text) from public, anon, authenticated;
+revoke execute on function public.release_usage(uuid, date, text, text) from public, anonymous, authenticated;
 grant execute on function public.release_usage(uuid, date, text, text) to service_role;

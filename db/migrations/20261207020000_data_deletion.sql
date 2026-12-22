@@ -19,4 +19,4 @@ create table public.data_deletion_requests (
 
 -- 只有伺服器能讀寫：客戶端完全碰不到。
 alter table public.data_deletion_requests enable row level security;
-revoke all on public.data_deletion_requests from anon, authenticated;
+revoke all on public.data_deletion_requests from anonymous, authenticated;

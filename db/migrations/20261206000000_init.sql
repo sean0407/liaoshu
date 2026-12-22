@@ -349,18 +349,18 @@ alter table public.campaign_hits enable row level security;
 alter table public.webhook_events enable row level security;
 
 -- 只給 service_role 的資料表：連表層權限也收回。
-revoke all on public.channel_secrets from anon, authenticated;
-revoke all on public.webhook_events from anon, authenticated;
-revoke all on public.platform_admins from anon, authenticated;
-revoke all on all tables in schema public from anon;
+revoke all on public.channel_secrets from anonymous, authenticated;
+revoke all on public.webhook_events from anonymous, authenticated;
+revoke all on public.platform_admins from anonymous, authenticated;
+revoke all on all tables in schema public from anonymous;
 
-revoke execute on function public.claim_webhook_event(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_webhook_event(uuid) from public, anonymous, authenticated;
 grant execute on function public.claim_webhook_event(uuid) to service_role;
-revoke execute on function public.create_workspace(text) from public, anon;
+revoke execute on function public.create_workspace(text) from public, anonymous;
 grant execute on function public.create_workspace(text) to authenticated;
-revoke execute on function public.is_member(uuid) from public, anon;
-revoke execute on function public.is_workspace_admin(uuid) from public, anon;
-revoke execute on function public.is_platform_admin() from public, anon;
+revoke execute on function public.is_member(uuid) from public, anonymous;
+revoke execute on function public.is_workspace_admin(uuid) from public, anonymous;
+revoke execute on function public.is_platform_admin() from public, anonymous;
 grant execute on function public.is_member(uuid) to authenticated;
 grant execute on function public.is_workspace_admin(uuid) to authenticated;
 grant execute on function public.is_platform_admin() to authenticated;

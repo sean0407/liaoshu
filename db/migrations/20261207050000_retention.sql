@@ -17,7 +17,7 @@ create table public.channel_grants (
 );
 create index channel_grants_user_idx on public.channel_grants (fb_user_id);
 alter table public.channel_grants enable row level security;
-revoke all on public.channel_grants from anon, authenticated;
+revoke all on public.channel_grants from anonymous, authenticated;
 
 insert into public.channel_grants (channel_id, fb_user_id, granted_at)
 select s.channel_id, s.granted_by, s.updated_at

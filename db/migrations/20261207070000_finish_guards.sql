@@ -26,7 +26,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.finish_campaign_hit(uuid, uuid[]) from public, anon, authenticated;
+revoke execute on function public.finish_campaign_hit(uuid, uuid[]) from public, anonymous, authenticated;
 grant execute on function public.finish_campaign_hit(uuid, uuid[]) to service_role;
 
 create or replace function public.claim_next_message(p_contact uuid)
@@ -74,7 +74,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.claim_next_message(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_next_message(uuid) from public, anonymous, authenticated;
 grant execute on function public.claim_next_message(uuid) to service_role;
 
 create or replace function public.release_usage(p_workspace uuid, p_month date, p_kind text, p_key text default null)
@@ -104,7 +104,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.release_usage(uuid, date, text, text) from public, anon, authenticated;
+revoke execute on function public.release_usage(uuid, date, text, text) from public, anonymous, authenticated;
 grant execute on function public.release_usage(uuid, date, text, text) to service_role;
 
 -- 回傳 'deleted'、'not_found' 或 'busy'（有訊息正在送出或事件正在處理，稍後再試）。
@@ -151,5 +151,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.delete_contact(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.delete_contact(uuid, uuid) from public, anonymous, authenticated;
 grant execute on function public.delete_contact(uuid, uuid) to service_role;

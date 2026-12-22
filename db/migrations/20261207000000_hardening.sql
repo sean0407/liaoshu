@@ -16,7 +16,7 @@ create table public.usage_counters (
 );
 
 alter table public.usage_counters enable row level security;
-revoke all on public.usage_counters from anon, authenticated;
+revoke all on public.usage_counters from anonymous, authenticated;
 grant select on public.usage_counters to authenticated;
 create policy usage_counters_select on public.usage_counters
   for select to authenticated using (public.is_member(workspace_id));
@@ -57,9 +57,9 @@ as $$
   where u.workspace_id = p_workspace and u.month = p_month and u.kind = p_kind and u.count > 0;
 $$;
 
-revoke execute on function public.consume_usage(uuid, date, text, int) from public, anon, authenticated;
+revoke execute on function public.consume_usage(uuid, date, text, int) from public, anonymous, authenticated;
 grant execute on function public.consume_usage(uuid, date, text, int) to service_role;
-revoke execute on function public.release_usage(uuid, date, text) from public, anon, authenticated;
+revoke execute on function public.release_usage(uuid, date, text) from public, anonymous, authenticated;
 grant execute on function public.release_usage(uuid, date, text) to service_role;
 
 -- 把既有紀錄換算成計數（只計真實帳號的留言觸發與 AI 回覆、模擬帳號的 AI 回覆）。
@@ -103,7 +103,7 @@ as $$
   returning e.*;
 $$;
 
-revoke execute on function public.claim_webhook_event(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_webhook_event(uuid) from public, anonymous, authenticated;
 grant execute on function public.claim_webhook_event(uuid) to service_role;
 
 -- ───────────────────────── 進站訊息去重 ─────────────────────────
@@ -140,5 +140,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.create_workspace(text) from public, anon;
+revoke execute on function public.create_workspace(text) from public, anonymous;
 grant execute on function public.create_workspace(text) to authenticated;

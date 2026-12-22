@@ -14,7 +14,7 @@ test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新�
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("密碼").fill(password);
   await page.getByRole("button", { name: "登入" }).click();
-  await expect(page.getByText("這個 Email 還沒完成驗證")).toBeVisible();
+  await expect(page.getByText("要先點驗證信裡的連結")).toBeVisible();
 
   const verify = await mailLink(email, /驗證/);
   await page.goto(verify);

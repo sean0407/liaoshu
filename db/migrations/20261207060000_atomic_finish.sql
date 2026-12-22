@@ -21,7 +21,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.finish_campaign_hit(uuid, uuid[]) from public, anon, authenticated;
+revoke execute on function public.finish_campaign_hit(uuid, uuid[]) from public, anonymous, authenticated;
 grant execute on function public.finish_campaign_hit(uuid, uuid[]) to service_role;
 
 -- ───────────────────────── 2. 認領下一則訊息 ─────────────────────────
@@ -69,7 +69,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.claim_next_message(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_next_message(uuid) from public, anonymous, authenticated;
 grant execute on function public.claim_next_message(uuid) to service_role;
 
 -- ───────────────────────── 3. 退回用量 ─────────────────────────
@@ -99,7 +99,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.release_usage(uuid, date, text, text) from public, anon, authenticated;
+revoke execute on function public.release_usage(uuid, date, text, text) from public, anonymous, authenticated;
 grant execute on function public.release_usage(uuid, date, text, text) to service_role;
 
 -- ───────────────────────── 4. 刪除顧客 ─────────────────────────
@@ -137,5 +137,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.delete_contact(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.delete_contact(uuid, uuid) from public, anonymous, authenticated;
 grant execute on function public.delete_contact(uuid, uuid) to service_role;
