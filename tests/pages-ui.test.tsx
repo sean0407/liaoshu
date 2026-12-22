@@ -32,7 +32,7 @@ const calls = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions/pages", () => ({ savePageAction: calls.save, setPageStatusAction: calls.status, deletePageAction: vi.fn(), drawWinnersAction: calls.draw }));
 vi.mock("@/app/actions/public-page", () => ({ submitEntryAction: calls.submit, confirmEntryAction: calls.confirm }));
-vi.mock("@/app/actions/campaigns", () => ({ saveCampaignAction: calls.saveCampaign, setCampaignStatusAction: vi.fn(async () => ({ ok: true })), deleteCampaignAction: vi.fn() }));
+vi.mock("@/app/actions/campaigns", () => ({ saveCampaignAction: calls.saveCampaign, setCampaignStatusAction: vi.fn(async () => ({ ok: true })), deleteCampaignAction: vi.fn(), listPostsAction: vi.fn(async () => []) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: calls.replace, refresh: vi.fn(), push: calls.push }) }));
 vi.mock("@/app/actions/page-ai", () => ({ makePageAction: calls.make, fromTemplateAction: calls.template, rewriteTextAction: calls.rewrite }));
 
@@ -356,6 +356,21 @@ describe("留言回覆", () => {
     await act(async () => rerender(view("visible")));
     await save();
     expect(calls.saveCampaign.mock.calls.map(([input]) => input.id)).toEqual([null, null]);
+  });
+});
+
+describe("換社群帳號", () => {
+  it("已選的貼文會清掉，不會拿 A 帳號的貼文去比對 B 帳號的留言", async () => {
+    calls.saveCampaign.mockResolvedValue({ ok: true, id: "x" });
+    const channel = (id: string) => ({ id, name: id, platform: "instagram", mode: "live", status: "connected" });
+    const initial: CampaignDraft = {
+      id: "x", status: "draft", channelId: "a", name: "n", postScope: "specific", postIds: ["1"], matchMode: "any", keywords: [], excludeKeywords: [],
+      minMentions: 0, publicReplyEnabled: true, publicReplies: ["好"], flowId: null, pageId: null, dmText: "", oncePerUser: true, startsAt: null, endsAt: null,
+    };
+    render(<CampaignEditor initial={initial} channels={[channel("a"), channel("b")]} pages={[]} flows={[]} />);
+    await act(async () => void fireEvent.change(screen.getByLabelText("社群帳號"), { target: { value: "b" } }));
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /儲存/ })[0]));
+    expect(calls.saveCampaign.mock.calls.at(-1)![0]).toMatchObject({ channelId: "b", postIds: [] });
   });
 });
 

@@ -6,7 +6,7 @@ import { PageChat, FanShell } from "@/components/pages/page-chat";
 import { fanText } from "@/i18n/fan";
 import { getPublicPage } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/db/client";
-import { claimedContact } from "@/lib/pages/contact-link";
+import { linkedFrom } from "@/lib/pages/contact-link";
 import { fromCookie } from "@/lib/session-cookie";
 
 // 粉絲打開的活動頁。草稿與不存在的網址要回 404，所以這一頁不能放 loading 或 Suspense：
@@ -30,8 +30,8 @@ export default async function ActivityPage({ params }: PageProps<"/p/[slug]">) {
   const { page, open } = found;
   if (open) {
     // 從留言後的私訊來過的瀏覽器才需要查
-    const linked = await claimedContact(adminDb(), page.slug, await fromCookie.read()).catch(() => null);
-    return <PageChat page={page} linked={linked?.platform} />;
+    const [claim] = await fromCookie.read();
+    return <PageChat page={page} linked={await linkedFrom(adminDb(), page.slug, claim)} />;
   }
   const text = fanText(page.locale);
   return (

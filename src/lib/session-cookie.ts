@@ -27,7 +27,11 @@ export const browserCookie = {
   clear: async () => void (await cookies()).delete({ name: BROWSER, ...options }),
 };
 
+/** 同一個瀏覽器可能從好幾個帳號的私訊打開同一個活動，所以留最近幾個，新的在前面 */
 export const fromCookie = {
-  read: async () => (await cookies()).get(FROM)?.value,
-  write: async (slug: string, claim: string) => void (await cookies()).set(FROM, claim, { ...options, path: `/p/${slug}`, maxAge: 7 * 86400 }),
+  read: async () => ((await cookies()).get(FROM)?.value ?? "").split(".").filter(Boolean),
+  add: async (slug: string, claim: string) => {
+    const claims = [claim, ...(await fromCookie.read())].slice(0, 5);
+    (await cookies()).set(FROM, claims.join("."), { ...options, path: `/p/${slug}`, maxAge: 7 * 86400 });
+  },
 };

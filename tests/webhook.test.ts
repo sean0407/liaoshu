@@ -168,5 +168,14 @@ describe("訊息格式轉換", () => {
   it("純文字備援列出網址與選項", () => {
     expect(toPlainText(msg)).toBe("點下面領取\n\n打開連結：https://example.com\n\n請回覆：「我已追蹤」");
     expect(renderMessage("instagram", msg, true)).toEqual({ text: toPlainText(msg) });
+    // 文字太長時截短的是前面的文字，網址一定完整
+    const url = "https://example.com/p/abcdef?from=0123456789abcdef0123456789abcdef";
+    const long = { text: "長".repeat(500), buttons: [{ type: "url" as const, title: "打開活動", url }], quickReplies: [] };
+    for (const plain of [false, true]) {
+      const { text } = renderMessage("instagram", long, plain) as { text: string };
+      expect(text.endsWith(url)).toBe(true);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(1000);
+    }
+    expect((renderMessage("facebook", { ...long, text: "長".repeat(2500) }, true) as { text: string }).text).toMatch(/from=[0-9a-f]{32}$/);
   });
 });

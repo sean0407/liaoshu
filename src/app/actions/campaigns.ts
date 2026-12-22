@@ -9,6 +9,7 @@ import { deliverQueued } from "@/lib/engine/deliver";
 import { processEvent } from "@/lib/engine/process";
 import { recentPosts, type Post } from "@/lib/meta/posts";
 import type { Platform } from "@/lib/meta/webhook";
+import { withSubrequests } from "@/lib/subrequests";
 import { t } from "@/i18n/app";
 import { done, fail, type ActionState } from "./types";
 
@@ -157,6 +158,11 @@ export async function listPostsAction(channelId: string): Promise<Post[] | null>
 
 /** 重試一則沒有回覆成功的留言。已經送出的不會再送一次。 */
 export async function retryCommentAction(messageId: string): Promise<ActionState> {
+  // 同一位粉絲可能有很多則在排隊；用到次數上限就停，剩下的由排程送。
+  return withSubrequests(() => retryComment(messageId));
+}
+
+async function retryComment(messageId: string): Promise<ActionState> {
   const text = t.comments.retryResult;
   if (!z.string().uuid().safeParse(messageId).success) return fail(text.not_found);
   const ctx = await requireContext();

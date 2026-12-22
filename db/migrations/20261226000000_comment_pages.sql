@@ -96,13 +96,13 @@ $$;
 
 -- 這個瀏覽器先前領走的連結是哪一位留言的人
 create function public.contact_of_claim(p_claim_hash text, p_slug text)
-returns table (contact_id uuid, platform text)
+returns table (contact_id uuid, platform text, name text)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select c.id, ch.platform
+  select c.id, ch.platform, coalesce('@' || nullif(c.username, ''), nullif(c.display_name, ''))
   from public.contact_links l
   join public.activity_pages a on a.id = l.page_id
   join public.contacts c on c.id = l.contact_id
@@ -224,7 +224,22 @@ alter table public.messages
   add column result_note text,
   -- 送出時連線中斷，不知道對方有沒有收到。公開回覆與一般私訊遇到這種情況不再重送。
   add column unsure boolean not null default false;
-update public.messages set result = 'handled' where kind = 'comment' and direction = 'in';
+-- 這個欄位出現之前的留言沒有記結果：有送出回覆的才算有回覆，其他照實說不知道。
+update public.messages m
+set result = case when r.sent then 'handled' else 'skipped' end,
+    result_note = case when r.sent then null else '較早的留言，沒有留下處理結果' end
+from (
+  select i.id, exists (
+    select 1 from public.messages o
+    where o.contact_id = i.contact_id and o.direction = 'out' and o.payload ->> 'comment_id' = i.external_id
+  ) as sent
+  from public.messages i where i.kind = 'comment' and i.direction = 'in'
+) r
+where r.id = m.id;
+-- 舊的失敗紀錄分不出有沒有送到，一律當成不確定，免得重試時公開回覆出現兩則。
+update public.messages set unsure = true where direction = 'out' and status = 'failed';
+-- 找某則留言的回覆（留言紀錄、重試）
+create index messages_comment_replies_idx on public.messages (contact_id, (payload ->> 'comment_id')) where direction = 'out' and kind in ('public_reply', 'private_reply');
 create index messages_comments_idx on public.messages (workspace_id, created_at desc) where kind = 'comment' and direction = 'in';
 
 -- 事件處理完：更新事件，如果是留言，同一次把結果記到那則留言上。

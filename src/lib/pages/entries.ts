@@ -117,9 +117,13 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
   const { organizer, giftName, thanks, kind } = page.content;
   const giftUrl = giftUrlOf(page.content);
   const token = randomBytes(32).toString("base64url");
-  const contact = await claimedContact(db, page.slug, input.claim);
+  // 接不起來不影響參加
+  const contact = await claimedContact(db, page.slug, input.claim).catch((err: Error) => {
+    console.error("[pages]", err.message);
+    return null;
+  });
   const consent = [text.consent(organizer), text.consentDetail(organizer, BRAND.name)];
-  if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform]));
+  if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform], contact.name));
   const { data: entry, error: insertError } = await db
     .from("page_entries")
     .insert({

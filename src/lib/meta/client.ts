@@ -47,8 +47,8 @@ export async function graphRequest<T = Record<string, unknown>>(
           code,
           status: res.status,
           transient: res.status >= 500 || res.status === 429 || (code !== null && TRANSIENT_CODES.has(code)),
-          // 閘道錯誤沒有 Meta 的錯誤碼，要求可能已經送進去了。
-          unsure: res.status >= 500 && code === null,
+          // Meta 自己出錯時，要求可能已經送進去了。
+          unsure: res.status >= 500,
         },
       };
     }

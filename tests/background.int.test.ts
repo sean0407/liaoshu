@@ -141,7 +141,7 @@ describe("對外連線次數", () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (String(url).startsWith("https://graph.")) {
         used += 1;
-        return Response.json({ error: { message: "busy", code: 2 } }, { status: 500 });
+        return Response.json({ error: { message: "busy", code: 4 } }, { status: 400 });
       }
       return fake(url, init);
     });

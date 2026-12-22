@@ -8,10 +8,10 @@ import { writeState } from "@/lib/meta/state-cookie";
 // 開始連結真實帳號：導到 Meta 的授權頁。
 
 export async function GET(request: NextRequest) {
-  await requireContext();
+  const ctx = await requireContext();
   const platform = request.nextUrl.searchParams.get("platform") === "facebook" ? "facebook" : "instagram";
   if (!metaConfigured(platform)) return NextResponse.redirect(`${appUrl()}/app/channels?meta=not-configured`);
   const state = randomBytes(24).toString("hex");
-  await writeState(platform, state);
+  await writeState(platform, state, `${ctx.user.id}:${ctx.workspace.id}`);
   return NextResponse.redirect(buildLoginUrl(platform, state));
 }

@@ -17,7 +17,9 @@ const zhTW = {
     `由${name(organizer)}收集你的 Email 與活動答案，用來寄送這次的內容、了解你的興趣，以及寄送後續消息，直到你要求停止為止。資料由${name(brand)}代為保管，不會賣給別人。你可以隨時向${name(organizer)}要求查看、更正、停止使用或刪除。不提供的話，就沒辦法領取這次的內容。`,
   privacy: "隱私權政策",
   /** 從留言後的私訊打開時顯示 */
-  linked: (organizer: string, platform: string) => `你是從 ${platform} 私訊過來的，${name(organizer).trimStart()}會把這次的資料和你的 ${platform} 帳號記在一起。`,
+  linked: (organizer: string, platform: string, account: string | null) =>
+    `你是從 ${platform} 私訊過來的，${name(organizer).trimStart()}會把這次的資料和你的 ${platform} 帳號${account ? `（${account}）` : ""}記在一起。`,
+  notMe: "這不是我的帳號",
   /** 留言後送出的私訊 */
   dm: { body: (title: string) => `謝謝你的留言！「${title}」在這裡，點開就能參加：`, button: "打開活動" },
   loading: "載入中…",
@@ -95,7 +97,9 @@ const en: FanText = {
   consentDetail: (organizer, brand) =>
     `${organizer} collects your email and answers to send you this content, understand your interests and send future updates, until you ask them to stop. ${brand} stores the data on their behalf and never sells it. You can ask ${organizer} to show, correct, stop using or delete your data at any time. Without your email we can’t send you this content.`,
   privacy: "Privacy policy",
-  linked: (organizer, platform) => `You came here from a ${platform} message, so ${organizer} will keep this together with your ${platform} account.`,
+  linked: (organizer, platform, account) =>
+    `You came here from a ${platform} message, so ${organizer} will keep this together with your ${platform} account${account ? ` (${account})` : ""}.`,
+  notMe: "This isn’t my account",
   dm: { body: (title) => `Thanks for your comment! Here is “${title}”:`, button: "Open" },
   loading: "Loading…",
   needScript: "Please turn on JavaScript to claim this.",

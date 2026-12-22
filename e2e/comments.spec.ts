@@ -69,10 +69,16 @@ test("留言就私訊活動頁，粉絲留下信箱後接回同一個 Instagram 
   await expect(second.fan.getByText("你是從 Instagram 私訊過來的")).toHaveCount(0);
   await second.phone.close();
 
+  // 提示寫出是哪個帳號，不是自己的可以拿掉
+  await expect(first.fan.getByText(/（@.+）/)).toBeVisible();
+  await first.fan.getByRole("button", { name: "這不是我的帳號" }).click();
+  await expect(first.fan.getByText("你是從 Instagram 私訊過來的")).toHaveCount(0);
+  await first.fan.reload();
+
   const email = newEmail("fan");
   await first.fan.getByRole("textbox", { name: "Email" }).fill(email);
   await first.fan.getByRole("checkbox").check();
-  await first.fan.getByRole("form").getByRole("button").first().click();
+  await first.fan.getByRole("button", { name: "寄給我" }).click();
   await first.fan.goto(await mailLink(email, /./));
   await first.fan.getByRole("button", { name: "確認並領取" }).click();
   await expect(first.fan.getByText("點下面打開。")).toBeVisible();

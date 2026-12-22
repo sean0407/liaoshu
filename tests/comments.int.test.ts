@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { retryCommentAction, setCampaignStatusAction } from "@/app/actions/campaigns";
+import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
 import { listComments } from "@/lib/comment-log";
 import { deliverQueued, deliverStale } from "@/lib/engine/deliver";
 import { ingestAndProcess, ingestEvents, processEvent } from "@/lib/engine/process";
@@ -18,6 +19,16 @@ import { fakeMeta, liveChannel, metaError, type MetaCall } from "./helpers/meta"
 const signedIn = vi.hoisted(() => ({ as: null as unknown }));
 vi.mock("@/lib/auth", () => ({ requireContext: async () => signedIn.as }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+/** 一個瀏覽器的 cookie */
+const jar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: ({ name }: { name: string }) => void jar.delete(name),
+  }),
+  headers: async () => new Headers(),
+}));
 
 let a: Tenant;
 let b: Tenant;
@@ -84,6 +95,7 @@ describe("留言後私訊活動頁", () => {
 
     const claimed = await claimLink(admin, slug, token);
     expect(claimed?.platform).toBe("instagram");
+    expect(await claimedContact(admin, slug, claimed!.claim)).toMatchObject({ name: "@amy_lin" });
     const email = await enter(page, claimed!.claim);
     const { data: contact } = await admin.from("contacts").select("person_id, people (display_name, contact_points (value))").eq("id", outcome.contactId!).single();
     expect(contact!.people).toMatchObject({ display_name: "amy_lin", contact_points: [{ value: email }] });
@@ -121,6 +133,33 @@ describe("留言後私訊活動頁", () => {
     // 已經接到一位粉絲之後，再用同一個瀏覽器填別的信箱也不會改掉
     await enter(page, claims[0].claim);
     expect((await admin.from("contacts").select("person_id").eq("id", contactId!).single()).data!.person_id).toBe(first);
+  });
+
+  it("同一個瀏覽器從兩個帳號的私訊打開同一個活動：每個分頁各接各的，不會用到最後打開的那個", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    const page = await newPage(a.workspaceId);
+    await campaign(channel, { page_id: page.id });
+    const calls = fakeMeta();
+    const first = await comment(channel);
+    const [, one] = dmLink(calls);
+    calls.length = 0;
+    await comment(channel);
+    const [, two] = dmLink(calls);
+    vi.unstubAllGlobals();
+    jar.clear();
+    const tabs = [await claimLinkAction(page.slug, one), await claimLinkAction(page.slug, two)];
+    const entry = { slug: page.slug, revision: page.updated_at, picks: [0], consent: true, website: "" };
+    const linkedTo = async (from: string | undefined) => {
+      const email = address();
+      await submitEntryAction({ ...entry, email, from });
+      return (await admin.from("page_entries").select("contact_id").eq("email", email).single()).data!.contact_id;
+    };
+    expect(await linkedTo(tabs[0]!.ref)).toBe(first.contactId);
+    expect(await linkedTo(tabs[1]!.ref)).not.toBe(first.contactId);
+    expect(await linkedTo(undefined)).toBeNull();
+    // 只知道代號、沒有這個瀏覽器的 cookie，接不起來
+    jar.clear();
+    expect(await linkedTo(tabs[0]!.ref)).toBeNull();
   });
 
   it("過期的連結不能領，兩週後清掉", async () => {
@@ -197,6 +236,78 @@ describe("留言紀錄與重試", () => {
     expect((await retryCommentAction(row.id)).error).toContain("沒有可以重試的內容");
   });
 
+  it("活動關了以後按重試：公開回覆和私訊都不送，紀錄寫原因；重新上線後可以再試", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    const page = await newPage(a.workspaceId);
+    await campaign(channel, { page_id: page.id });
+    let broken = true;
+    const calls = fakeMeta(() => (broken ? metaError(10) : undefined));
+    await comment(channel);
+    broken = false;
+    calls.length = 0;
+    await admin.from("activity_pages").update({ status: "paused" }).eq("id", page.id);
+    const [row] = await log(channel);
+    await retryCommentAction(row.id);
+    expect(calls).toEqual([]);
+    expect((await log(channel))[0]).toMatchObject({ state: "failed", public_error: "連到的活動已經下線或截止，沒有送出", private_error: "連到的活動已經下線或截止，沒有送出", can_retry: true });
+    await admin.from("activity_pages").update({ status: "live" }).eq("id", page.id);
+    await retryCommentAction(row.id);
+    expect((await log(channel))[0].state).toBe("done");
+  });
+
+  it("同一位粉絲累積很多則時，按一次重試不會超過一次執行能用的連線次數，剩下的留在佇列", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    await campaign(channel, { once_per_user: false });
+    let broken = true;
+    const calls = fakeMeta(() => (broken ? metaError(10) : undefined));
+    const user = fan();
+    const { contactId } = await comment(channel, user);
+    for (let i = 0; i < 12; i += 1) await comment(channel, user);
+    await admin.from("messages").update({ status: "queued" }).eq("contact_id", contactId!).eq("direction", "out");
+    await admin.from("messages").update({ status: "failed" }).eq("contact_id", contactId!).eq("direction", "out").eq("payload->>comment_id", "none");
+    broken = false;
+    calls.length = 0;
+    const row = (await log(channel)).at(-1)!;
+    await sql((db) => db.query("update public.messages set status = 'failed' where direction = 'out' and payload ->> 'comment_id' = (select external_id from public.messages where id = $1)", [row.id]));
+    await retryCommentAction(row.id);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.length).toBeLessThan(13);
+    const { count } = await admin.from("messages").select("id", { count: "exact", head: true }).eq("contact_id", contactId!).eq("status", "queued");
+    expect(count).toBe(13 - calls.length);
+  });
+
+  it("資料庫讀不到設定時算失敗、可以重試，不會寫成「沒有符合的留言回覆」", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    await campaign(channel, {});
+    fakeMeta();
+    const [eventId] = await ingestEvents(admin, parseWebhook(simulateComment(channel, fan(), { postId: "p", text: "嗨" })));
+    const flaky = new Proxy(admin, {
+      get: (db, key) => (key === "from" ? (table: string) => (table === "campaigns" ? { select: () => db.from("campaigns").select("no_such_column") } : db.from(table as "campaigns")) : Reflect.get(db, key).bind?.(db) ?? Reflect.get(db, key)),
+    }) as typeof admin;
+    expect((await processEvent(flaky, eventId)).status).toBe("failed");
+    const [row] = await log(channel);
+    expect(row).toMatchObject({ state: "failed", can_retry: true });
+    expect(await retryCommentAction(row.id)).toMatchObject({ ok: true });
+    expect((await log(channel))[0].state).toBe("done");
+  });
+
+  it("7 天從粉絲留言的時間算：晚到的舊留言不回，重試期限也不會多出來", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    await campaign(channel, {});
+    const calls = fakeMeta(() => metaError(10));
+    const late = (days: number) => {
+      const [event] = parseWebhook(simulateComment(channel, fan(), { postId: "p", text: "嗨" }));
+      return ingestAndProcess(admin, [{ ...event, timestamp: Date.now() - days * 86_400_000 }]);
+    };
+    await late(8);
+    expect(calls).toEqual([]);
+    await late(6.9);
+    expect(calls).toHaveLength(1);
+    const rows = await log(channel);
+    expect(rows.map((r) => r.state)).toEqual(["failed", "skipped"]);
+    expect(Date.parse(rows[0].created_at)).toBeLessThan(Date.now() - 6.8 * 86_400_000);
+  });
+
   it("連線中斷、不確定有沒有送到：公開回覆不重送，私訊可以重送", async () => {
     const channel = await liveChannel(a.workspaceId);
     await campaign(channel, { page_id: (await newPage(a.workspaceId)).id });
@@ -213,6 +324,16 @@ describe("留言紀錄與重試", () => {
     expect(calls.map((c) => c.path.split("/").at(-1))).toEqual(["messages"]);
     expect((await log(channel))[0]).toMatchObject({ state: "failed", public_status: "failed", private_status: "sent", can_retry: false });
     expect((await retryCommentAction(row.id)).error).toContain("不會重送");
+  });
+
+  it("Meta 回 5xx 時可能已經送出：公開回覆不自動重送，商家也不能重試", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    await campaign(channel, {});
+    const calls = fakeMeta(() => ({ status: 500, json: { error: { code: 2, message: "暫時無法使用" } } }));
+    const { contactId } = await comment(channel);
+    await deliverQueued(admin, contactId!);
+    expect(calls).toHaveLength(1);
+    expect((await log(channel))[0]).toMatchObject({ state: "failed", can_retry: false });
   });
 
   it("處理到一半就失敗的留言：重試會從頭處理", async () => {
@@ -251,7 +372,7 @@ describe("留言紀錄與重試", () => {
     fakeMeta();
     await comment(channel, fan(), "好美");
     await comment(channel, fan(), "+1");
-    expect((await log(channel)).map((r) => r.state)).toEqual(["done", "skipped"]);
+    expect((await log(channel)).map((r) => r.state).sort()).toEqual(["done", "skipped"]);
     const skipped = await listComments(a.client, a.workspaceId, "skipped", 1);
     expect(skipped.rows.every((r) => r.state === "skipped")).toBe(true);
     expect(skipped.rows.some((r) => r.body === "好美" && r.note === "沒有符合的留言自動回覆")).toBe(true);

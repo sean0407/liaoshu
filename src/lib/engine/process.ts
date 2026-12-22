@@ -84,10 +84,18 @@ const json = (value: unknown) => value as NonNullable<Json>;
 const FLOW_STATE_TTL_MS = 24 * 3600 * 1000;
 /** 平台規定：顧客最後一次傳訊後 24 小時內才能回覆 */
 export const REPLY_WINDOW_MS = 24 * 3600 * 1000;
+/** 平台規定：留言後 7 天內才能公開回覆或私訊 */
+const COMMENT_WINDOW_MS = 7 * 24 * 3600 * 1000;
 const HANDOFF_NOTICE = "已為你轉接真人客服，請稍候，我們會盡快回覆你。";
 
 const ignored = (reason: string, contactId?: string): Outcome => ({ status: "ignored", reason, contactId });
 const processed = (contactId: string, reason?: string): Outcome => ({ status: "processed", reason, contactId });
+
+/** 平台記錄的時間（秒或毫秒）。沒有或比現在還晚時用現在。 */
+function eventTime(timestamp: number, now: Date): Date {
+  const ms = timestamp < 1e12 ? timestamp * 1000 : timestamp;
+  return new Date(Number.isFinite(ms) && ms > 0 ? Math.min(ms, now.getTime()) : now.getTime());
+}
 
 function toView(contact: ContactRow): ContactView {
   const fields: Record<string, string> = {};
@@ -171,7 +179,7 @@ const finishEvent = (db: Db, eventId: string, outcome: Outcome) =>
   });
 
 async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
-  const { data: channel } = await db
+  const { data: channel, error: channelError } = await db
     .from("channels")
     .select(
       "id, workspace_id, platform, mode, name, external_id, status, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
@@ -179,6 +187,8 @@ async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Ou
     .eq("platform", event.platform)
     .eq("external_id", event.channelExternalId)
     .maybeSingle();
+  // 讀取失敗要當成錯誤，事件才會重試；當成「找不到」的話這則就永遠沒人回了。以下幾處相同。
+  if (channelError) throw new Error(`無法讀取社群帳號：${channelError.message}`);
   if (!channel || channel.status !== "connected") return ignored("找不到已連結的社群帳號");
   if (event.fromId === channel.external_id) return ignored("帳號自己的留言或訊息");
 
@@ -234,7 +244,7 @@ type QueueItem = {
   source: "campaign" | "flow" | "ai" | "system";
   campaignId?: string | null;
   commentId?: string;
-  /** 私訊裡的按鈕要連到哪個活動頁；送出時才換成這個人專屬的一次性連結 */
+  /** 這則回覆是為了哪個活動頁：送出前確認活動還開著，私訊的按鈕換成這個人專屬的一次性連結 */
   page?: { id: string; slug: string };
 };
 
@@ -388,12 +398,13 @@ async function loadFlow(
   flowId: string,
 ): Promise<{ id: string; def: FlowDefinition } | null> {
   // 一定要同時比對 workspace_id：按鈕帶回來的流程 ID 來自外部，不能直接相信。
-  const { data } = await db
+  const { data, error } = await db
     .from("flows")
     .select("id, definition")
     .eq("id", flowId)
     .eq("workspace_id", workspaceId)
     .maybeSingle();
+  if (error) throw new Error(`無法讀取流程：${error.message}`);
   if (!data) return null;
   return { id: data.id, def: parseFlowDefinition(data.definition) };
 }
@@ -409,6 +420,8 @@ async function handleComment(
   deps: EngineDeps,
   batch: Batch,
 ): Promise<Outcome> {
+  // 7 天的期限從粉絲留言的時間算，不是從我們收到的時間算
+  const sentAt = eventTime(event.timestamp, now);
   await recordInbound(db, {
     workspace_id: channel.workspace_id,
     channel_id: channel.id,
@@ -420,10 +433,12 @@ async function handleComment(
     source: "user",
     status: "received",
     external_id: event.commentId,
-    created_at: now.toISOString(),
+    created_at: sentAt.toISOString(),
   });
 
-  const { data: campaigns } = await db
+  if (now.getTime() - sentAt.getTime() >= COMMENT_WINDOW_MS) return ignored("留言超過 7 天才收到，平台不允許再回覆", contact.id);
+
+  const { data: campaigns, error: campaignsError } = await db
     .from("campaigns")
     .select(
       "id, post_scope, post_ids, match_mode, keywords, exclude_keywords, min_mentions, starts_at, ends_at, created_at, public_reply_enabled, public_replies, flow_id, once_per_user, page_id, dm_text, page:activity_pages!campaigns_page_fk (id, slug, title, locale, status, ends_at)",
@@ -431,6 +446,7 @@ async function handleComment(
     .eq("channel_id", channel.id)
     .eq("workspace_id", channel.workspace_id)
     .eq("status", "active");
+  if (campaignsError) throw new Error(`無法讀取留言回覆：${campaignsError.message}`);
   const campaign = pickCampaign((campaigns ?? []) as (CampaignRule & NonNullable<typeof campaigns>[number])[], {
     text: event.text,
     postId: event.postId,
@@ -465,11 +481,12 @@ async function handleComment(
     if (hitError?.code !== "23505") throw new Error(`無法記錄觸發：${hitError?.message ?? "unknown"}`);
     // 已經有觸發紀錄。如果是這則留言自己上次處理到一半就中斷（例如逾時）留下的，接手把它做完；
     // 否則就是同一位顧客觸發過了。
-    const { data: existing } = await db
+    const { data: existing, error: existingError } = await db
       .from("campaign_hits")
       .select("id, comment_id, completed_at, usage_charged")
       .eq("dedupe_key", key)
       .maybeSingle();
+    if (existingError) throw new Error(`無法讀取觸發紀錄：${existingError.message}`);
     if (existing?.comment_id === event.commentId && existing.completed_at !== null) return { ...processed(contact.id, "這則留言已經回覆過"), campaignId: campaign.id };
     if (!existing || existing.comment_id !== event.commentId) {
       return skip("這位粉絲在這篇貼文已經回覆過了");
@@ -526,6 +543,7 @@ async function handleComment(
               source: "campaign",
               campaignId: campaign.id,
               commentId: event.commentId,
+              page: page ? { id: page.id, slug: page.slug } : undefined,
             },
           ],
           now,
@@ -629,8 +647,7 @@ async function handleMessage(
 
   // 以平台記錄的傳訊時間為準，不用處理事件的時間：事件延遲很久才處理時，
   // 不能把舊訊息當成剛收到，否則會在 24 小時時限外回覆。
-  const rawTime = event.timestamp < 1e12 ? event.timestamp * 1000 : event.timestamp;
-  const sentAt = new Date(Number.isFinite(rawTime) && rawTime > 0 ? Math.min(rawTime, now.getTime()) : now.getTime());
+  const sentAt = eventTime(event.timestamp, now);
   const expired = now.getTime() - sentAt.getTime() >= REPLY_WINDOW_MS;
   // 只往後更新，晚到的舊事件不會把較新的時間蓋掉。
   await db
@@ -717,13 +734,14 @@ async function handleMessage(
   if (!text) return ignored("沒有文字內容", contact.id);
 
   // 3. 私訊關鍵字規則
-  const { data: rules } = await db
+  const { data: rules, error: rulesError } = await db
     .from("dm_rules")
     .select("id, match_mode, keywords, flow_id, created_at")
     .eq("channel_id", channel.id)
     .eq("workspace_id", channel.workspace_id)
     .eq("status", "active")
     .order("created_at", { ascending: true });
+  if (rulesError) throw new Error(`無法讀取私訊規則：${rulesError.message}`);
   const rule = (rules ?? []).find((r) => matchKeywords(r.match_mode as "contains_any" | "exact", r.keywords, text));
   if (rule) {
     const flow = await loadFlow(db, channel.workspace_id, rule.flow_id);

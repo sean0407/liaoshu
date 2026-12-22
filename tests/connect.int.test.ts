@@ -3,12 +3,22 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { decryptSecret } from "@/lib/crypto";
 import { connectAccounts } from "@/lib/meta/connect";
 import { buildLoginUrl, metaConfigured } from "@/lib/meta/oauth";
+import { takeState, writeState } from "@/lib/meta/state-cookie";
 import { recentPosts } from "@/lib/meta/posts";
 import { withSubrequests } from "@/lib/subrequests";
 import { admin, removeTenant, tenant, type Tenant } from "./helpers/db";
 import { fakeMeta, liveChannel, metaError, type MetaAnswer } from "./helpers/meta";
 
 // 連結真實帳號。回應格式照官方文件寫，真實帳號還沒驗證過。
+
+const jar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: ({ name }: { name: string }) => void jar.delete(name),
+  }),
+}));
 
 let a: Tenant;
 let b: Tenant;
@@ -72,6 +82,11 @@ describe("連結帳號", () => {
     expect(decryptSecret([row.channel_secrets].flat()[0]!.access_token_enc)).toBe("page-token");
   });
 
+  it("Facebook 換不到長效權杖時不連結，不會連上一兩個小時就失效", async () => {
+    fakeMeta((call) => (call.path !== "/oauth/access_token" ? { json: { id: "1" } } : call.query.grant_type ? metaError(1) : { json: { access_token: "short", expires_in: 3600 } }));
+    expect(await connect(a, null, "facebook")).toEqual({ result: "token-failed" });
+  });
+
   it("別的工作區已經連的帳號不會被搶走；超過方案上限的不連", async () => {
     const taken = { id: id(), username: "taken" };
     fakeMeta(instagram([taken]));
@@ -103,6 +118,37 @@ describe("連結帳號", () => {
     if (result.result !== "connected") throw new Error(result.result);
     expect(result.connected).toBeGreaterThan(2);
     expect(result.more).toBe(9 - result.connected);
+  });
+
+  it("授權的帳號分好幾頁時全部讀完；沒連完的再授權一次會先接著做", async () => {
+    const accounts = Array.from({ length: 7 }, (_, i) => ({ id: id(), username: `p_${i}` }));
+    fakeMeta(
+      instagram([], (call) =>
+        call.path !== "/me/assigned_instagram_accounts" ? undefined
+        : call.query.after ? { json: { data: accounts.slice(4) } }
+        : { json: { data: accounts.slice(0, 4), paging: { next: "https://graph.facebook.com/next", cursors: { after: "x" } } } },
+      ),
+    );
+    let left = accounts.length;
+    for (let round = 0; round < 5 && left > 0; round += 1) {
+      const result = await withSubrequests(() => connect(a), 45);
+      if (result.result !== "connected") throw new Error(result.result);
+      const { count } = await admin.from("channels").select("id", { count: "exact", head: true }).in("external_id", accounts.map((x) => x.id)).eq("status", "connected");
+      left = accounts.length - count!;
+    }
+    expect(left).toBe(0);
+  });
+
+  it("授權途中換了登入帳號或工作區，回來時不接", async () => {
+    const at = (owner: string, state = "s1") => takeState(state, owner);
+    await writeState("instagram", "s1", "u1:w1");
+    expect(await at("u2:w2")).toBeNull();
+    // 不管成不成功都只能用一次
+    expect(await at("u1:w1")).toBeNull();
+    await writeState("instagram", "s1", "u1:w1");
+    expect(await at("u1:w1", "s2")).toBeNull();
+    await writeState("facebook", "s1", "u1:w1");
+    expect(await at("u1:w1")).toBe("facebook");
   });
 });
 

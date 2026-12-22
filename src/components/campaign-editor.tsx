@@ -215,7 +215,11 @@ export function CampaignEditor({
             <label className="label" htmlFor="campaign-channel">
               社群帳號
             </label>
-            <select id="campaign-channel" className="field" value={draft.channelId} onChange={(e) => set("channelId", e.target.value)}>
+            <select id="campaign-channel" className="field" value={draft.channelId} onChange={(e) => {
+                set("channelId", e.target.value);
+                // 貼文 ID 是那個帳號的，換帳號就對不上了
+                setPostIdsText("");
+              }}>
               {channels.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}（{platformLabel(c.platform)}

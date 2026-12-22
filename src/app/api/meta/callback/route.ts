@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(url);
     };
     const params = request.nextUrl.searchParams;
-    const platform = await takeState(params.get("state"));
+    const platform = await takeState(params.get("state"), `${ctx.user.id}:${ctx.workspace.id}`);
     if (!platform) return back({ result: "state-mismatch" });
     if (!metaConfigured(platform)) return back({ result: "not-configured" });
     const code = params.get("code");

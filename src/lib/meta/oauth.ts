@@ -57,8 +57,8 @@ export async function exchangeCode(platform: Platform, code: string): Promise<Us
   if (platform === "instagram") return (await tokenRequest({ code })) ?? (await tokenRequest({ code, redirect_uri: redirectUri() }));
   const short = await tokenRequest({ code, redirect_uri: redirectUri() });
   if (!short) return null;
-  // 用長效使用者權杖取得的粉專權杖不會過期。
-  return (await tokenRequest({ grant_type: "fb_exchange_token", fb_exchange_token: short.token })) ?? short;
+  // 用長效使用者權杖取得的粉專權杖不會過期。換不到就算失敗：短效的過一兩個小時就不能用，連上了也只是騙人。
+  return tokenRequest({ grant_type: "fb_exchange_token", fb_exchange_token: short.token });
 }
 
 /** 授權的人在這個 App 的專屬 ID（處理資料刪除請求時用來找出他連結的帳號） */
@@ -69,17 +69,29 @@ export async function fetchUserId(token: string): Promise<string | null> {
 
 export type GrantedAccount = { externalId: string; name: string; username: string | null; avatar: string | null; token: string; expiresAt: string | null };
 
+/** 一頁一頁讀完。授權超過 300 個帳號的不處理。 */
+async function readAll<T>(path: string, token: string, fields: string): Promise<T[] | null> {
+  const all: T[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 3; page += 1) {
+    const res = await graphRequest<{ data?: T[]; paging?: { next?: string; cursors?: { after?: string } } }>("GET", path, token, undefined, { fields, limit: "100", ...(after ? { after } : {}) });
+    if (!res.ok) return null;
+    all.push(...(res.data.data ?? []));
+    after = res.data.paging?.next ? res.data.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  return all;
+}
+
 /** 商家授權了哪些帳號。讀取失敗時回傳 null，和「一個都沒選」分開。 */
 export async function listAccounts(platform: Platform, user: UserToken): Promise<GrantedAccount[] | null> {
   if (platform === "instagram") {
-    const res = await graphRequest<{ data?: { id: string; username?: string }[] }>("GET", "/me/assigned_instagram_accounts", user.token, undefined, { fields: "id,username", limit: "100" });
-    if (!res.ok) return null;
-    return (res.data.data ?? []).map((a) => ({ externalId: a.id, name: a.username ?? "Instagram", username: a.username ?? null, avatar: null, token: user.token, expiresAt: user.expiresAt }));
+    const found = await readAll<{ id: string; username?: string }>("/me/assigned_instagram_accounts", user.token, "id,username");
+    return found && found.map((a) => ({ externalId: a.id, name: a.username ?? "Instagram", username: a.username ?? null, avatar: null, token: user.token, expiresAt: user.expiresAt }));
   }
   type Page = { id: string; name: string; access_token?: string; picture?: { data?: { url?: string } } };
-  const res = await graphRequest<{ data?: Page[] }>("GET", "/me/accounts", user.token, undefined, { fields: "id,name,access_token,picture{url}", limit: "100" });
-  if (!res.ok) return null;
-  return (res.data.data ?? []).flatMap((p) => (p.access_token ? [{ externalId: p.id, name: p.name, username: null, avatar: p.picture?.data?.url ?? null, token: p.access_token, expiresAt: null }] : []));
+  const found = await readAll<Page>("/me/accounts", user.token, "id,name,access_token,picture{url}");
+  return found && found.flatMap((p) => (p.access_token ? [{ externalId: p.id, name: p.name, username: null, avatar: p.picture?.data?.url ?? null, token: p.access_token, expiresAt: null }] : []));
 }
 
 /** 讓這個帳號的留言與訊息送到我們的 Webhook */

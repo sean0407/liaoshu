@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type
 import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
 import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
+import type { Linked } from "@/lib/pages/contact-link";
 import { deadlineText } from "@/lib/pages/deadline";
 import { PLATFORM_NAME, quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
 
@@ -79,7 +80,7 @@ export function DrawJoined({ page, thanks }: { page: PublicPage; thanks: string 
   );
 }
 
-export function PageChat({ page, preview, linked }: { page: PublicPage; preview?: PreviewGift; linked?: keyof typeof PLATFORM_NAME }) {
+export function PageChat({ page, preview, linked }: { page: PublicPage; preview?: PreviewGift; linked?: Linked }) {
   const text = fanText(page.locale);
   const fieldId = useId();
   const end = useRef<HTMLDivElement>(null);
@@ -95,8 +96,9 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<FanErrorCode | null>(null);
   const [pending, startTransition] = useTransition();
-  const [claimed, setClaimed] = useState<keyof typeof PLATFORM_NAME | null>(null);
-  const from = claimed ?? linked;
+  const [claimed, setClaimed] = useState<Linked | null>(null);
+  const [notMe, setNotMe] = useState(false);
+  const from = notMe ? undefined : (claimed ?? linked);
 
   // 從留言後的私訊過來：領走網址上的一次性代碼，再從網址拿掉，轉傳網址時才不會帶到別人那裡。
   // 由畫面送出而不是打開網址就領，聊天軟體產生連結預覽時才不會先用掉。
@@ -144,7 +146,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
       return;
     }
     startTransition(async () => {
-      const result = await submitEntryAction({ slug: page.slug, revision: page.revision, picks: answered, email, consent, website }).catch(
+      const result = await submitEntryAction({ slug: page.slug, revision: page.revision, picks: answered, email, consent, website, from: from?.ref }).catch(
         () => ({ ok: false as const, error: "failed" as const }),
       );
       if (result.ok) setSentTo(result.email);
@@ -239,7 +241,14 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
             <input type="checkbox" checked={consent} disabled={pending} onChange={(e) => setConsent(e.target.checked)} />
             <span>{text.consent(page.organizer)}</span>
           </label>
-          {from ? <p className="fan-soft">{text.linked(page.organizer, PLATFORM_NAME[from])}</p> : null}
+          {from ? (
+            <p className="fan-soft">
+              {text.linked(page.organizer, PLATFORM_NAME[from.platform], from.name)}{" "}
+              <button type="button" className="fan-link" disabled={pending} onClick={() => setNotMe(true)}>
+                {text.notMe}
+              </button>
+            </p>
+          ) : null}
           <details className="fan-details">
             <summary>{text.consentMore}</summary>
             <p>

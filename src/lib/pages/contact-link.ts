@@ -12,8 +12,18 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 const newToken = () => randomBytes(24).toString("base64url");
 
 export type LinkPlatform = "instagram" | "facebook";
+/** 畫面記住自己領到的是哪一個。ref 只是用來指認，沒有 cookie 裡的代碼就沒有用。 */
+export type Linked = { platform: LinkPlatform; name: string | null; ref: string };
+const claimRef = (claim: string) => hash(`ref:${claim}`).slice(0, 16);
 
 export const pageUrl = (slug: string) => `${appUrl()}/p/${slug}`;
+
+/** 活動現在能不能參加。讀不到時丟出錯誤，讓訊息留著下次再送。 */
+export async function pageOpen(db: Db, id: string, now = Date.now()): Promise<boolean> {
+  const { data, error } = await db.from("activity_pages").select("status, ends_at").eq("id", id).maybeSingle();
+  if (error) throw new Error(`無法讀取活動：${error.message}`);
+  return data?.status === "live" && (!data.ends_at || Date.parse(data.ends_at) > now);
+}
 
 /** 送出私訊的當下才建立。建不成就給一般的活動網址，粉絲照樣能參加，只是不會自動接起來。 */
 export async function personalPageUrl(db: Db, contact: { workspace_id: string; contact_id: string }, page: { id: string; slug: string }): Promise<string> {
@@ -32,13 +42,21 @@ export async function claimLink(db: Db, slug: string, token: string): Promise<{ 
   return data ? { claim, platform: data as LinkPlatform } : null;
 }
 
+/** 給畫面看的部分，不含內部編號 */
+export async function linkedFrom(db: Db, slug: string, claim: string | undefined): Promise<Linked | undefined> {
+  const found = await claimedContact(db, slug, claim).catch(() => null);
+  return found ? { platform: found.platform, name: found.name, ref: found.ref } : undefined;
+}
+
+export const claimByRef = (claims: string[], ref: string | undefined) => (ref ? claims.find((claim) => claimRef(claim) === ref) : undefined);
+
 /** 這個瀏覽器領走的代碼是哪一位留言的人 */
-export async function claimedContact(db: Db, slug: string, claim: string | undefined): Promise<{ contactId: string; platform: LinkPlatform } | null> {
+export async function claimedContact(db: Db, slug: string, claim: string | undefined): Promise<(Linked & { contactId: string }) | null> {
   if (!claim || !SLUG.test(slug) || !TOKEN.test(claim)) return null;
   const { data, error } = await db.rpc("contact_of_claim", { p_claim_hash: hash(claim), p_slug: slug });
   if (error) throw new Error(`無法讀取連結：${error.message}`);
   const found = data?.[0];
-  return found ? { contactId: found.contact_id, platform: found.platform as LinkPlatform } : null;
+  return found ? { contactId: found.contact_id, platform: found.platform as LinkPlatform, name: found.name, ref: claimRef(claim) } : null;
 }
 
 /** 代碼 7 天就失效，領走後再用 7 天；都過了就刪掉 */

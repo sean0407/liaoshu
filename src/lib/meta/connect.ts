@@ -62,9 +62,10 @@ export async function connectAccounts(db: Db, workspace: { id: string; channels:
     }
 
     const now = new Date().toISOString();
-    const secret = await db.from("channel_secrets").upsert({ channel_id: id, access_token_enc: encryptSecret(account.token), token_expires_at: account.expiresAt, updated_at: now });
-    const grant = secret.error ?? (await db.from("channel_grants").upsert({ channel_id: id, fb_user_id: grantedBy, granted_at: now })).error;
-    if (grant) {
+    // 先記是誰授權的再存權杖：只成功一半時，最多是多記一個授權人，不會有「權杖換了卻不知道是誰的」。
+    const granted = await db.from("channel_grants").upsert({ channel_id: id, fb_user_id: grantedBy, granted_at: now });
+    const failed = granted.error ?? (await db.from("channel_secrets").upsert({ channel_id: id, access_token_enc: encryptSecret(account.token), token_expires_at: account.expiresAt, updated_at: now })).error;
+    if (failed) {
       // 既有帳號保留原本的狀態。新帳號撤回；撤回失敗的話它會顯示「連結尚未完成」，商家可以移除或重新連結。
       if (!current && !(await db.from("channels").delete().eq("id", id)).error) used -= 1;
       return "failed";
@@ -81,6 +82,12 @@ export async function connectAccounts(db: Db, workspace: { id: string; channels:
     const { error } = await db.from("channels").update({ name, username, avatar_url, status: "connected", status_detail: null }).eq("id", id);
     return error ? "failed" : "connected";
   };
+
+  // 一次連不完時，再授權一次要能接著做：還沒連好的排前面，其次是最久沒更新權杖的。
+  const { data: known, error: knownError } = await db.from("channels").select("external_id, status, channel_secrets (updated_at)").eq("workspace_id", workspace.id).eq("platform", platform).eq("mode", "live");
+  if (knownError) return { result: "failed" };
+  const updated = new Map(known.map((c) => [c.external_id, c.status === "connected" ? Date.parse([c.channel_secrets].flat()[0]?.updated_at ?? "") || 0 : 0]));
+  accounts.sort((x, y) => (updated.get(x.externalId) ?? 0) - (updated.get(y.externalId) ?? 0));
 
   for (const [index, account] of accounts.entries()) {
     if (!hasRoom(ACCOUNT_COST)) {

@@ -762,7 +762,7 @@ isOneToOne: false
                            },
 "contact_of_claim":
 { Args: { "p_claim_hash": string,"p_slug": string }; Returns: {
-              "contact_id": string,"platform": string
+              "contact_id": string,"name": string,"platform": string
             }[]
                            },
 "create_workspace":

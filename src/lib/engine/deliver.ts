@@ -4,7 +4,7 @@ import type { OutMessage } from "../flow/runner";
 import { sendOutgoing, type Outgoing } from "../meta/client";
 import type { Platform } from "../meta/webhook";
 import type { Db } from "../db/client";
-import { personalPageUrl } from "../pages/contact-link";
+import { pageOpen, personalPageUrl } from "../pages/contact-link";
 import { hasRoom } from "../subrequests";
 
 // 發送佇列：把 messages 裡 status = queued 的訊息送出去。
@@ -78,8 +78,8 @@ const RETRY_AFTER_MS = 2 * 60 * 1000;
 
 /** 一次呼叫最多送幾則（避免單次請求跑太久，剩下的由排程補送） */
 const MAX_PER_CALL = 30;
-/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、建立一次性連結、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
-const MESSAGE_COST = 8;
+/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、看活動還開不開、建立一次性連結、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
+const MESSAGE_COST = 9;
 
 /**
  * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
@@ -93,6 +93,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     .maybeSingle();
 
   const channels = new Map<string, ChannelInfo | null>();
+  const pages = new Map<string, boolean>();
   let sent = 0;
   let failed = 0;
 
@@ -113,6 +114,17 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
       await db.from("messages").update({ status: "failed", error: "社群帳號已中斷連結" }).eq("id", row.id);
       failed += 1;
       continue;
+    }
+
+    // 排隊或重試時活動可能已經關了：公開回覆說「已私訊你」、私訊卻打不開，不如不送。
+    const { page } = payloadOf(row);
+    if (page) {
+      if (!pages.has(page.id)) pages.set(page.id, await pageOpen(db, page.id));
+      if (!pages.get(page.id)) {
+        await db.from("messages").update({ status: "failed", error: "連到的活動已經下線或截止，沒有送出" }).eq("id", row.id);
+        failed += 1;
+        continue;
+      }
     }
 
     if (channel.mode === "simulated") {
@@ -143,7 +155,6 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     }
 
     // 對話紀錄裡留的是一般網址，商家點了不會把粉絲的一次性連結用掉。
-    const { page } = payloadOf(row);
     if (page && outgoing.kind === "private_reply") {
       const url = await personalPageUrl(db, { workspace_id: row.workspace_id, contact_id: row.contact_id }, page);
       outgoing.message.buttons = outgoing.message.buttons.map((button) => (button.type === "url" ? { ...button, url } : button));

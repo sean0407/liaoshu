@@ -40,9 +40,16 @@ function quickReplies(items: { title: string; payload: string }[]) {
   }));
 }
 
+/** 太長時只截短前面的文字，後面的網址與選項一定留著：網址被切掉的話整則私訊就沒用了。 */
+function fit(platform: Platform, text: string, tail: string): string {
+  return platform === "instagram"
+    ? truncateBytes(truncateBytes(text, Math.max(0, IG_TEXT_BYTES - Buffer.byteLength(tail, "utf8"))) + tail, IG_TEXT_BYTES)
+    : clip(text, Math.max(1, FB_TEXT_CHARS - tail.length)) + tail;
+}
+
 /** 所有平台都能顯示的純文字版本：網址附在後面，選項用文字列出 */
-export function toPlainText(msg: OutMessage): string {
-  const lines = [msg.text];
+function plainTail(msg: OutMessage): string {
+  const lines = [""];
   const urls = msg.buttons.filter((b) => b.type === "url");
   if (urls.length > 0) {
     lines.push("");
@@ -55,14 +62,13 @@ export function toPlainText(msg: OutMessage): string {
   if (choices.length > 0) {
     lines.push("", `請回覆：${choices.map((c) => `「${c}」`).join("、")}`);
   }
-  return lines.join("\n");
+  return lines.length > 1 ? lines.join("\n") : "";
 }
 
+export const toPlainText = (msg: OutMessage): string => msg.text + plainTail(msg);
+
 export function renderMessage(platform: Platform, msg: OutMessage, plain = false): MetaMessage {
-  if (plain) {
-    const text = toPlainText(msg);
-    return { text: platform === "instagram" ? truncateBytes(text, IG_TEXT_BYTES) : clip(text, FB_TEXT_CHARS) };
-  }
+  if (plain) return { text: fit(platform, msg.text, plainTail(msg)) };
 
   const buttons = msg.buttons.slice(0, 3).map((b) =>
     b.type === "url"
@@ -96,13 +102,12 @@ export function renderMessage(platform: Platform, msg: OutMessage, plain = false
   }
 
   const urlLines = msg.buttons.flatMap((b) => (b.type === "url" ? [`${b.title}：${b.url}`] : []));
-  const text = urlLines.length > 0 ? `${msg.text}\n\n${urlLines.join("\n")}` : msg.text;
   const asReplies = quickReplies([
     ...msg.buttons.flatMap((b) => (b.type === "postback" ? [{ title: b.title, payload: b.payload }] : [])),
     ...msg.quickReplies,
   ]);
   return {
-    text: truncateBytes(text, IG_TEXT_BYTES),
+    text: fit(platform, msg.text, urlLines.length > 0 ? `\n\n${urlLines.join("\n")}` : ""),
     ...(asReplies.length > 0 ? { quick_replies: asReplies } : {}),
   };
 }
