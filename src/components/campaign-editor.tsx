@@ -6,12 +6,16 @@ import { useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNo
 import { deleteCampaignAction, saveCampaignAction, setCampaignStatusAction, type CampaignInput } from "@/app/actions/campaigns";
 import { fillVariables } from "@/lib/flow/runner";
 import type { FlowDefinition } from "@/lib/flow/types";
+import type { PageLocale } from "@/lib/pages/types";
+import { fanText } from "@/i18n/fan";
 import { platformLabel } from "./page";
+import { PostPicker } from "./post-picker";
 import { TagInput } from "./tag-input";
 
-// 活動編輯器：左邊照「有人留言 → 公開回覆 → 私訊」的順序設定，右邊即時預覽顧客會看到的對話。
+// 留言回覆編輯器：左邊照「有人留言 → 公開回覆 → 私訊」的順序設定，右邊即時預覽顧客會看到的對話。
 
 export type EditorChannel = { id: string; name: string; platform: string; mode: string };
+export type EditorPage = { id: string; title: string; locale: PageLocale; open: boolean };
 export type EditorFlow = { id: string; name: string; definition: FlowDefinition };
 
 export type CampaignDraft = {
@@ -28,6 +32,8 @@ export type CampaignDraft = {
   publicReplyEnabled: boolean;
   publicReplies: string[];
   flowId: string | null;
+  pageId: string | null;
+  dmText: string;
   oncePerUser: boolean;
   startsAt: string | null;
   endsAt: string | null;
@@ -65,20 +71,25 @@ function Step({ index, title, last, children }: { index: number; title: string; 
 export function CampaignEditor({
   initial,
   channels,
+  pages,
   flows,
   hits,
+  notice,
 }: {
   initial: CampaignDraft;
   channels: EditorChannel[];
+  pages: EditorPage[];
   flows: EditorFlow[];
   hits?: number;
+  /** 剛建立完、換到編輯頁時要說的話 */
+  notice?: string;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [postIdsText, setPostIdsText] = useState(initial.postIds.join("\n"));
   const [pending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{ tone: "info" | "error"; text: string } | null>(null);
-  // 切到別頁後 Next.js 會保留這一頁的狀態。新活動存好後要還原，下次「建立留言活動」才不會改到剛剛那個。
+  const [feedback, setFeedback] = useState<{ tone: "info" | "error"; text: string } | null>(notice ? { tone: "info", text: notice } : null);
+  // 切到別頁後 Next.js 會保留這一頁的狀態。新活動存好後要還原，下次「建立留言回覆」才不會改到剛剛那個。
   const created = useRef<string | null>(null);
   useLayoutEffect(
     () => () => {
@@ -94,14 +105,17 @@ export function CampaignEditor({
 
   const channel = channels.find((c) => c.id === draft.channelId);
   const flow = flows.find((f) => f.id === draft.flowId);
+  const page = pages.find((p) => p.id === draft.pageId);
+  const dmDefault = page ? fanText(page.locale).dm.body(page.title) : "";
   const firstMessage = useMemo(() => {
+    if (page) return { text: draft.dmText.trim() || dmDefault, buttons: [fanText(page.locale).dm.button], chips: [] };
     if (!flow) return null;
     const start = flow.definition.nodes.find((n) => n.id === flow.definition.start);
     if (!start) return null;
     if (start.type === "message") return { text: start.text, buttons: start.buttons.map((b) => b.title), chips: start.quickReplies.map((q) => q.title) };
     if (start.type === "collect") return { text: start.prompt, buttons: [], chips: [] };
     return null;
-  }, [flow]);
+  }, [flow, page, draft.dmText, dmDefault]);
 
   const toInput = (): CampaignInput => ({
     id: draft.id ?? created.current,
@@ -116,6 +130,8 @@ export function CampaignEditor({
     publicReplyEnabled: draft.publicReplyEnabled,
     publicReplies: draft.publicReplies.map((r) => r.trim()).filter(Boolean),
     flowId: draft.flowId,
+    pageId: draft.pageId,
+    dmText: draft.dmText,
     oncePerUser: draft.oncePerUser,
     startsAt: draft.startsAt,
     endsAt: draft.endsAt,
@@ -126,27 +142,27 @@ export function CampaignEditor({
     startTransition(async () => {
       const saved = await saveCampaignAction(toInput());
       if (!saved.ok || !saved.id) {
-        setFeedback({ tone: "error", text: saved.error ?? "無法儲存活動。" });
+        setFeedback({ tone: "error", text: saved.error ?? "無法儲存。" });
         return;
       }
       if (!draft.id) created.current = saved.id;
       let status = draft.status;
-      let text = "已儲存活動。";
+      let text = "已儲存。";
       if (thenActivate) {
         const activated = await setCampaignStatusAction(saved.id, "active");
         if (activated.error) {
           setFeedback({ tone: "error", text: `已儲存，但還不能啟用：${activated.error}` });
-          if (!draft.id) router.replace(`/app/campaigns/${saved.id}`);
-          else router.refresh();
+          // 留在原頁：換頁會讓這句原因跟著消失。
           setDraft((d) => ({ ...d, id: saved.id! }));
+          if (draft.id) router.refresh();
           return;
         }
         status = "active";
-        text = "已儲存並啟用活動。";
+        text = "已儲存並啟用。";
       }
       setDraft((d) => ({ ...d, id: saved.id!, status }));
       setFeedback({ tone: "info", text });
-      if (!draft.id) router.replace(`/app/campaigns/${saved.id}`);
+      if (!draft.id) router.replace(`/app/campaigns/${saved.id}?saved=${status}`);
       else router.refresh();
     });
   };
@@ -159,14 +175,14 @@ export function CampaignEditor({
       if (result.error) setFeedback({ tone: "error", text: result.error });
       else {
         set("status", "paused");
-        setFeedback({ tone: "info", text: "活動已暫停，新的留言不會再觸發。" });
+        setFeedback({ tone: "info", text: "已暫停，新的留言不會再回覆。" });
         router.refresh();
       }
     });
   };
 
   const remove = () => {
-    if (!draft.id || !window.confirm(`確定要刪除「${draft.name}」嗎？觸發紀錄會一起刪除，無法復原。`)) return;
+    if (!draft.id || !window.confirm(`確定要刪除「${draft.name}」嗎？這組回覆的次數紀錄會一起刪除，無法復原。`)) return;
     startTransition(async () => {
       const result = await deleteCampaignAction(draft.id!);
       if (result.error) setFeedback({ tone: "error", text: result.error });
@@ -184,7 +200,7 @@ export function CampaignEditor({
         <div className="mb-7 grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="campaign-name">
-              活動名稱
+              名稱（只有你看得到）
             </label>
             <input
               id="campaign-name"
@@ -223,20 +239,7 @@ export function CampaignEditor({
             </div>
           </fieldset>
           {draft.postScope === "specific" ? (
-            <div>
-              <label className="label" htmlFor="post-ids">
-                貼文 ID
-              </label>
-              <textarea
-                id="post-ids"
-                className="field"
-                rows={2}
-                value={postIdsText}
-                placeholder="一行一個"
-                onChange={(e) => setPostIdsText(e.target.value)}
-              />
-              <p className="hint">模擬帳號請填「模擬測試」頁上的貼文代號（例如 post-1）。真實帳號填貼文的 ID。</p>
-            </div>
+            <PostPicker channelId={draft.channelId} value={postIdsText} onChange={setPostIdsText} />
           ) : null}
 
           <div>
@@ -368,28 +371,101 @@ export function CampaignEditor({
                 </button>
               ) : null}
               <p className="hint">
-                多寫幾則，每次會隨機挑一則，看起來比較自然。可以用 {"{{name}}"} 帶入顧客名稱。
+                多寫幾則，每次會隨機挑一則，看起來比較自然。可以用 {"{{name}}"} 帶入粉絲名稱。
               </p>
             </div>
           ) : null}
         </Step>
 
         <Step index={3} title="私訊給留言的人" last>
-          {flows.length === 0 ? (
-            <p className="notice notice-warn">
-              還沒有私訊流程。
-              <Link href="/app/flows" className="font-medium underline underline-offset-2">
-                先建立一個流程
-              </Link>
-              ，再回來選擇。
+          <fieldset className="space-y-2">
+            <legend className="sr-only">私訊內容</legend>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="dm-kind"
+                className="mt-1"
+                checked={Boolean(draft.pageId)}
+                disabled={pages.length === 0}
+                onChange={() => setDraft((d) => ({ ...d, pageId: (pages.find((p) => p.open) ?? pages[0]).id, flowId: null }))}
+              />
+              <span>
+                活動頁
+                <span className="muted block text-[0.84rem]">粉絲點開、留下信箱後會進到粉絲名單，並和這個帳號接在一起。</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="dm-kind"
+                className="mt-1"
+                checked={Boolean(draft.flowId)}
+                disabled={flows.length === 0}
+                onChange={() => setDraft((d) => ({ ...d, flowId: flows[0].id, pageId: null }))}
+              />
+              <span>
+                私訊流程
+                <span className="muted block text-[0.84rem]">在私訊裡用按鈕一步一步互動。</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="radio" name="dm-kind" className="mt-1" checked={!draft.pageId && !draft.flowId} onChange={() => setDraft((d) => ({ ...d, flowId: null, pageId: null }))} />
+              不送私訊
+            </label>
+          </fieldset>
+          {pages.length === 0 || flows.length === 0 ? (
+            <p className="hint">
+              {pages.length === 0 ? (
+                <Link href="/app/pages/new" className="font-medium text-jade-deep underline underline-offset-2">
+                  還沒有活動，先做一個
+                </Link>
+              ) : null}
+              {pages.length === 0 && flows.length === 0 ? "　" : null}
+              {flows.length === 0 ? (
+                <Link href="/app/flows" className="font-medium text-jade-deep underline underline-offset-2">
+                  還沒有私訊流程，先建立一個
+                </Link>
+              ) : null}
             </p>
-          ) : (
+          ) : null}
+
+          {draft.pageId ? (
+            <>
+              <div>
+                <label className="label" htmlFor="page">
+                  哪個活動
+                </label>
+                <select id="page" className="field" value={draft.pageId} onChange={(e) => set("pageId", e.target.value)}>
+                  {pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                      {p.open ? "" : "（沒有上線）"}
+                    </option>
+                  ))}
+                </select>
+                {page && !page.open ? <p className="notice notice-warn mt-2">這個活動沒有上線或已經截止。活動沒開的時候，留言不會回覆。</p> : null}
+                <p className="hint">
+                  <Link href={`/app/pages/${draft.pageId}`} className="font-medium text-jade-deep underline underline-offset-2">
+                    編輯這個活動
+                  </Link>
+                </p>
+              </div>
+              <div>
+                <label className="label" htmlFor="dm-text">
+                  私訊文字
+                </label>
+                <textarea id="dm-text" className="field" rows={3} maxLength={500} value={draft.dmText} placeholder={dmDefault} onChange={(e) => set("dmText", e.target.value)} />
+                <p className="hint">留空就用上面的預設文字。活動的連結會自動附在後面。</p>
+              </div>
+            </>
+          ) : null}
+
+          {draft.flowId ? (
             <div>
               <label className="label" htmlFor="flow">
-                要送出的私訊流程
+                哪個流程
               </label>
-              <select id="flow" className="field" value={draft.flowId ?? ""} onChange={(e) => set("flowId", e.target.value || null)}>
-                <option value="">不送私訊</option>
+              <select id="flow" className="field" value={draft.flowId} onChange={(e) => set("flowId", e.target.value)}>
                 {flows.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
@@ -397,7 +473,7 @@ export function CampaignEditor({
                 ))}
               </select>
               <p className="hint">
-                平台規定留言後只能先送一則私訊，顧客點按鈕或回覆後才會繼續後面的步驟。
+                平台規定留言後只能先送一則私訊，粉絲點按鈕或回覆後才會繼續後面的步驟。
                 {flow ? (
                   <>
                     {" "}
@@ -408,7 +484,7 @@ export function CampaignEditor({
                 ) : null}
               </p>
             </div>
-          )}
+          ) : null}
         </Step>
 
         {feedback ? (
@@ -423,7 +499,7 @@ export function CampaignEditor({
                 {pending ? "處理中…" : "儲存變更"}
               </button>
               <button type="button" className="btn" disabled={pending} onClick={pause}>
-                暫停活動
+                暫停
               </button>
             </>
           ) : (
@@ -438,14 +514,14 @@ export function CampaignEditor({
           )}
           {draft.id ? (
             <button type="button" className="btn btn-danger ml-auto" disabled={pending} onClick={remove}>
-              刪除活動
+              刪除
             </button>
           ) : null}
         </div>
       </div>
 
       <aside className="lg:sticky lg:top-8 lg:self-start">
-        <p className="label">顧客會看到的樣子</p>
+        <p className="label">粉絲會看到的樣子</p>
         <div className="panel space-y-3 p-4">
           <p className="faint text-[0.78rem]">
             {channel ? `${channel.name}・${platformLabel(channel.platform)}` : "尚未選擇帳號"}
@@ -493,12 +569,12 @@ export function CampaignEditor({
               ) : null}
             </div>
           ) : (
-            <p className="muted text-[0.86rem]">{draft.flowId ? "這個流程還沒有第一則訊息。" : "沒有設定私訊流程。"}</p>
+            <p className="muted text-[0.86rem]">{draft.flowId ? "這個流程還沒有第一則訊息。" : "沒有設定私訊。"}</p>
           )}
         </div>
         {typeof hits === "number" ? (
           <p className="muted mt-3 text-[0.88rem]">
-            這個活動已觸發 <strong className="text-ink">{hits.toLocaleString("zh-TW")}</strong> 次。
+            已經回覆 <strong className="text-ink">{hits.toLocaleString("zh-TW")}</strong> 則留言。
           </p>
         ) : null}
         <p className="muted mt-2 text-[0.84rem]">
@@ -506,7 +582,7 @@ export function CampaignEditor({
           <Link href="/app/simulator" className="font-medium text-jade-deep underline underline-offset-2">
             模擬測試
           </Link>
-          扮演顧客留言。
+          扮演粉絲留言。
         </p>
       </aside>
     </div>

@@ -120,6 +120,8 @@ export type PublicPage = {
   draw: { rules: string; winners: number } | null;
 };
 
+export const PLATFORM_NAME = { instagram: "Instagram", facebook: "Facebook" } as const;
+
 export function toPublicPage(row: {
   slug: string;
   title: string;

@@ -25,7 +25,7 @@ async function Content() {
           </Link>
         }
       >
-        模擬帳號不會連到真實的 Instagram 或 Facebook，專門用來測試活動與流程。
+        模擬帳號不會連到真實的 Instagram 或 Facebook，專門用來測試留言回覆與流程。
       </EmptyState>
     );
   }
@@ -37,7 +37,7 @@ export default function SimulatorPage() {
     <>
       <PageHeader
         title="模擬測試"
-        description="扮演顧客在貼文留言、傳私訊、點按鈕，確認活動與流程的實際效果。這裡的訊息不會送到真實的 Instagram 或 Facebook。"
+        description="扮演顧客在貼文留言、傳私訊、點按鈕，確認留言回覆與流程的實際效果。這裡的訊息不會送到真實的 Instagram 或 Facebook。"
       />
       <Suspense fallback={<PageSkeleton />}>
         <Content />

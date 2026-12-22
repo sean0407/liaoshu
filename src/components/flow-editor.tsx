@@ -733,7 +733,7 @@ export function FlowEditor({
       <p className="faint text-[0.84rem]">
         {usedBy.campaigns + usedBy.dmRules === 0
           ? "目前沒有活動或私訊規則使用這個流程。"
-          : `目前有 ${usedBy.campaigns} 個留言活動、${usedBy.dmRules} 個私訊規則使用這個流程，儲存後立即生效。`}
+          : `目前有 ${usedBy.campaigns} 組留言回覆、${usedBy.dmRules} 個私訊規則使用這個流程，儲存後立即生效。`}
       </p>
     </div>
   );

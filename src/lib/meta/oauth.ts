@@ -1,130 +1,89 @@
-import { appUrl } from "../app-url";
 import "server-only";
+import { appUrl } from "../app-url";
 import { countSubrequest } from "../subrequests";
 import { GRAPH_VERSION, graphRequest, type GraphResult } from "./client";
+import type { Platform } from "./webhook";
 
-// 用 Facebook Login 連結粉專與其綁定的 Instagram 專業帳號。
-// 需要環境變數 META_APP_ID、META_APP_SECRET；沒設定時後台只開放模擬帳號。
+// 商家連結帳號的兩條路，各用一組在 Meta 後台設定好的登入設定（權限寫在設定裡，不在網址上）：
+// - Instagram：Unified Login。不需要粉專，換到的權杖可以用在商家選的每個 Instagram 專業帳號。
+// - Facebook 粉專：商家用 Facebook Login for Business，換到使用者權杖，再取得各粉專自己的權杖。
+// 沒設定時後台只開放模擬帳號。
 
-export const META_SCOPES = [
-  "pages_show_list",
-  "pages_manage_metadata",
-  "pages_read_engagement",
-  "pages_manage_engagement",
-  "pages_messaging",
-  "instagram_basic",
-  "instagram_manage_comments",
-  "instagram_manage_messages",
-  "business_management",
-];
+const CONFIG = { instagram: "META_IG_CONFIG_ID", facebook: "META_FB_CONFIG_ID" } as const;
 
-/** 粉專要訂閱的 Webhook 欄位：feed 是貼文留言，其餘是 Messenger 訊息 */
-export const PAGE_SUBSCRIBED_FIELDS = ["feed", "messages", "messaging_postbacks"];
+const SUBSCRIBED_FIELDS: Record<Platform, string> = {
+  instagram: "comments,live_comments,messages,messaging_postbacks",
+  facebook: "feed,messages,messaging_postbacks",
+};
 
-export function metaConfigured(): boolean {
-  return Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET && process.env.META_WEBHOOK_VERIFY_TOKEN);
+export function metaConfigured(platform: Platform): boolean {
+  const { META_APP_ID, META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN } = process.env;
+  return Boolean(META_APP_ID && META_APP_SECRET && META_WEBHOOK_VERIFY_TOKEN && process.env[CONFIG[platform]]);
 }
 
-export function redirectUri(): string {
-  return `${appUrl()}/api/meta/callback`;
-}
+const redirectUri = () => `${appUrl()}/api/meta/callback`;
 
-export function buildLoginUrl(state: string): string {
-  const url = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
-  url.searchParams.set("client_id", process.env.META_APP_ID ?? "");
-  url.searchParams.set("redirect_uri", redirectUri());
-  url.searchParams.set("state", state);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", META_SCOPES.join(","));
+export function buildLoginUrl(platform: Platform, state: string): string {
+  const url = new URL("https://www.facebook.com/dialog/oauth");
+  const params = {
+    client_id: process.env.META_APP_ID ?? "",
+    config_id: process.env[CONFIG[platform]] ?? "",
+    redirect_uri: redirectUri(),
+    response_type: "code",
+    state,
+    // 同時顯示用 Facebook 或 Instagram 登入的選項
+    ...(platform === "instagram" ? { prompt: "login" } : { override_default_response_type: "true" }),
+  };
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   return url.toString();
 }
 
-type TokenResponse = { access_token?: string; expires_in?: number; error?: { message?: string } };
+type TokenResponse = { access_token?: string; expires_in?: number };
+export type UserToken = { token: string; expiresAt: string | null };
 
-async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
+async function tokenRequest(params: Record<string, string>): Promise<UserToken | null> {
   const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/oauth/access_token`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  const secrets = { client_id: process.env.META_APP_ID ?? "", client_secret: process.env.META_APP_SECRET ?? "" };
+  for (const [k, v] of Object.entries({ ...secrets, ...params })) url.searchParams.set(k, v);
   countSubrequest();
-  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  return (await res.json().catch(() => ({}))) as TokenResponse;
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const body = (await res?.json().catch(() => null)) as TokenResponse | null;
+  if (!body?.access_token) return null;
+  return { token: body.access_token, expiresAt: body.expires_in ? new Date(Date.now() + body.expires_in * 1000).toISOString() : null };
 }
 
-/** 授權碼換成長效使用者權杖 */
-export async function exchangeCode(code: string): Promise<string | null> {
-  const appId = process.env.META_APP_ID ?? "";
-  const appSecret = process.env.META_APP_SECRET ?? "";
-  const short = await tokenRequest({
-    client_id: appId,
-    client_secret: appSecret,
-    redirect_uri: redirectUri(),
-    code,
-  });
-  if (!short.access_token) return null;
-  const long = await tokenRequest({
-    grant_type: "fb_exchange_token",
-    client_id: appId,
-    client_secret: appSecret,
-    fb_exchange_token: short.access_token,
-  });
-  return long.access_token ?? short.access_token;
+/** 授權碼換成權杖。Unified Login 的文件沒有帶 redirect_uri，不被接受時再照一般寫法帶一次。 */
+export async function exchangeCode(platform: Platform, code: string): Promise<UserToken | null> {
+  if (platform === "instagram") return (await tokenRequest({ code })) ?? (await tokenRequest({ code, redirect_uri: redirectUri() }));
+  const short = await tokenRequest({ code, redirect_uri: redirectUri() });
+  if (!short) return null;
+  // 用長效使用者權杖取得的粉專權杖不會過期。
+  return (await tokenRequest({ grant_type: "fb_exchange_token", fb_exchange_token: short.token })) ?? short;
 }
 
-/** 授權的 Facebook 使用者在這個 App 的專屬 ID（處理資料刪除請求時用來找出他連結的帳號） */
-export async function fetchUserId(userToken: string): Promise<string | null> {
-  const result = await graphRequest<{ id?: string }>("GET", "/me", userToken, undefined, { fields: "id" });
+/** 授權的人在這個 App 的專屬 ID（處理資料刪除請求時用來找出他連結的帳號） */
+export async function fetchUserId(token: string): Promise<string | null> {
+  const result = await graphRequest<{ id?: string }>("GET", "/me", token, undefined, { fields: "id" });
   return result.ok && typeof result.data.id === "string" ? result.data.id : null;
 }
 
-export type ManagedPage = {
-  id: string;
-  name: string;
-  accessToken: string;
-  pictureUrl: string | null;
-  instagram: { id: string; username: string | null; name: string | null; pictureUrl: string | null } | null;
-};
+export type GrantedAccount = { externalId: string; name: string; username: string | null; avatar: string | null; token: string; expiresAt: string | null };
 
-type AccountsResponse = {
-  data?: {
-    id: string;
-    name: string;
-    access_token?: string;
-    picture?: { data?: { url?: string } };
-    instagram_business_account?: { id: string; username?: string; name?: string; profile_picture_url?: string };
-  }[];
-};
-
-/** 列出使用者授權管理的粉專，以及各粉專綁定的 Instagram 專業帳號 */
-export async function listManagedPages(userToken: string): Promise<ManagedPage[]> {
-  const res = await graphRequest<AccountsResponse>("GET", "/me/accounts", userToken, undefined, {
-    fields: "id,name,access_token,picture{url},instagram_business_account{id,username,name,profile_picture_url}",
-    limit: "100",
-  });
-  if (!res.ok) return [];
-  return (res.data.data ?? [])
-    .filter((p) => p.access_token)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      accessToken: p.access_token!,
-      pictureUrl: p.picture?.data?.url ?? null,
-      instagram: p.instagram_business_account
-        ? {
-            id: p.instagram_business_account.id,
-            username: p.instagram_business_account.username ?? null,
-            name: p.instagram_business_account.name ?? null,
-            pictureUrl: p.instagram_business_account.profile_picture_url ?? null,
-          }
-        : null,
-    }));
+/** 商家授權了哪些帳號。讀取失敗時回傳 null，和「一個都沒選」分開。 */
+export async function listAccounts(platform: Platform, user: UserToken): Promise<GrantedAccount[] | null> {
+  if (platform === "instagram") {
+    const res = await graphRequest<{ data?: { id: string; username?: string }[] }>("GET", "/me/assigned_instagram_accounts", user.token, undefined, { fields: "id,username", limit: "100" });
+    if (!res.ok) return null;
+    return (res.data.data ?? []).map((a) => ({ externalId: a.id, name: a.username ?? "Instagram", username: a.username ?? null, avatar: null, token: user.token, expiresAt: user.expiresAt }));
+  }
+  type Page = { id: string; name: string; access_token?: string; picture?: { data?: { url?: string } } };
+  const res = await graphRequest<{ data?: Page[] }>("GET", "/me/accounts", user.token, undefined, { fields: "id,name,access_token,picture{url}", limit: "100" });
+  if (!res.ok) return null;
+  return (res.data.data ?? []).flatMap((p) => (p.access_token ? [{ externalId: p.id, name: p.name, username: null, avatar: p.picture?.data?.url ?? null, token: p.access_token, expiresAt: null }] : []));
 }
 
-/** 讓粉專把留言與訊息事件送到這個 App 的 Webhook */
-export function subscribePage(pageId: string, pageToken: string): Promise<GraphResult<{ success?: boolean }>> {
-  return graphRequest("POST", `/${pageId}/subscribed_apps`, pageToken, undefined, {
-    subscribed_fields: PAGE_SUBSCRIBED_FIELDS.join(","),
-  });
-}
+/** 讓這個帳號的留言與訊息送到我們的 Webhook */
+export const subscribeAccount = (platform: Platform, id: string, token: string): Promise<GraphResult<{ success?: boolean }>> =>
+  graphRequest("POST", `/${id}/subscribed_apps`, token, undefined, { subscribed_fields: SUBSCRIBED_FIELDS[platform] });
 
-export function unsubscribePage(pageId: string, pageToken: string): Promise<GraphResult<{ success?: boolean }>> {
-  return graphRequest("DELETE", `/${pageId}/subscribed_apps`, pageToken);
-}
+export const unsubscribeAccount = (id: string, token: string): Promise<GraphResult<{ success?: boolean }>> => graphRequest("DELETE", `/${id}/subscribed_apps`, token);

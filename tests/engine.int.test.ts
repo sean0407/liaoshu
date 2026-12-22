@@ -79,7 +79,7 @@ afterAll(async () => {
   for (const id of createdUsers) await removeUser(id);
 });
 
-describe("留言活動（Instagram 模擬帳號）", () => {
+describe("留言回覆（Instagram 模擬帳號）", () => {
   it("追蹤後領取：留言 → 公開回覆＋一則私訊 → 點按鈕 → 依追蹤狀態分支", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
     const flowId = await createFlow(a, "follow-gate");
@@ -521,7 +521,7 @@ describe("事件重試", () => {
     // 模擬「處理完但狀態沒寫成功」：狀態與原始內容都還是處理前的樣子，再處理一次
     await admin.from("webhook_events").update({ status: "failed", payload: events[0] as never }).eq("id", eventId);
     const again = await processEvent(admin, eventId);
-    expect(again).toMatchObject({ status: "ignored", reason: "這位顧客已經觸發過這個活動" });
+    expect(again).toMatchObject({ status: "processed", reason: "這則留言已經回覆過" });
 
     const { data: contact } = await admin.from("contacts").select("id").eq("channel_id", channel.id).eq("external_user_id", "u_retry").single();
     const { data: rows } = await admin.from("messages").select("direction, kind").eq("contact_id", contact!.id);
@@ -865,7 +865,7 @@ describe("處理中斷與舊資料", () => {
 
     // 同一位顧客的另一則留言：觸發紀錄已完成，照常擋下
     const other = await ingestAndProcess(admin, parseWebhook(simulateComment(channel, user, { postId: "p", text: "again" })));
-    expect(other[0]).toMatchObject({ status: "ignored", reason: "這位顧客已經觸發過這個活動" });
+    expect(other[0]).toMatchObject({ status: "ignored", reason: "這位粉絲在這篇貼文已經回覆過了" });
   });
 
   it("更早的訊息還在保留中時，較新的訊息先等它，不插隊；保留太久的不用等", async () => {

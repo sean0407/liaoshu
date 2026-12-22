@@ -97,7 +97,25 @@ export async function seedHeavyWorkspace() {
     await db.query("alter table public.activity_pages enable trigger activity_pages_guard");
     await db.query("commit");
     await db.query("select public.draw_winners($1, $2, $3, $4, null)", [ws, draw, randomUUID(), userId]);
+    // 留言後私訊活動頁，加上各種處理結果的留言
+    const pageCampaign = await insert("public.campaigns", {
+      workspace_id: ws, channel_id: channel, name: `${LONG} 私訊活動頁`, status: "active", page_id: pages.claim.id, dm_text: LONG.repeat(3), post_scope: "specific", post_ids: ["post-1", WORD],
+      match_mode: "any", keywords: [], public_replies: [LONG],
+    });
+    for (let i = 0; i < 40; i++) {
+      const comment = { workspace_id: ws, channel_id: channel, contact_id: contacts[i % 30], campaign_id: i % 4 ? pageCampaign : null };
+      const result = ["handled", "handled", "skipped", "failed"][i % 4];
+      await insert("public.messages", {
+        ...comment, direction: "in", kind: "comment", body: i % 5 ? `${LONG}。`.repeat((i % 4) + 1) : WORD.repeat(2), source: "user", status: "received", external_id: `log_${ws}_${i}`,
+        payload: { comment_id: `log_${ws}_${i}`, post_id: "post-1" }, result, result_note: result === "skipped" ? "這位粉絲在這篇貼文已經回覆過了" : null, created_at: new Date(Date.now() - i * 60_000),
+      });
+      if (result !== "handled") continue;
+      for (const [kind, status, error] of [["public_reply", "sent", null], ["private_reply", i % 3 ? "sent" : "failed", i % 3 ? null : `(#10) ${WORD} ${LONG}`]] as const) {
+        await insert("public.messages", { ...comment, direction: "out", kind, body: LONG, source: "campaign", status, error, payload: { comment_id: `log_${ws}_${i}` } });
+      }
+    }
+    await db.query("update public.contacts set person_id = (select id from public.people where workspace_id = $1 order by first_reachable_at desc limit 1) where id = any($2)", [ws, contacts.slice(0, 3)]);
     const openDraw = await page("openDraw", "進行中的抽獎活動名稱也可以很長很長很長", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { ends_at: soon });
-    return { userId, ws, contacts, flows, campaigns, pages, draw, openDraw };
+    return { userId, ws, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
   });
 }

@@ -62,7 +62,7 @@ async function Content({ params }: { params: PageProps<"/app/contacts/[id]">["pa
         }
       />
 
-      <div className="grid gap-6 md:grid-cols-[20rem_minmax(0,1fr)] md:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[20rem_minmax(0,1fr)] md:items-start">
         <section className="panel p-5" aria-labelledby="contact-profile-title">
           <h2 id="contact-profile-title" className="section-title">
             顧客資料

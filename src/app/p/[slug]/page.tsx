@@ -6,6 +6,8 @@ import { PageChat, FanShell } from "@/components/pages/page-chat";
 import { fanText } from "@/i18n/fan";
 import { getPublicPage } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/db/client";
+import { claimedContact } from "@/lib/pages/contact-link";
+import { fromCookie } from "@/lib/session-cookie";
 
 // 粉絲打開的活動頁。草稿與不存在的網址要回 404，所以這一頁不能放 loading 或 Suspense：
 // 畫面開始傳送後，狀態碼就固定是 200 了。scripts/smoke.mjs 會檢查。
@@ -26,7 +28,11 @@ export default async function ActivityPage({ params }: PageProps<"/p/[slug]">) {
   const found = await load((await params).slug);
   if (!found) notFound();
   const { page, open } = found;
-  if (open) return <PageChat page={page} />;
+  if (open) {
+    // 從留言後的私訊來過的瀏覽器才需要查
+    const linked = await claimedContact(adminDb(), page.slug, await fromCookie.read()).catch(() => null);
+    return <PageChat page={page} linked={linked?.platform} />;
+  }
   const text = fanText(page.locale);
   return (
     <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title}>

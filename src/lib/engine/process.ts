@@ -15,6 +15,9 @@ import {
 import { decodePayload, parseFlowDefinition, parseFlowState, usesFollowerCheck, type FlowDefinition } from "../flow/types";
 import { fetchProfile, type Profile } from "../meta/client";
 import { dedupeKey, type CommentEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
+import { fanText } from "@/i18n/fan";
+import { pageUrl } from "../pages/contact-link";
+import { readLocale } from "../pages/types";
 import { getPlan, SIMULATED_AI_MONTHLY } from "../plans";
 import type { Db } from "../db/client";
 import { hasRoom } from "../subrequests";
@@ -37,6 +40,8 @@ export type Outcome = {
   status: "processed" | "ignored" | "failed" | "skipped";
   reason?: string;
   contactId?: string;
+  /** 這則留言符合的留言自動回覆（顯示在留言紀錄） */
+  campaignId?: string;
 };
 
 type ChannelRow = {
@@ -132,24 +137,15 @@ export async function processEvent(db: Db, eventId: string, deps: EngineDeps = {
   let outcome: Outcome;
   try {
     outcome = await handle(db, row.payload as unknown as InboundEvent, deps);
-    const finish = () =>
-      db
-        .from("webhook_events")
-        .update({
-          status: outcome.status === "processed" ? "processed" : "ignored",
-          error: outcome.reason ?? null,
-          processed_at: new Date().toISOString(),
-          // 處理完就不再需要原始內容（含留言與私訊全文），只留去重用的紀錄。
-          payload: {},
-        })
-        .eq("id", row.id);
+    const finish = () => finishEvent(db, row.id, outcome);
     // 狀態沒寫成功就再寫一次。還是失敗的話事件會停在處理中，5 分鐘後由排程重新領取；
     // 重跑時留言靠觸發紀錄、私訊靠「這則已回覆過」的檢查，不會重複回覆。
     if ((await finish()).error) await finish();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await db.from("webhook_events").update({ status: "failed", error: message.slice(0, 500) }).eq("id", row.id);
-    return { status: "failed", reason: message };
+    const failed: Outcome = { status: "failed", reason: message.slice(0, 500) };
+    await finishEvent(db, row.id, failed);
+    return failed;
   }
 
   if (outcome.contactId) {
@@ -161,6 +157,18 @@ export async function processEvent(db: Db, eventId: string, deps: EngineDeps = {
   }
   return outcome;
 }
+
+/** 寫回事件的結果；如果是留言，同時記在那則留言上，商家在留言紀錄看得到。 */
+const finishEvent = (db: Db, eventId: string, outcome: Outcome) =>
+  db.rpc("finish_webhook_event", {
+    p_event: eventId,
+    p_status: outcome.status,
+    // 產生的型別把參數標成必填，實際上資料庫函式接受 null。
+    p_error: (outcome.reason ?? null) as string,
+    p_campaign: (outcome.campaignId ?? null) as string,
+    // 只有「沒有回覆」的原因是寫給商家看的，其他是除錯用的訊息。
+    p_note: (outcome.status === "ignored" ? (outcome.reason ?? null) : null) as string,
+  });
 
 async function handle(db: Db, event: InboundEvent, deps: EngineDeps): Promise<Outcome> {
   const { data: channel } = await db
@@ -226,6 +234,8 @@ type QueueItem = {
   source: "campaign" | "flow" | "ai" | "system";
   campaignId?: string | null;
   commentId?: string;
+  /** 私訊裡的按鈕要連到哪個活動頁；送出時才換成這個人專屬的一次性連結 */
+  page?: { id: string; slug: string };
 };
 
 /**
@@ -252,6 +262,7 @@ async function queue(
     payload: json({
       ...(item.commentId ? { comment_id: item.commentId } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(item.page ? { page: item.page } : {}),
       ...(item.message.buttons.length > 0 ? { buttons: item.message.buttons } : {}),
       ...(item.message.quickReplies.length > 0 ? { quick_replies: item.message.quickReplies } : {}),
     }),
@@ -415,7 +426,7 @@ async function handleComment(
   const { data: campaigns } = await db
     .from("campaigns")
     .select(
-      "id, post_scope, post_ids, match_mode, keywords, exclude_keywords, min_mentions, starts_at, ends_at, created_at, public_reply_enabled, public_replies, flow_id, once_per_user",
+      "id, post_scope, post_ids, match_mode, keywords, exclude_keywords, min_mentions, starts_at, ends_at, created_at, public_reply_enabled, public_replies, flow_id, once_per_user, page_id, dm_text, page:activity_pages!campaigns_page_fk (id, slug, title, locale, status, ends_at)",
     )
     .eq("channel_id", channel.id)
     .eq("workspace_id", channel.workspace_id)
@@ -425,7 +436,12 @@ async function handleComment(
     postId: event.postId,
     now,
   });
-  if (!campaign) return ignored("沒有符合的活動", contact.id);
+  if (!campaign) return ignored("沒有符合的留言自動回覆", contact.id);
+  const skip = (reason: string): Outcome => ({ ...ignored(reason, contact.id), campaignId: campaign.id });
+  const { page } = campaign;
+  // 活動沒開的時候整個不回：公開回覆說「已私訊你」，私訊卻打不開，比沒回更糟。
+  if (campaign.page_id && (!page || page.status !== "live")) return skip("連到的活動沒有上線");
+  if (page?.ends_at && Date.parse(page.ends_at) <= now.getTime()) return skip("連到的活動已經截止");
 
   // 靠唯一鍵擋重複：同一人在同一篇貼文只觸發一次（或同一則留言只觸發一次）。
   const key = campaign.once_per_user
@@ -454,8 +470,9 @@ async function handleComment(
       .select("id, comment_id, completed_at, usage_charged")
       .eq("dedupe_key", key)
       .maybeSingle();
-    if (!existing || existing.completed_at !== null || existing.comment_id !== event.commentId) {
-      return ignored("這位顧客已經觸發過這個活動", contact.id);
+    if (existing?.comment_id === event.commentId && existing.completed_at !== null) return { ...processed(contact.id, "這則留言已經回覆過"), campaignId: campaign.id };
+    if (!existing || existing.comment_id !== event.commentId) {
+      return skip("這位粉絲在這篇貼文已經回覆過了");
     }
     hit = existing;
   }
@@ -489,7 +506,7 @@ async function handleComment(
       consumed = await consumeUsage(db, channel.workspace_id, "trigger_live", plan.monthlyTriggers, now, usageKey);
       if (!consumed) {
         await undo();
-        return ignored("本月留言觸發次數已達方案上限", contact.id);
+        return skip("本月留言觸發次數已達方案上限");
       }
       await db.from("campaign_hits").update({ usage_charged: true }).eq("id", hitId);
     }
@@ -516,7 +533,26 @@ async function handleComment(
       }
     }
 
-    if (campaign.flow_id) {
+    if (page) {
+      const { dm } = fanText(readLocale(page.locale));
+      const text = (campaign.dm_text && fillVariables(campaign.dm_text, toView(contact))) || dm.body(page.title);
+      await queue(
+        db,
+        batch,
+        contact,
+        [
+          {
+            kind: "private_reply",
+            message: { text, buttons: [{ type: "url", title: dm.button, url: pageUrl(page.slug) }], quickReplies: [] },
+            source: "campaign",
+            campaignId: campaign.id,
+            commentId: event.commentId,
+            page: { id: page.id, slug: page.slug },
+          },
+        ],
+        new Date(now.getTime() + 10),
+      );
+    } else if (campaign.flow_id) {
       const flow = await loadFlow(db, channel.workspace_id, campaign.flow_id);
       if (flow) {
         // 留言觸發的私訊只能送一則，之後要等顧客回應。
@@ -536,7 +572,7 @@ async function handleComment(
     await undo().catch(() => undefined);
     throw err;
   }
-  return processed(contact.id, `觸發活動 ${campaign.id}`);
+  return { ...processed(contact.id, `觸發活動 ${campaign.id}`), campaignId: campaign.id };
 }
 
 // ───────────────────────── 私訊與按鈕 ─────────────────────────
@@ -823,12 +859,14 @@ export async function retryPendingEvents(db: Db, deps: EngineDeps = {}): Promise
     .order("created_at", { ascending: true })
     .limit(50);
   // 重試次數用完、又停在處理中的事件不會再被領取，標成失敗留下紀錄。
-  await db
+  const { data: stuck } = await db
     .from("webhook_events")
-    .update({ status: "failed", error: "重試次數已達上限" })
+    .select("id")
     .eq("status", "processing")
     .gte("attempts", 5)
-    .lt("claimed_at", new Date(Date.now() - 5 * 60_000).toISOString());
+    .lt("claimed_at", new Date(Date.now() - 5 * 60_000).toISOString())
+    .limit(10);
+  for (const event of stuck ?? []) if (hasRoom(1)) await finishEvent(db, event.id, { status: "failed", reason: "重試次數已達上限" });
 
   return processEvents(db, (rows ?? []).map((row) => row.id), deps);
 }

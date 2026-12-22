@@ -372,7 +372,7 @@ describe("資料庫憑證與權限", () => {
   it("沒登入的角色沒有任何權限；登入者能呼叫的函式只有列出來的這些；每個表格都有 RLS", async () => {
     await sql(async (db) => {
       const tables = await db.query(`
-        select c.relname, c.relrowsecurity as rls, has_table_privilege('authenticated', c.oid, 'truncate, references, trigger') as unsafe,
+        select c.relname, c.relrowsecurity or (c.relkind = 'v' and coalesce('security_invoker=true' = any (c.reloptions), false)) as rls, has_table_privilege('authenticated', c.oid, 'truncate, references, trigger') as unsafe,
           has_table_privilege('anonymous', c.oid, 'select, insert, update, delete, truncate') or has_any_column_privilege('anonymous', c.oid, 'select, insert, update') as visitor
         from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p')`);
       expect(tables.rows.length).toBeGreaterThan(15);

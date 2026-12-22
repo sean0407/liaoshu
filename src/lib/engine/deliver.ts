@@ -4,6 +4,7 @@ import type { OutMessage } from "../flow/runner";
 import { sendOutgoing, type Outgoing } from "../meta/client";
 import type { Platform } from "../meta/webhook";
 import type { Db } from "../db/client";
+import { personalPageUrl } from "../pages/contact-link";
 import { hasRoom } from "../subrequests";
 
 // 發送佇列：把 messages 裡 status = queued 的訊息送出去。
@@ -13,6 +14,7 @@ const MAX_ATTEMPTS = 3;
 
 type QueuedRow = {
   id: string;
+  workspace_id: string;
   channel_id: string;
   contact_id: string;
   kind: string;
@@ -21,9 +23,9 @@ type QueuedRow = {
   attempts: number;
 };
 
-type ChannelInfo = { id: string; platform: Platform; mode: string; token: string | null };
+type ChannelInfo = { id: string; platform: Platform; mode: string; externalId: string; token: string | null };
 
-function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"] } {
+function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"]; page?: { id: string; slug: string } } {
   return typeof row.payload === "object" && row.payload !== null ? (row.payload as Record<string, never>) : {};
 }
 
@@ -47,12 +49,12 @@ function toOutgoing(row: QueuedRow, recipientId: string): Outgoing | null {
 async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | null> {
   const { data: channel } = await db
     .from("channels")
-    .select("id, platform, mode, status")
+    .select("id, platform, mode, status, external_id")
     .eq("id", channelId)
     .maybeSingle();
   if (!channel || channel.status !== "connected") return null;
   if (channel.mode === "simulated") {
-    return { id: channel.id, platform: channel.platform as Platform, mode: channel.mode, token: null };
+    return { id: channel.id, platform: channel.platform as Platform, mode: channel.mode, externalId: channel.external_id, token: null };
   }
   const { data: secret } = await db
     .from("channel_secrets")
@@ -64,6 +66,7 @@ async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | nul
     id: channel.id,
     platform: channel.platform as Platform,
     mode: channel.mode,
+    externalId: channel.external_id,
     token: decryptSecret(secret.access_token_enc),
   };
 }
@@ -75,8 +78,8 @@ const RETRY_AFTER_MS = 2 * 60 * 1000;
 
 /** 一次呼叫最多送幾則（避免單次請求跑太久，剩下的由排程補送） */
 const MAX_PER_CALL = 30;
-/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
-const MESSAGE_COST = 7;
+/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、建立一次性連結、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
+const MESSAGE_COST = 8;
 
 /**
  * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
@@ -139,7 +142,14 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
       continue;
     }
 
-    const result = await sendOutgoing(channel.platform, channel.token, outgoing);
+    // 對話紀錄裡留的是一般網址，商家點了不會把粉絲的一次性連結用掉。
+    const { page } = payloadOf(row);
+    if (page && outgoing.kind === "private_reply") {
+      const url = await personalPageUrl(db, { workspace_id: row.workspace_id, contact_id: row.contact_id }, page);
+      outgoing.message.buttons = outgoing.message.buttons.map((button) => (button.type === "url" ? { ...button, url } : button));
+    }
+
+    const result = await sendOutgoing(channel, channel.token, outgoing);
     if (result.ok) {
       await db
         .from("messages")
@@ -155,10 +165,13 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     }
 
     // row.attempts 是認領時已經加 1 之後的次數。
-    const retry = result.error.transient && row.attempts < MAX_ATTEMPTS;
+    // 連線中斷時不知道對方收到沒有：公開回覆與一般私訊不自動重送，免得重複；
+    // 留言後的私訊可以重送，平台同一則留言只收一次。
+    const unsure = result.error.unsure;
+    const retry = result.error.transient && row.attempts < MAX_ATTEMPTS && (!unsure || row.kind === "private_reply");
     await db
       .from("messages")
-      .update({ status: retry ? "queued" : "failed", error: result.error.message.slice(0, 500) })
+      .update({ status: retry ? "queued" : "failed", error: unsure ? "連線中斷，不確定對方有沒有收到" : result.error.message.slice(0, 500), unsure })
       .eq("id", row.id);
     if (!retry) failed += 1;
     // 存取權杖失效或被撤銷：把帳號標成中斷，後台會提示商家重新連結。
@@ -179,7 +192,7 @@ export async function deliverStale(db: Db, olderThanSeconds = 30): Promise<numbe
   // 送到一半就中斷的訊息（開始送出超過 5 分鐘還沒有結果）標記為失敗，不自動重送以免重複。
   // 先做這一步，卡住的訊息才不會一直擋住同一位顧客後面的訊息。
   const stuck = new Date(Date.now() - STUCK_MS).toISOString();
-  const interrupted = { status: "failed", error: "發送中斷，未確認是否送達" };
+  const interrupted = { status: "failed", error: "發送中斷，不確定對方有沒有收到", unsure: true };
   await db.from("messages").update(interrupted).eq("status", "sending").lt("sending_at", stuck);
   await db.from("messages").update(interrupted).eq("status", "sending").is("sending_at", null).lt("created_at", stuck);
   // 事件處理到一半就中斷、一直沒被放行的保留訊息：從來沒送出過，直接清掉。

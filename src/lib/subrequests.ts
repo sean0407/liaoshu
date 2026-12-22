@@ -9,7 +9,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const DEFAULT_LIMIT = 45;
 const store = new AsyncLocalStorage<{ used: number; limit: number; short: boolean }>();
 
-export const withSubrequests = <T>(run: () => Promise<T>, limit = Number(process.env.SUBREQUEST_LIMIT) || DEFAULT_LIMIT): Promise<T> => store.run({ used: 0, limit, short: false }, run);
+export const subrequestLimit = () => Number(process.env.SUBREQUEST_LIMIT) || DEFAULT_LIMIT;
+
+export const withSubrequests = <T>(run: () => Promise<T>, limit = subrequestLimit()): Promise<T> => store.run({ used: 0, limit, short: false }, run);
 
 /** 每次對外連線之前呼叫 */
 export function countSubrequest() {

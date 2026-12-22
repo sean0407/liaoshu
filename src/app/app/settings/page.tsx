@@ -12,7 +12,7 @@ const orUnlimited = (value: number | null, unit: string) => (value === null ? "�
 const COMPARISON: { label: string; value: (plan: Plan) => string }[] = [
   { label: "月費", value: (plan) => (plan.priceMonthly === 0 ? "免費" : `NT$ ${number(plan.priceMonthly)}／月`) },
   { label: "可連結的真實帳號", value: (plan) => orUnlimited(plan.channels, "個") },
-  { label: "啟用中的活動", value: (plan) => orUnlimited(plan.activeCampaigns, "個") },
+  { label: "啟用中的留言回覆", value: (plan) => orUnlimited(plan.activeCampaigns, "個") },
   { label: "每月留言觸發", value: (plan) => orUnlimited(plan.monthlyTriggers, "次") },
   { label: "每月 AI 回覆", value: (plan) => `${number(plan.monthlyAiReplies)} 則` },
 ];

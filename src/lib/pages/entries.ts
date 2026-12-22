@@ -10,7 +10,8 @@ import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
 import type { Db } from "../db/client";
 import { allow, ipBucket, limitKey, takeAll } from "../rate-limit";
-import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
+import { claimedContact, purgeLinks } from "./contact-link";
+import { emailKey, PLATFORM_NAME, giftSchema, pageContentSchema, readLocale, resolveAnswers, toPublicPage, type PageContent, type PublicPage } from "./types";
 
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。
@@ -70,6 +71,8 @@ export type EntryInput = {
   consent: boolean;
   /** 隱藏欄位，只有機器人會填 */
   website: string;
+  /** 從留言後的私訊過來時，這個瀏覽器領走的代碼 */
+  claim?: string;
 };
 
 export type EntryDeps = { db: Db; send: SendEmail; ip: string; now?: Date };
@@ -114,6 +117,9 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
   const { organizer, giftName, thanks, kind } = page.content;
   const giftUrl = giftUrlOf(page.content);
   const token = randomBytes(32).toString("base64url");
+  const contact = await claimedContact(db, page.slug, input.claim);
+  const consent = [text.consent(organizer), text.consentDetail(organizer, BRAND.name)];
+  if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform]));
   const { data: entry, error: insertError } = await db
     .from("page_entries")
     .insert({
@@ -123,7 +129,8 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
       email_key: key,
       answers: resolved.answers,
       tags: [...new Set([...page.tags, ...resolved.tags])],
-      consent_text: `${text.consent(organizer)}\n${text.consentDetail(organizer, BRAND.name)}`,
+      consent_text: consent.join("\n"),
+      contact_id: contact?.contactId ?? null,
       token_hash: hashToken(token),
       gift: { giftName, thanks, giftUrl },
     })
@@ -212,6 +219,7 @@ export async function purgePageLeftovers(db: Db, now = new Date()): Promise<numb
   const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
   const entries = await db.from("page_entries").delete({ count: "exact" }).is("confirmed_at", null).lt("created_at", daysAgo(7));
   if (entries.error) throw new Error(entries.error.message);
+  await purgeLinks(db, now);
   const limits = await db.rpc("purge_rate_limits");
   if (limits.error) throw new Error(limits.error.message);
   return entries.count ?? 0;

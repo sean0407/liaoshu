@@ -9,6 +9,9 @@ const name = (value: string) => (production ? `__Host-${value}` : value);
 const SESSION = name("session");
 const BROWSER = name("signup");
 
+/** 從留言後的私訊打開活動頁時領走的代碼，只在那個活動的網址下送出，所以不能用 __Host- */
+const FROM = production ? "__Secure-from" : "from";
+
 const options = { httpOnly: true, secure: production, sameSite: "lax", path: "/" } as const;
 
 export const sessionCookie = {
@@ -22,4 +25,9 @@ export const browserCookie = {
   read: async () => (await cookies()).get(BROWSER)?.value,
   write: async (token: string) => void (await cookies()).set(BROWSER, token, { ...options, maxAge: 2 * 86400 }),
   clear: async () => void (await cookies()).delete({ name: BROWSER, ...options }),
+};
+
+export const fromCookie = {
+  read: async () => (await cookies()).get(FROM)?.value,
+  write: async (slug: string, claim: string) => void (await cookies()).set(FROM, claim, { ...options, path: `/p/${slug}`, maxAge: 7 * 86400 }),
 };

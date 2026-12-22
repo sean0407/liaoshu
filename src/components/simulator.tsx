@@ -11,7 +11,7 @@ import {
   simSetFollowerAction,
   type SimThread,
 } from "@/app/actions/simulator";
-import { SIM_USERS, type SimUserId } from "@/lib/sim-users";
+import { SIM_POSTS, SIM_USERS, type SimUserId } from "@/lib/sim-users";
 import type { ThreadButton, ThreadQuickReply } from "@/lib/thread";
 import { platformLabel } from "./page";
 import { MessageBubble } from "./thread";
@@ -21,13 +21,12 @@ import { MessageBubble } from "./thread";
 
 export type SimChannelOption = { id: string; name: string; platform: string };
 
-const POSTS = ["post-1", "post-2", "post-3"];
 const EMPTY: SimThread = { contact: null, messages: [], note: null };
 
 export function Simulator({ channels }: { channels: SimChannelOption[] }) {
   const [channelId, setChannelId] = useState(channels[0].id);
   const [userId, setUserId] = useState<SimUserId>(SIM_USERS[0].id);
-  const [postId, setPostId] = useState(POSTS[0]);
+  const [postId, setPostId] = useState(SIM_POSTS[0]);
   const [comment, setComment] = useState("");
   const [dm, setDm] = useState("");
   const [thread, setThread] = useState<SimThread>(EMPTY);
@@ -182,7 +181,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
         <p className="faint text-[0.84rem]">
           只有
           <Link href="/app/campaigns" className="underline underline-offset-2">
-            啟用中的活動
+            啟用中的留言回覆
           </Link>
           會被觸發。開啟「每人只觸發一次」時，同一位顧客在同一篇貼文再留言不會重複回覆，換貼文或清除紀錄可以再測。
         </p>
@@ -199,7 +198,7 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
         <div ref={scroller} className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
           {thread.messages.length === 0 ? (
             <p className="muted py-10 text-center">
-              還沒有任何互動。在下方用顧客的身分留言（例如活動設定的關鍵字），看看會收到什麼。
+              還沒有任何互動。在下方用顧客的身分留言（例如你設定的關鍵字），看看會收到什麼。
             </p>
           ) : (
             thread.messages.map((message) => (
@@ -235,9 +234,9 @@ export function Simulator({ channels }: { channels: SimChannelOption[] }) {
                 貼文
               </label>
               <select id="sim-post" className="field w-auto shrink-0" value={postId} onChange={(e) => setPostId(e.target.value)}>
-                {POSTS.map((p) => (
+                {SIM_POSTS.map((p, i) => (
                   <option key={p} value={p}>
-                    {p}
+                    模擬貼文 {i + 1}
                   </option>
                 ))}
               </select>

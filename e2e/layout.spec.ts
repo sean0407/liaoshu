@@ -18,6 +18,8 @@ const MEMBER: [name: string, path: (s: Seed) => string][] = [
   ["fans", () => "/app/fans"],
   ["campaigns", () => "/app/campaigns"],
   ["campaign-new", () => "/app/campaigns/new"],
+  ["comments", () => "/app/campaigns/comments"],
+  ["campaign-page", (s) => `/app/campaigns/${s.pageCampaign}`],
   ["campaign", (s) => `/app/campaigns/${s.campaigns[1]}`],
   ["flows", () => "/app/flows"],
   ["flow", (s) => `/app/flows/${s.flows[1]}`],

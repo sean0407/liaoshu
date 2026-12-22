@@ -48,7 +48,7 @@ async function FlowList({ searchParams }: { searchParams: PageProps<"/app/flows"
                     </Link>
                   </td>
                   <td className="tabular-nums">{parseFlowDefinition(flow.definition).nodes.length}</td>
-                  <td className="muted">{usage.get(flow.id) ? `${usage.get(flow.id)} 個活動或規則` : "尚未使用"}</td>
+                  <td className="muted">{usage.get(flow.id) ? `${usage.get(flow.id)} 組回覆或規則` : "尚未使用"}</td>
                   <td className="muted whitespace-nowrap">{formatDateTime(flow.updated_at)}</td>
                 </tr>
               ))}
@@ -65,7 +65,7 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
     <>
       <PageHeader
         title="私訊流程"
-        description="流程決定私訊的內容與順序：先說什麼、給什麼按鈕、要不要收集 Email、什麼時候轉真人。留言活動與私訊規則都會用到。"
+        description="流程決定私訊的內容與順序：先說什麼、給什麼按鈕、要不要收集 Email、什麼時候轉真人。留言回覆與私訊規則都會用到。"
       />
       <Suspense fallback={<PageSkeleton rows={3} />}>
         <FlowList searchParams={props.searchParams} />

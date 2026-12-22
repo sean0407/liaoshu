@@ -75,7 +75,7 @@ async function Content() {
   const steps = [
     { done: channels > 0, label: "加入一個社群帳號", hint: "還沒開通真實帳號時，先用模擬帳號。", href: "/app/channels" },
     { done: flows > 0, label: "建立私訊流程", hint: "從範本開始，改成自己的文字與連結。", href: "/app/flows" },
-    { done: activeCampaigns > 0, label: "建立並啟用留言活動", hint: "設定口令、公開回覆與要送出的私訊流程。", href: "/app/campaigns" },
+    { done: activeCampaigns > 0, label: "建立並啟用留言回覆", hint: "設定口令、公開回覆與要送出的私訊流程。", href: "/app/campaigns" },
     { done: triggers > 0, label: "到模擬測試留一則言", hint: "扮演顧客留言，看看實際會收到什麼。", href: "/app/simulator" },
   ];
   const setupDone = steps.every((s) => s.done);
@@ -166,7 +166,7 @@ async function Content() {
           <h2 className="section-title mb-2">最近觸發的留言</h2>
           <div className="panel relative overflow-x-auto">
             {recent.length === 0 ? (
-              <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有留言觸發活動。</p>
+              <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有回覆過留言。</p>
             ) : (
               <table className="table">
                 <tbody>
@@ -193,7 +193,7 @@ async function Content() {
           <h2 className="section-title mb-2">本月用量（{ctx.plan.name}）</h2>
           <div className="panel space-y-4 p-5">
             <Usage label="留言觸發" used={usage.triggerLive} limit={ctx.plan.monthlyTriggers} />
-            <Usage label="啟用中的活動" used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
+            <Usage label="啟用中的留言回覆" used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
             <Usage label="AI 回覆" used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
             <Link href="/app/settings" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
               查看方案

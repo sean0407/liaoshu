@@ -5,6 +5,11 @@ import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { cleanKeywords } from "@/lib/engine/match";
 import { adminDb } from "@/lib/db/client";
+import { deliverQueued } from "@/lib/engine/deliver";
+import { processEvent } from "@/lib/engine/process";
+import { recentPosts, type Post } from "@/lib/meta/posts";
+import type { Platform } from "@/lib/meta/webhook";
+import { t } from "@/i18n/app";
 import { done, fail, type ActionState } from "./types";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -19,7 +24,7 @@ const campaignInput = z
   .object({
     id: z.string().uuid().nullable(),
     channelId: z.string().uuid("請選擇社群帳號"),
-    name: z.string().trim().min(1, "請輸入活動名稱").max(120, "名稱最多 120 字"),
+    name: z.string().trim().min(1, "請輸入名稱").max(120, "名稱最多 120 字"),
     postScope: z.enum(["all", "specific"]),
     postIds: z.array(text(100)).max(100),
     matchMode: z.enum(["any", "contains_any", "contains_all", "exact"]),
@@ -29,13 +34,16 @@ const campaignInput = z
     publicReplyEnabled: z.boolean(),
     publicReplies: z.array(text(300)).max(10),
     flowId: z.string().uuid().nullable(),
+    pageId: z.string().uuid().nullable(),
+    dmText: z.string().trim().max(500, "私訊文字最多 500 字"),
     oncePerUser: z.boolean(),
     startsAt: optionalDate,
     endsAt: optionalDate,
   })
   .superRefine((v, ctx) => {
+    if (v.pageId && v.flowId) ctx.addIssue({ code: "custom", message: "活動頁和私訊流程只能選一個。" });
     if (v.postScope === "specific" && v.postIds.length === 0) {
-      ctx.addIssue({ code: "custom", message: "選擇「指定貼文」時，請至少填一個貼文 ID。" });
+      ctx.addIssue({ code: "custom", message: "選擇「指定貼文」時，請至少選一篇貼文。" });
     }
     if (v.matchMode !== "any" && cleanKeywords(v.keywords).length === 0) {
       ctx.addIssue({ code: "custom", message: "請至少填一個觸發關鍵字，或改成「任何留言都觸發」。" });
@@ -65,6 +73,8 @@ export async function saveCampaignAction(input: CampaignInput): Promise<ActionSt
     public_reply_enabled: v.publicReplyEnabled,
     public_replies: v.publicReplies,
     flow_id: v.flowId,
+    page_id: v.pageId,
+    dm_text: v.pageId ? v.dmText : "",
     once_per_user: v.oncePerUser,
     starts_at: v.startsAt,
     ends_at: v.endsAt,
@@ -75,25 +85,27 @@ export async function saveCampaignAction(input: CampaignInput): Promise<ActionSt
     ? ctx.db.from("campaigns").update(row).eq("id", v.id).select("id")
     : ctx.db.from("campaigns").insert({ ...row, workspace_id: ctx.workspace.id }).select("id");
   const { data, error } = await query;
-  if (error || !data || data.length === 0) return fail("無法儲存活動，請確認社群帳號與流程是否還存在。");
+  if (error || !data || data.length === 0) return fail("無法儲存，請確認社群帳號、活動與流程是否還存在。");
   revalidatePath("/app/campaigns");
-  return { ok: true, message: "已儲存活動。", id: data[0].id };
+  return { ok: true, message: "已儲存。", id: data[0].id };
 }
 
 export async function setCampaignStatusAction(id: string, status: "active" | "paused"): Promise<ActionState> {
-  if (!z.string().uuid().safeParse(id).success) return fail("找不到這個活動。");
+  if (!z.string().uuid().safeParse(id).success) return fail("找不到這組回覆。");
   const ctx = await requireContext();
   const { data: campaign } = await ctx.db
     .from("campaigns")
-    .select("id, status, match_mode, keywords, public_reply_enabled, public_replies, flow_id")
+    .select("id, status, match_mode, keywords, public_reply_enabled, public_replies, flow_id, page:activity_pages!campaigns_page_fk (title, status, ends_at)")
     .eq("id", id)
     .maybeSingle();
-  if (!campaign) return fail("找不到這個活動。");
+  if (!campaign) return fail("找不到這組回覆。");
 
   if (status === "active") {
     const hasPublicReply = campaign.public_reply_enabled && campaign.public_replies.some((r) => r.trim());
-    if (!hasPublicReply && !campaign.flow_id) {
-      return fail("這個活動還沒有設定公開回覆或私訊流程，啟用後不會有任何回覆。");
+    const { page } = campaign;
+    if (!hasPublicReply && !campaign.flow_id && !page) return fail("還沒有設定公開回覆或私訊，啟用後不會有任何回覆。");
+    if (page && (page.status !== "live" || (page.ends_at && Date.parse(page.ends_at) <= Date.now()))) {
+      return fail(`「${page.title}」還沒有上線或已經截止。先把活動上線，再啟用這組回覆。`);
     }
     if (campaign.match_mode !== "any" && cleanKeywords(campaign.keywords).length === 0) {
       return fail("請先設定觸發關鍵字。");
@@ -110,9 +122,9 @@ export async function setCampaignStatusAction(id: string, status: "active" | "pa
       // 產生的型別把參數標成必填的 number，實際上資料庫函式接受 null（不限）。
       p_limit: ctx.plan.activeCampaigns as number,
     });
-    if (error) return fail("無法更新活動狀態，請稍後再試。");
+    if (error) return fail("無法更新狀態，請稍後再試。");
     if (activated !== true) {
-      return fail(`${ctx.plan.name}最多同時啟用 ${ctx.plan.activeCampaigns} 個活動。請先暫停其他活動，或升級方案。`);
+      return fail(`${ctx.plan.name}最多同時啟用 ${ctx.plan.activeCampaigns} 組留言回覆。請先暫停其他的，或升級方案。`);
     }
   } else {
     const { error } = await adminDb()
@@ -120,17 +132,45 @@ export async function setCampaignStatusAction(id: string, status: "active" | "pa
       .update({ status })
       .eq("id", campaign.id)
       .eq("workspace_id", ctx.workspace.id);
-    if (error) return fail("無法更新活動狀態，請稍後再試。");
+    if (error) return fail("無法更新狀態，請稍後再試。");
   }
   revalidatePath("/app/campaigns");
-  return done(status === "active" ? "活動已啟用。" : "活動已暫停。");
+  return done(status === "active" ? "已啟用。" : "已暫停。");
 }
 
 export async function deleteCampaignAction(id: string): Promise<ActionState> {
-  if (!z.string().uuid().safeParse(id).success) return fail("找不到這個活動。");
+  if (!z.string().uuid().safeParse(id).success) return fail("找不到這組回覆。");
   const ctx = await requireContext();
   const { data, error } = await ctx.db.from("campaigns").delete().eq("id", id).select("id");
-  if (error || !data || data.length === 0) return fail("無法刪除活動，請稍後再試。");
+  if (error || !data || data.length === 0) return fail("無法刪除，請稍後再試。");
   revalidatePath("/app/campaigns");
-  return done("已刪除活動。");
+  return done("已刪除。");
+}
+
+/** 編輯器挑貼文用。讀不到時回傳 null，商家還是可以自己填貼文 ID。 */
+export async function listPostsAction(channelId: string): Promise<Post[] | null> {
+  if (!z.string().uuid().safeParse(channelId).success) return null;
+  const ctx = await requireContext();
+  const { data: channel } = await ctx.db.from("channels").select("id, platform, mode, external_id").eq("id", channelId).eq("workspace_id", ctx.workspace.id).maybeSingle();
+  return channel ? recentPosts(adminDb(), { ...channel, platform: channel.platform as Platform }) : null;
+}
+
+/** 重試一則沒有回覆成功的留言。已經送出的不會再送一次。 */
+export async function retryCommentAction(messageId: string): Promise<ActionState> {
+  const text = t.comments.retryResult;
+  if (!z.string().uuid().safeParse(messageId).success) return fail(text.not_found);
+  const ctx = await requireContext();
+  const db = adminDb();
+  const { data, error } = await db.rpc("retry_comment", { p_workspace: ctx.workspace.id, p_message: messageId }).single();
+  if (error) return fail(text.error);
+  if (data.result !== "queued") return fail(text[data.result as "not_found" | "too_old" | "nothing"]);
+  try {
+    if (data.event_id) await processEvent(db, data.event_id);
+    else await deliverQueued(db, data.contact_id);
+  } catch (err) {
+    // 已經重新排隊，排程會接著送。
+    console.error("[comments] 重試沒有當下完成：", err instanceof Error ? err.message : err);
+  }
+  revalidatePath("/app/campaigns/comments");
+  return done();
 }

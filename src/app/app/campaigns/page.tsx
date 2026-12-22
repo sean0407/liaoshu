@@ -4,9 +4,10 @@ import { Suspense } from "react";
 import { setCampaignStatusAction } from "@/app/actions/campaigns";
 import { ActionButton } from "@/components/form-bits";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "留言活動" };
+export const metadata: Metadata = { title: "留言回覆" };
 
 const STATUS: Record<string, { label: string; className: string }> = {
   active: { label: "啟用中", className: "status status-on" },
@@ -20,7 +21,7 @@ async function Content() {
     ctx.db
       .from("campaigns")
       .select(
-        "id, name, status, match_mode, keywords, post_scope, public_reply_enabled, flow_id, channels (name, platform, mode), flows (name)",
+        "id, name, status, match_mode, keywords, post_scope, public_reply_enabled, flow_id, channels (name, platform, mode), flows (name), page:activity_pages!campaigns_page_fk (title)",
       )
       .order("created_at", { ascending: false })
       .limit(100),
@@ -37,13 +38,18 @@ async function Content() {
   return (
     <>
       <PageHeader
-        title="留言活動"
-        description="設定哪些留言要自動回覆：有人在貼文留下關鍵字，就公開回覆並私訊對方。"
+        title="留言回覆"
+        description="有人在貼文留下關鍵字，就公開回覆，再把活動私訊給他。"
         actions={
           (channelCount ?? 0) > 0 ? (
-            <Link href="/app/campaigns/new" className="btn btn-primary">
-              建立活動
-            </Link>
+            <>
+              <Link href="/app/campaigns/comments" className="btn">
+                {t.comments.title}
+              </Link>
+              <Link href="/app/campaigns/new" className="btn btn-primary">
+                建立留言回覆
+              </Link>
+            </>
           ) : null
         }
       />
@@ -57,14 +63,14 @@ async function Content() {
             </Link>
           }
         >
-          活動要掛在某個 Instagram 帳號或 Facebook 粉專底下。還沒有真實帳號也可以先建立模擬帳號。
+          留言回覆要用在某個 Instagram 帳號或 Facebook 粉專底下。還沒有真實帳號也可以先建立模擬帳號。
         </EmptyState>
       ) : list.length === 0 ? (
         <EmptyState
-          title="還沒有留言活動"
+          title="還沒有留言回覆"
           action={
             <Link href="/app/campaigns/new" className="btn btn-primary">
-              建立第一個活動
+              建立第一組
             </Link>
           }
         >
@@ -76,10 +82,10 @@ async function Content() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>活動</th>
+                  <th>名稱</th>
                   <th>觸發條件</th>
                   <th>回覆方式</th>
-                  <th className="text-right">已觸發</th>
+                  <th className="text-right">已回覆</th>
                   <th>狀態</th>
                   <th />
                 </tr>
@@ -87,7 +93,7 @@ async function Content() {
               <tbody>
                 {list.map((campaign, index) => {
                   const status = STATUS[campaign.status] ?? STATUS.draft;
-                  const replies = [campaign.public_reply_enabled ? "公開回覆" : null, campaign.flows ? `私訊「${campaign.flows.name}」` : null].filter(
+                  const replies = [campaign.public_reply_enabled ? "公開回覆" : null, campaign.page ? `私訊活動「${campaign.page.title}」` : campaign.flows ? `私訊流程「${campaign.flows.name}」` : null].filter(
                     Boolean,
                   );
                   return (
@@ -137,7 +143,7 @@ async function Content() {
           </section>
           <p className="faint mt-4 text-[0.84rem]">
             {ctx.plan.name}可同時啟用{" "}
-            {ctx.plan.activeCampaigns === null ? "不限數量的活動" : `${ctx.plan.activeCampaigns} 個活動`}，目前啟用 {activeCount} 個。
+            {ctx.plan.activeCampaigns === null ? "不限數量的留言回覆" : `${ctx.plan.activeCampaigns} 組留言回覆`}，目前啟用 {activeCount} 組。
           </p>
         </>
       )}

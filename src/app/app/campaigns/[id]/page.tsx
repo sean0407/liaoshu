@@ -7,7 +7,7 @@ import { PageSkeleton } from "@/components/page";
 import { requireContext } from "@/lib/auth";
 import { loadEditorOptions } from "@/lib/campaign-editor-data";
 
-export const metadata: Metadata = { title: "編輯留言活動" };
+export const metadata: Metadata = { title: "編輯留言回覆" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -17,8 +17,10 @@ const STATUS: Record<string, { label: string; className: string }> = {
   draft: { label: "草稿", className: "status" },
 };
 
-async function Content({ params }: { params: PageProps<"/app/campaigns/[id]">["params"] }) {
-  const [ctx, { id }] = await Promise.all([requireContext(), params]);
+const SAVED: Record<string, string> = { active: "已儲存並啟用。", draft: "已儲存。還沒有啟用，粉絲留言不會收到回覆。" };
+
+async function Content({ params, searchParams }: PageProps<"/app/campaigns/[id]">) {
+  const [ctx, { id }, { saved }] = await Promise.all([requireContext(), params, searchParams]);
   if (!UUID.test(id)) notFound();
 
   const [{ data: campaign }, options, { count: hits }] = await Promise.all([
@@ -42,6 +44,8 @@ async function Content({ params }: { params: PageProps<"/app/campaigns/[id]">["p
     publicReplyEnabled: campaign.public_reply_enabled,
     publicReplies: campaign.public_replies,
     flowId: campaign.flow_id,
+    pageId: campaign.page_id,
+    dmText: campaign.dm_text,
     oncePerUser: campaign.once_per_user,
     startsAt: campaign.starts_at,
     endsAt: campaign.ends_at,
@@ -52,14 +56,14 @@ async function Content({ params }: { params: PageProps<"/app/campaigns/[id]">["p
     <>
       <header className="mb-6">
         <Link href="/app/campaigns" className="muted text-[0.88rem] underline underline-offset-2">
-          回到留言活動
+          回到留言回覆
         </Link>
         <div className="mt-1 flex flex-wrap items-center gap-3">
-          <h1 className="page-title">{campaign.name}</h1>
+          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{campaign.name}</h1>
           <span className={status.className}>{status.label}</span>
         </div>
       </header>
-      <CampaignEditor initial={initial} channels={options.channels} flows={options.flows} hits={hits ?? 0} />
+      <CampaignEditor initial={initial} channels={options.channels} pages={options.pages} flows={options.flows} hits={hits ?? 0} notice={typeof saved === "string" ? SAVED[saved] : undefined} />
     </>
   );
 }
@@ -67,7 +71,7 @@ async function Content({ params }: { params: PageProps<"/app/campaigns/[id]">["p
 export default function CampaignPage(props: PageProps<"/app/campaigns/[id]">) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <Content params={props.params} />
+      <Content {...props} />
     </Suspense>
   );
 }

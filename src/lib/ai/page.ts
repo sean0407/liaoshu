@@ -80,9 +80,12 @@ const PAGE_SYSTEM = `你幫創作者和小品牌做「粉絲互動活動頁」�
 function clip(value: string, max: number): string {
   const text = value.trim();
   if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+  let cut = text.slice(0, max);
+  // 剛好切在【填：…】中間時整個拿掉，免得留下半個標記
+  const open = cut.lastIndexOf("【");
+  if (open > cut.lastIndexOf("】")) cut = cut.slice(0, open);
   const stop = Math.max(...["。", "！", "？", "\n", ". ", "! ", "? "].map((mark) => cut.lastIndexOf(mark)));
-  return (stop > max * 0.5 ? cut.slice(0, stop + 1) : cut).trim();
+  return (stop > max * 0.5 ? cut.slice(0, stop + 1) : cut).trim() || "【填：內容】";
 }
 
 export type MadePage = { title: string; locale: PageLocale; endsAt: string | null; content: PageContent };

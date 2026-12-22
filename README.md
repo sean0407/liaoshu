@@ -9,7 +9,8 @@
 | 註冊、登入、建立工作區（多租戶，資料以 RLS 隔離） | 完成 |
 | 活動頁（`/p/<代碼>`）：粉絲在手機上回答問題、留 Email、點驗證信後進粉絲名單；商家填空編輯並即時試玩 | 完成，本機的信寄到 Mailpit；正式環境填 `SMTP_URL` 與 `MAIL_FROM` 後走 SMTP，寄信服務與網域還沒申請 |
 | 粉絲名單、首頁本週新增與來源 | 完成 |
-| 留言活動：指定／全部貼文、關鍵字比對、排除字、標註人數、每人一次、多則公開回覆隨機 | 完成 |
+| 留言回覆：指定／全部貼文、關鍵字比對、排除字、標註人數、每人一次、多則公開回覆隨機 | 完成 |
+| 留言後私訊活動頁：一次性連結把留言的帳號和粉絲留下的 Email 接成同一位；留言紀錄看得到每則結果，失敗可以重試 | 完成，真實帳號待驗證 |
 | 私訊流程：訊息、按鈕、快速回覆、收集 Email／電話、條件判斷、貼標籤、轉真人 | 完成 |
 | 私訊關鍵字規則、AI 私訊回覆（依商家知識回答，答不了轉真人） | 完成 |
 | 顧客名單、標籤、CSV 匯出、收件匣（真人接手） | 完成 |
@@ -78,7 +79,7 @@ Meta Webhook ─┐
 - `worker.mjs`：Cloudflare Workers 的進入點，網頁與排程都從這裡進來。
 - `src/lib/email/send.ts`：寄信的唯一出口（正式用 Cloudflare 寄信或 SMTP、本機用 Mailpit）。沒設定好時活動不能上線。
 - `src/lib/meta/`：Webhook 驗簽與解析、訊息格式轉換、Graph API 呼叫、OAuth。
-- `src/lib/engine/`：`match.ts` 關鍵字比對、`process.ts` 事件處理（留言活動、私訊規則、流程、AI）、`deliver.ts` 送出佇列。
+- `src/lib/engine/`：`match.ts` 關鍵字比對、`process.ts` 事件處理（留言回覆、私訊規則、流程、AI）、`deliver.ts` 送出佇列。
 - `src/lib/flow/`：流程資料格式（`types.ts`）、執行器（`runner.ts`）、內建範本（`templates.ts`）。
 - `src/lib/ai/claude.ts`：呼叫 Claude 的唯一入口。先在資料庫預留最壞情況的費用，超過全平台每月上限（`AI_MONTHLY_LIMIT_USD`，預設 50 美元）就不呼叫；完成後改記實際費用。
 - `src/lib/ai/page.ts`：一句話做活動、請 AI 改一段字（`claude-sonnet-5-5`）。`tests/real-ai.test.ts` 會用真的 Claude 做 10 種需求，要花錢，平常不跑。

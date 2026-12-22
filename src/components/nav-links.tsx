@@ -10,7 +10,7 @@ const ITEMS = [
   { href: "/app/pages", label: t.nav.pages },
   { href: "/app/fans", label: t.nav.fans },
   { href: "/app/inbox", label: t.nav.inbox },
-  { href: "/app/campaigns", label: "留言活動" },
+  { href: "/app/campaigns", label: "留言回覆" },
   { href: "/app/flows", label: "私訊流程" },
   { href: "/app/dm", label: "私訊規則與 AI" },
   { href: "/app/contacts", label: t.nav.contacts },

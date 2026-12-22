@@ -5,10 +5,10 @@ import { Suspense } from "react";
 import { deleteFanAction } from "@/app/actions/pages";
 import { ActionButton } from "@/components/form-bits";
 import { pageInstead, Pager } from "@/components/pager";
-import { EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
+import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
-import { isUuid, readPage, readParam } from "@/lib/contact-list";
+import { contactName, isUuid, readPage, readParam } from "@/lib/contact-list";
 import { FANS_PER_PAGE, listFans } from "@/lib/pages/lists";
 import type { Answer } from "@/lib/pages/types";
 
@@ -120,6 +120,15 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
                     {fan.display_name && email ? `${email}　` : ""}
                     {formatDateTime(fan.first_reachable_at)}　{text.from(fan.source?.title ?? t.home.deletedPage)}
                   </p>
+                  {fan.contacts.length > 0 ? (
+                    <p className="mt-0.5 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
+                      {fan.contacts.map((contact) => (
+                        <Link key={contact.id} href={`/app/inbox?c=${contact.id}`} className="min-w-0 text-jade-deep underline underline-offset-2">
+                          {platformLabel(contact.channels?.platform ?? "")}：{contactName(contact)}
+                        </Link>
+                      ))}
+                    </p>
+                  ) : null}
                   {fan.tags.length > 0 ? (
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {fan.tags.map((name) => (

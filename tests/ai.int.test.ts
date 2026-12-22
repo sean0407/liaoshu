@@ -111,20 +111,28 @@ describe("AI 費用總閘", () => {
     expect(await spent()).toBeLessThanOrEqual(50_000);
   });
 
+  it("做活動與改字用到七成就停，剩下的留給私訊自動回覆", async () => {
+    vi.stubEnv("AI_MONTHLY_LIMIT_USD", "0.1");
+    await admin.from("ai_budget").insert({ month: month.value, spent_microusd: 65_000 });
+    for (const feature of ["page", "rewrite"] as const) expect(await askClaude(caller(), request({ feature }))).toEqual({ ok: false, reason: "budget" });
+    expect((await askClaude(caller(), request({ feature: "reply" }))).ok).toBe(true);
+  });
+
   it("用到八成時通知平台管理員，一個月只通知一次；寄失敗下次再試", async () => {
     await admin.from("platform_admins").insert({ user_id: a.userId });
     vi.stubEnv("AI_MONTHLY_LIMIT_USD", "0.1");
     answer = () => ({ text: "好", usage: { input_tokens: 0, output_tokens: 4100 } });
     const mine = () => mail.sent.filter((m) => m.to === a.email);
-    await askClaude(caller(), request());
+    const ask = () => askClaude(caller(), request({ feature: "reply" }));
+    await ask();
     expect(mine()).toHaveLength(0);
     mail.broken = true;
-    await askClaude(caller(), request());
+    await ask();
     mail.broken = false;
     expect(mine()).toHaveLength(0);
     answer = () => ({ text: "好", usage: { input_tokens: 0, output_tokens: 1 } });
-    await askClaude(caller(), request());
-    await askClaude(caller(), request());
+    await ask();
+    await ask();
     expect(mine()).toHaveLength(1);
     expect(mine()[0].text).toContain("https://liaoshu.test/admin");
     await admin.from("platform_admins").delete().eq("user_id", a.userId);
@@ -213,7 +221,33 @@ describe("一句話做活動", () => {
     expect(pageContentSchema.parse((await load(id!)).content).thanks).toBe("點下面的按鈕就能打開筆記。");
   });
 
-  it("看不懂或不能做的需求會說明，不會建立活動", async () => {
+  it("檢查完到上線之間內容又被改過，就不上線", async () => {
+    const { id } = await makePageAction("我教手沖咖啡，想做測驗送沖煮筆記");
+    const page = await load(id!);
+    const blank = pageContentSchema.parse(page.content);
+    const { content } = setText({ title: page.title, content: blank }, "thanks", "點下面的按鈕。");
+    await admin.from("activity_pages").update({ content }).eq("id", id!);
+    // 另一個分頁剛好在檢查之後，把還有【填】的內容存進來
+    const real = globalThis.fetch;
+    let raced = false;
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      const response = await real(url, init);
+      if (!raced && String(url).includes("/activity_pages?select=title")) {
+        raced = true;
+        await admin.from("activity_pages").update({ content: blank }).eq("id", id!);
+      }
+      return response;
+    });
+    const result = await setPageStatusAction(id!, "live");
+    vi.unstubAllGlobals();
+    expect(raced).toBe(true);
+    expect(result.error).toBeTruthy();
+    expect((await load(id!)).status).toBe("draft");
+  });
+
+  it("看不懂或不能做的需求會說明，不會建立活動，也不算次數", async () => {
+    const used = async () => (await getMonthlyUsage(admin, a.workspaceId)).pageAi;
+    const usedBefore = await used();
     const count = async () => (await admin.from("activity_pages").select("id").eq("workspace_id", a.workspaceId)).data!.length;
     const before = await count();
     for (const status of ["unclear", "not_allowed"] as const) {
@@ -221,6 +255,16 @@ describe("一句話做活動", () => {
       expect(await makePageAction("嗯嗯嗯嗯")).toEqual({ error: t.start.errors[status] });
     }
     expect((await makePageAction("嗨")).error).toBe(t.start.errors.short);
+    // 活動沒有存成功也一樣退回
+    answer = null;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
+      init?.method === "POST" && String(url).includes("/activity_pages") ? Promise.resolve(Response.json({ message: "壞了" }, { status: 500 })) : real(url, init),
+    );
+    const unsaved = await makePageAction("我教手沖咖啡，想送沖煮筆記");
+    vi.unstubAllGlobals();
+    expect(unsaved).toEqual({ error: t.start.errors.save });
+    expect(await used()).toBe(usedBefore);
     expect(await count()).toBe(before);
   });
 
@@ -320,6 +364,8 @@ describe("點哪句改哪句", () => {
   it("找得出還沒填的地方", () => {
     const page = setText(pages[0], "thanks", "輸入【填：折扣碼】，【填:期限】前有效");
     expect(findBlanks(page).map((blank) => [blank.key, blank.what])).toEqual([["thanks", "折扣碼"], ["thanks", "期限"]]);
+    // 被切掉一半、沒寫要填什麼、半形括號、說明太長，都算還沒填
+    for (const value of ["結帳輸入【填：折", "輸入【填：】", "輸入[填:折扣碼]", `輸入【填：${"很長的說明".repeat(12)}】`]) expect(findBlanks(setText(pages[0], "thanks", value))).toHaveLength(1);
   });
 
   it("請 AI 改一段：只回那一段，太長會截短；連結與不存在的位置不能改", async () => {

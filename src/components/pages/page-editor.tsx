@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { deletePageAction, savePageAction, setPageStatusAction } from "@/app/actions/pages";
@@ -210,7 +211,12 @@ export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fre
               {initial.url}
             </a>
           </span>
-          <CopyLink url={initial.url} />
+          <span className="flex flex-wrap gap-2">
+            <CopyLink url={initial.url} />
+            <Link href={`/app/campaigns/new?page=${initial.id}`} className="btn btn-sm">
+              {text.replyToComments}
+            </Link>
+          </span>
         </div>
       ) : null}
 

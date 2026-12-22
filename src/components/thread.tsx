@@ -88,11 +88,11 @@ export function MessageBubble({ message, onButton, onQuickReply, disabled, showT
       ) : null}
 
       {message.status === "failed" ? (
-        <p role="alert" className="mt-1 max-w-[85%] text-[0.8rem] text-alert">
+        <p role="alert" className="mt-1 max-w-[85%] text-[0.8rem] text-alert [overflow-wrap:anywhere]">
           沒有送達：{message.error ?? "未知原因"}
         </p>
       ) : message.error ? (
-        <p className="faint mt-1 max-w-[85%] text-[0.8rem]">{message.error}</p>
+        <p className="faint mt-1 max-w-[85%] text-[0.8rem] [overflow-wrap:anywhere]">{message.error}</p>
       ) : null}
       {showTime ? <p className="faint mt-0.5 text-[0.74rem]">{TIME.format(new Date(message.createdAt))}</p> : null}
     </div>

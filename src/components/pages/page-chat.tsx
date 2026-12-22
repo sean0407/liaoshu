@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { submitEntryAction } from "@/app/actions/public-page";
+import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
 import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
 import { deadlineText } from "@/lib/pages/deadline";
-import { quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
+import { PLATFORM_NAME, quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
 
 // 粉絲看到的活動頁：整頁就是一段對話。主辦人在左邊說話，粉絲的回答在右邊。
 // 編輯器的預覽用同一個元件，差別只在不會真的送出。
@@ -79,7 +79,7 @@ export function DrawJoined({ page, thanks }: { page: PublicPage; thanks: string 
   );
 }
 
-export function PageChat({ page, preview }: { page: PublicPage; preview?: PreviewGift }) {
+export function PageChat({ page, preview, linked }: { page: PublicPage; preview?: PreviewGift; linked?: keyof typeof PLATFORM_NAME }) {
   const text = fanText(page.locale);
   const fieldId = useId();
   const end = useRef<HTMLDivElement>(null);
@@ -95,6 +95,24 @@ export function PageChat({ page, preview }: { page: PublicPage; preview?: Previe
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<FanErrorCode | null>(null);
   const [pending, startTransition] = useTransition();
+  const [claimed, setClaimed] = useState<keyof typeof PLATFORM_NAME | null>(null);
+  const from = claimed ?? linked;
+
+  // 從留言後的私訊過來：領走網址上的一次性代碼，再從網址拿掉，轉傳網址時才不會帶到別人那裡。
+  // 由畫面送出而不是打開網址就領，聊天軟體產生連結預覽時才不會先用掉。
+  useEffect(() => {
+    if (preview) return;
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get("from");
+    if (!token) return;
+    // 領完才改網址，而且 state 要傳 null，Next.js 才會跟著更新自己記的網址；否則它處理完領取的回應後會把代碼放回來。
+    void claimLinkAction(page.slug, token)
+      .then(setClaimed, () => undefined)
+      .then(() => {
+        url.searchParams.delete("from");
+        window.history.replaceState(null, "", url);
+      });
+  }, [page.slug, preview]);
 
   const answered = picks.slice(0, page.questions.length);
   const done = answered.length === page.questions.length;
@@ -221,6 +239,7 @@ export function PageChat({ page, preview }: { page: PublicPage; preview?: Previe
             <input type="checkbox" checked={consent} disabled={pending} onChange={(e) => setConsent(e.target.checked)} />
             <span>{text.consent(page.organizer)}</span>
           </label>
+          {from ? <p className="fan-soft">{text.linked(page.organizer, PLATFORM_NAME[from])}</p> : null}
           <details className="fan-details">
             <summary>{text.consentMore}</summary>
             <p>

@@ -15,7 +15,7 @@ function limit(value: number | null, unit: string): string {
 
 const COLUMNS: { label: string; value: (plan: Plan) => string }[] = [
   { label: "社群帳號", value: (p) => limit(p.channels, "個") },
-  { label: "啟用中的活動", value: (p) => limit(p.activeCampaigns, "個") },
+  { label: "啟用中的留言回覆", value: (p) => limit(p.activeCampaigns, "個") },
   { label: "每月留言觸發", value: (p) => limit(p.monthlyTriggers, "次") },
   { label: "每月 AI 回覆", value: (p) => (p.monthlyAiReplies === 0 ? "不含" : `${number(p.monthlyAiReplies)} 則`) },
 ];

@@ -4,13 +4,13 @@ import type { OutMessage } from "../flow/runner";
 import { isRich, renderMessage } from "./render";
 import type { Platform } from "./webhook";
 
-// Meta Graph API 發送端（Facebook Login 路徑：graph.facebook.com + 粉專權杖）。
+// Meta Graph API 發送端（graph.facebook.com）。Instagram 用商家授權的權杖，粉專用粉專權杖。
 // 端點與參數依官方文件 v27.0；尚未以真實帳號驗證，上線前請用測試帳號走過一次。
 
 export const GRAPH_VERSION = "v27.0";
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
-export type GraphError = { message: string; code: number | null; status: number; transient: boolean };
+export type GraphError = { message: string; code: number | null; status: number; transient: boolean; /** 連線中斷，不知道平台有沒有收到 */ unsure: boolean };
 export type GraphResult<T> = { ok: true; data: T } | { ok: false; error: GraphError };
 
 // 這些錯誤碼代表暫時性問題或流量限制，稍後重試可能成功。
@@ -47,6 +47,8 @@ export async function graphRequest<T = Record<string, unknown>>(
           code,
           status: res.status,
           transient: res.status >= 500 || res.status === 429 || (code !== null && TRANSIENT_CODES.has(code)),
+          // 閘道錯誤沒有 Meta 的錯誤碼，要求可能已經送進去了。
+          unsure: res.status >= 500 && code === null,
         },
       };
     }
@@ -54,7 +56,7 @@ export async function graphRequest<T = Record<string, unknown>>(
   } catch (err) {
     return {
       ok: false,
-      error: { message: err instanceof Error ? err.message : "network error", code: null, status: 0, transient: true },
+      error: { message: err instanceof Error ? err.message : "network error", code: null, status: 0, transient: true, unsure: true },
     };
   }
 }
@@ -66,7 +68,8 @@ export type Outgoing =
 
 export type SendResult = { ok: true; externalId: string | null; degraded: boolean } | { ok: false; error: GraphError };
 
-export async function sendOutgoing(platform: Platform, token: string, out: Outgoing): Promise<SendResult> {
+export async function sendOutgoing(account: { platform: Platform; externalId: string }, token: string, out: Outgoing): Promise<SendResult> {
+  const { platform } = account;
   if (out.kind === "public_reply") {
     // Instagram：POST /{comment-id}/replies；Facebook：POST /{comment-id}/comments
     const edge = platform === "instagram" ? "replies" : "comments";
@@ -76,7 +79,7 @@ export async function sendOutgoing(platform: Platform, token: string, out: Outgo
 
   const recipient = out.kind === "private_reply" ? { comment_id: out.commentId } : { id: out.recipientId };
   const post = (plain: boolean) =>
-    graphRequest<{ message_id?: string }>("POST", "/me/messages", token, {
+    graphRequest<{ message_id?: string }>("POST", `/${account.externalId}/messages`, token, {
       recipient,
       ...(out.kind === "dm" ? { messaging_type: "RESPONSE" } : {}),
       message: renderMessage(platform, out.message, plain),

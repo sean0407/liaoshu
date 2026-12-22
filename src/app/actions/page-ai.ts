@@ -9,9 +9,10 @@ import { aiConfigured, type AiCaller, type AiFailure } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
 import { adminDb } from "@/lib/db/client";
 import { fillTemplate, TEMPLATE_LIMITS } from "@/lib/pages/template";
-import { findText } from "@/lib/pages/texts";
+import { findText, listTexts } from "@/lib/pages/texts";
 import { PAGE_KINDS, PAGE_LIMITS, pageContentSchema } from "@/lib/pages/types";
 import { PAGE_AI_MONTHLY, REWRITE_AI_MONTHLY } from "@/lib/plans";
+import { allow, limitKey } from "@/lib/rate-limit";
 import { consumeUsage, releaseUsage, type UsageKind } from "@/lib/usage";
 
 // 建立活動草稿（一句話交給 AI，或範本填空），以及請 AI 改一段文字。
@@ -37,6 +38,7 @@ async function saveDraft(workspaceId: string, page: MadePage): Promise<string | 
   }
   revalidatePath("/app");
   revalidatePath("/app/pages");
+  revalidatePath("/app/pages/new"); // 剩下的次數
   return data.id;
 }
 
@@ -61,6 +63,9 @@ async function withQuota<T>(workspaceId: string, kind: UsageKind, limit: number,
   }
 }
 
+/** 看不懂的句子不算次數，所以另外限制每天試幾次，免得一直呼叫 AI */
+const WISH_DAY_LIMIT = { window: 86_400, max: 30 };
+
 /** fallback：AI 這次幫不上忙，畫面要帶客戶去用範本 */
 export type CreateState = { id?: string; error?: string; fallback?: boolean };
 
@@ -70,15 +75,24 @@ export async function makePageAction(wish: string): Promise<CreateState> {
   const parsed = wishSchema.safeParse(wish);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { workspace } = await requireContext();
+  if (aiConfigured() && !(await allow(adminDb(), limitKey("wish", workspace.id), WISH_DAY_LIMIT).catch(() => false))) return { error: start.errors.tooMany, fallback: true };
+  const now = new Date();
+  const giveBack = () => releaseUsage(adminDb(), workspace.id, "page_ai", now).catch((err: unknown) => console.error("[ai]", err instanceof Error ? err.message : err));
   const answer = await withQuota(workspace.id, "page_ai", PAGE_AI_MONTHLY, (caller) => makePage(caller, { wish: parsed.data, organizer: workspace.name }));
   if (!answer.ok) {
     const { errors } = start;
     const error = answer.reason === "quota" ? errors.quota(PAGE_AI_MONTHLY) : answer.reason === "off" || answer.reason === "budget" ? errors[answer.reason] : errors.failed;
     return { error, fallback: true };
   }
-  if (answer.value.status !== "ok") return { error: start.errors[answer.value.status] };
+  // 客戶沒有拿到活動就不算次數
+  if (answer.value.status !== "ok") {
+    await giveBack();
+    return { error: start.errors[answer.value.status] };
+  }
   const id = await saveDraft(workspace.id, answer.value.page);
-  return id ? { id } : { error: start.errors.save };
+  if (id) return { id };
+  await giveBack();
+  return { error: start.errors.save };
 }
 
 const templateSchema = z.object({ kind: z.enum(PAGE_KINDS), topic: z.string().trim().max(TEMPLATE_LIMITS.topic), gift: z.string().trim().max(TEMPLATE_LIMITS.gift) });
@@ -122,6 +136,8 @@ export async function rewriteTextAction(input: { key: string; ask: string; page:
   const page = parsed.data.page as unknown as typeof input.page;
   const text = findText(page, parsed.data.key);
   if (!text || text.url) return { error: errors.failed };
+  // 畫面上每一格都有字數上限；超過就不是從編輯器送來的，不拿去花錢
+  if (listTexts(page).some((item) => item.value.length > item.max)) return { error: errors.failed };
   const { workspace } = await requireContext();
   const answer = await withQuota(workspace.id, "rewrite_ai", REWRITE_AI_MONTHLY, (caller) => rewriteText(caller, { page, text, ask: parsed.data.ask }));
   if (answer.ok) return { text: answer.value };

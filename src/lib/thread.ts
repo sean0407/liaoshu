@@ -56,7 +56,7 @@ export function toThreadMessage(row: MessageRow): ThreadMessage {
 }
 
 export const SOURCE_LABEL: Record<string, string> = {
-  campaign: "留言活動",
+  campaign: "留言回覆",
   flow: "私訊流程",
   ai: "AI 回覆",
   agent: "真人客服",

@@ -14,6 +14,8 @@ import { estimateCostUsd, highestCostUsd } from "./pricing";
 
 const API_URL = "https://api.anthropic.com";
 const DEFAULT_LIMIT_USD = 50;
+/** 做活動與改字最多用到總額的幾成，剩下的留給私訊自動回覆：有人一直做活動，也不會害大家的粉絲沒人回 */
+const PAGE_SHARE = 0.7;
 /** 用到上限的幾成時通知平台管理員 */
 const WARN_AT = 0.8;
 const RETRY_WAIT_MS = 1_000;
@@ -76,7 +78,7 @@ export async function askClaude<T>(caller: AiCaller, request: AiRequest<T>): Pro
   const month = monthKey();
   const limit = monthlyLimit();
   const reserved = worstCase(params);
-  const { data: allowed, error } = await db.rpc("reserve_ai_budget", { p_month: month, p_amount: reserved, p_limit: limit });
+  const { data: allowed, error } = await db.rpc("reserve_ai_budget", { p_month: month, p_amount: reserved, p_limit: Math.floor(request.feature === "reply" ? limit : limit * PAGE_SHARE) });
   if (error) throw new Error(`無法確認 AI 費用：${error.message}`);
   if (!allowed) return { ok: false, reason: "budget" };
 
@@ -147,9 +149,10 @@ async function warnAdmins(db: Db, month: string, limit: number) {
     const { data, error } = await db.rpc("platform_admin_emails");
     if (error) throw new Error(error.message);
     const link = `${appUrl()}/admin`;
-    for (const to of data) {
-      await sendEmail({ to, fromName: BRAND.name, subject: text.subject, text: `${text.body}\n\n${link}`, html: `<p>${text.body}</p><p><a href="${link}">${link}</a></p>` });
-    }
+    const mail = { fromName: BRAND.name, subject: text.subject, text: `${text.body}\n\n${link}`, html: `<p>${text.body}</p><p><a href="${link}">${link}</a></p>` };
+    const results = await Promise.allSettled(data.map((to) => sendEmail({ to, ...mail })));
+    // 有一位收到就算通知過了，不重複寄給已經收到的人。
+    if (data.length > 0 && results.every((r) => r.status === "rejected")) throw new Error("每一位都沒寄成功");
   } catch (err) {
     console.error("[ai] 費用通知沒寄出去：", err instanceof Error ? err.message : err);
     await db.from("ai_budget").update({ warned_at: null }).eq("month", month);

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Db } from "../db/client";
+import { hasRoom } from "../subrequests";
 
 // Meta 資料刪除請求（Data Deletion Request Callback）。
 // 使用者在 Facebook 的「應用程式與網站」移除這個 App 並要求刪除資料時，Meta 會 POST 一個 signed_request 過來。
@@ -112,6 +113,9 @@ export async function completeDeletion(db: Db, requestId: string): Promise<numbe
   return targets.length;
 }
 
+/** 補做一個刪除請求大約用幾次對外連線：查詢、更新，加上每個帳號兩次（一般一次授權不超過 6 個帳號） */
+const DELETION_COST = 15;
+
 /** 排程用：補做還沒完成的刪除請求 */
 export async function processPendingDeletions(db: Db): Promise<number> {
   const { data: pending } = await db
@@ -122,6 +126,7 @@ export async function processPendingDeletions(db: Db): Promise<number> {
     .limit(20);
   let done = 0;
   for (const row of pending ?? []) {
+    if (!hasRoom(DELETION_COST)) break;
     try {
       await completeDeletion(db, row.id);
       done += 1;

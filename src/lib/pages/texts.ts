@@ -50,9 +50,9 @@ export function setText<T extends Texts>(page: T, key: string, value: string): T
   return key === "title" ? { ...page, title: value } : { ...page, content: setPath(page.content, key.split("."), value) as PageContent };
 }
 
-/** AI 不知道的事（折扣碼、日期、金額）會留成【填：折扣碼】，沒填完不能上線 */
-const BLANK = /【填[：:]\s*([^】]{1,40})】/g;
+/** AI 不知道的事（折扣碼、日期、金額）會留成【填：折扣碼】，沒填完不能上線。少了右括號、空白或半形括號也算沒填。 */
+const BLANK = /[【[]填[：:]\s*([^】\]\n]*)/g;
 
 export type Blank = { key: string; label: string; what: string };
 export const findBlanks = (page: Texts): Blank[] =>
-  listTexts(page).flatMap(({ key, label, value }) => [...value.matchAll(BLANK)].map((match) => ({ key, label, what: match[1].trim() })));
+  listTexts(page).flatMap(({ key, label, value }) => [...value.matchAll(BLANK)].map((match) => ({ key, label, what: match[1].trim().slice(0, 40) || label })));

@@ -119,7 +119,8 @@ describe("對外連線次數", () => {
     };
     await later.run!();
     expect(first).toBeGreaterThan(0);
-    expect(first).toBeLessThanOrEqual(LIMIT);
+    // 叫起新的執行也算這一次的對外連線
+    expect(first + seen.length).toBeLessThanOrEqual(LIMIT);
     expect(seen.length).toBeGreaterThan(1);
     // 每則留言一個公開回覆、一則私訊
     expect(sent).toHaveLength(24);
@@ -169,6 +170,19 @@ describe("排程入口", () => {
     await worker.scheduled(null, { WORKER_SELF_REFERENCE: { fetch: () => Promise.reject(new Error("不該呼叫")) } });
     const failing = { fetch: async () => new Response("壞了", { status: 500 }) };
     await expect(worker.scheduled(null, { APP_URL: "https://liaoshu.test", CRON_SECRET: "x", WORKER_SELF_REFERENCE: failing })).rejects.toThrow("cleanup 500");
+    // 其中一段壞掉，後面的照做
+    const seen: string[] = [];
+    const flaky = {
+      fetch: async (request: Request) => {
+        const part = new URL(request.url).searchParams.get("part")!;
+        seen.push(part);
+        if (part === "cleanup") return new Response("<html>");
+        if (part === "events") throw new Error("斷線");
+        return Response.json({ more: false });
+      },
+    };
+    await expect(worker.scheduled(null, { APP_URL: "https://liaoshu.test", CRON_SECRET: "x", WORKER_SELF_REFERENCE: flaky })).rejects.toThrow(/cleanup .*events 斷線/);
+    expect(seen).toEqual(["cleanup", "events", "messages"]);
   });
 });
 

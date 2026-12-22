@@ -289,11 +289,11 @@ export function flowWarnings(def: FlowDefinition): string[] {
 
   if (start.type === "message" && !hasChoices(start) && start.next) {
     warnings.push(
-      "第一則訊息沒有按鈕或快速回覆：用在留言活動時，顧客要先回覆任何訊息，後面的步驟才會送出。建議在第一則訊息加上按鈕。",
+      "第一則訊息沒有按鈕或快速回覆：用在留言回覆時，顧客要先回覆任何訊息，後面的步驟才會送出。建議在第一則訊息加上按鈕。",
     );
   }
   if (start.type === "condition" || start.type === "tag") {
-    warnings.push("起始步驟不是訊息：用在留言活動時，建議第一步先送出一則訊息。");
+    warnings.push("起始步驟不是訊息：用在留言回覆時，建議第一步先送出一則訊息。");
   }
 
   const reachable = new Set<string>();

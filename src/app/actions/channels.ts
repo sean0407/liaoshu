@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
-import { unsubscribePage } from "@/lib/meta/oauth";
+import { unsubscribeAccount } from "@/lib/meta/oauth";
 import { MAX_SIMULATED_CHANNELS } from "@/lib/plans";
 import { adminDb } from "@/lib/db/client";
 import { done, fail, splitList, type ActionState } from "./types";
@@ -54,30 +54,12 @@ export async function removeChannelAction(channelId: string): Promise<ActionStat
 
   const db = adminDb();
   if (channel.mode === "live") {
-    const { data: secret } = await db
-      .from("channel_secrets")
-      .select("access_token_enc, meta")
-      .eq("channel_id", channel.id)
-      .maybeSingle();
-    const pageId =
-      channel.platform === "facebook"
-        ? channel.external_id
-        : typeof secret?.meta === "object" && secret.meta !== null && !Array.isArray(secret.meta)
-          ? (secret.meta.page_id as string | undefined)
-          : undefined;
-    // 同一個粉專可能還有另一個帳號（粉專本身或它的 Instagram）在使用，全部移除後才取消訂閱。
-    if (secret && pageId) {
-      const { count } = await db
-        .from("channel_secrets")
-        .select("channel_id", { count: "exact", head: true })
-        .eq("meta->>page_id", pageId);
-      if ((count ?? 0) <= 1) {
-        try {
-          await unsubscribePage(pageId, decryptSecret(secret.access_token_enc));
-        } catch {
-          // 取消訂閱失敗不影響移除；Meta 那邊之後送來的事件會因為找不到帳號而被略過。
-        }
-      }
+    const { data: secret } = await db.from("channel_secrets").select("access_token_enc").eq("channel_id", channel.id).maybeSingle();
+    // 取消訂閱失敗不影響移除；Meta 那邊之後送來的事件會因為找不到帳號而被略過。
+    if (secret) {
+      try {
+        await unsubscribeAccount(channel.external_id, decryptSecret(secret.access_token_enc));
+      } catch {}
     }
   }
   const { error } = await db.from("channels").delete().eq("id", channel.id).eq("workspace_id", ctx.workspace.id);

@@ -201,6 +201,9 @@ describe("編輯活動", () => {
     await click("改改看");
     expect(calls.rewrite).not.toHaveBeenCalled();
     type("請 AI 幫你改", "活潑一點");
+    // 選字時按的 Enter（Safari 只看得出 keyCode 229）不能送出
+    for (const extra of [{ isComposing: true }, { keyCode: 229 }]) fireEvent.keyDown(screen.getByLabelText("請 AI 幫你改"), { key: "Enter", ...extra });
+    expect(calls.rewrite).not.toHaveBeenCalled();
     await click("改改看");
     expect(calls.rewrite.mock.calls[0][0]).toMatchObject({ key: "intro", ask: "活潑一點", page: { content: { intro: "我先改的" } } });
     expect(box()).toHaveProperty("value", "AI 寫的");
@@ -334,16 +337,16 @@ describe("三種玩法", () => {
   });
 });
 
-describe("留言活動", () => {
+describe("留言回覆", () => {
   it("建立完一個再建立下一個，不會改到前一個", async () => {
     calls.saveCampaign.mockResolvedValue({ ok: true, id: "first" });
     const initial: CampaignDraft = {
       id: null, status: "draft", channelId: "c", name: "", postScope: "all", postIds: [], matchMode: "any", keywords: [], excludeKeywords: [],
-      minMentions: 0, publicReplyEnabled: true, publicReplies: ["好"], flowId: null, oncePerUser: true, startsAt: null, endsAt: null,
-    } as CampaignDraft;
+      minMentions: 0, publicReplyEnabled: true, publicReplies: ["好"], flowId: null, pageId: null, dmText: "", oncePerUser: true, startsAt: null, endsAt: null,
+    };
     const view = (mode: "visible" | "hidden") => (
       <Activity mode={mode}>
-        <CampaignEditor initial={initial} channels={[]} flows={[]} />
+        <CampaignEditor initial={initial} channels={[]} pages={[]} flows={[]} />
       </Activity>
     );
     const { rerender } = render(view("visible"));

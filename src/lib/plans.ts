@@ -9,7 +9,7 @@ export type Plan = {
   priceMonthly: number;
   /** 可連結的真實社群帳號數（模擬帳號不計入） */
   channels: number | null;
-  /** 同時啟用中的留言活動數 */
+  /** 同時啟用中的留言回覆數 */
   activeCampaigns: number | null;
   /** 每月留言觸發次數 */
   monthlyTriggers: number | null;

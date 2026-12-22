@@ -88,8 +88,8 @@ export function TextSheet({ page, item, onApply, onClose }: { page: { title: str
                 value={ask}
                 onChange={(event) => setAsk(event.target.value)}
                 onKeyDown={(event) => {
-                  // 選字中的 Enter 是確認中文字，不是送出
-                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  // 選字中的 Enter 是確認中文字，不是送出。Safari 這時 isComposing 已經是 false，只能靠 keyCode 229 分辨
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
                   event.preventDefault();
                   if (!pending) run();
                 }}

@@ -70,26 +70,29 @@ export async function savePageAction(input: PageInput): Promise<ActionState> {
 export async function setPageStatusAction(id: string, status: "live" | "paused"): Promise<ActionState> {
   if (!uuid.safeParse(id).success || !["live", "paused"].includes(status)) return fail(text.notFound);
   const ctx = await requireContext();
+  let checked: string | null = null;
   if (status === "live") {
     if (!mailReady()) return fail(text.mailNotReady);
-    const { data: page } = await ctx.db.from("activity_pages").select("title, content").eq("id", id).maybeSingle();
+    const { data: page } = await ctx.db.from("activity_pages").select("title, content, updated_at").eq("id", id).maybeSingle();
     if (!page) return fail(text.notFound);
     const blanks = findBlanks({ title: page.title, content: pageContentSchema.parse(page.content) });
     if (blanks.length > 0) return fail(text.blanksLeft(blanks.map((b) => b.what).join("、")));
+    checked = page.updated_at;
   }
   // 條件和更新放在同一次操作：活動剛被刪除、截止時間剛過，都不會誤報成功。
   const update = adminDb().from("activity_pages").update({ status }).eq("id", id).eq("workspace_id", ctx.workspace.id);
   const { data, error } = await (
     // 沒有截止時間的抽獎永遠抽不了，所以不能上線。
-    status === "live"
-      ? update.or(`ends_at.gt.${new Date().toISOString()},and(ends_at.is.null,content->>kind.neq.draw)`)
+    // 檢查完之後內容又被改過（例如另一個分頁剛存檔），就不上線。
+    checked
+      ? update.eq("updated_at", checked).or(`ends_at.gt.${new Date().toISOString()},and(ends_at.is.null,content->>kind.neq.draw)`)
       : update.neq("status", "draft")
   ).select("id");
   if (error) return fail(guardMessage(error.message) ?? text.statusFailed);
   if (data.length === 0) {
-    const { data: page } = await ctx.db.from("activity_pages").select("ends_at").eq("id", id).maybeSingle();
+    const { data: page } = await ctx.db.from("activity_pages").select("ends_at, updated_at").eq("id", id).maybeSingle();
     if (!page) return fail(text.notFound);
-    return fail(status === "paused" ? text.statusFailed : page.ends_at ? text.endsPast : text.drawNeedsEnd);
+    return fail(status === "paused" || page.updated_at !== checked ? text.statusFailed : page.ends_at ? text.endsPast : text.drawNeedsEnd);
   }
   refresh();
   return done(status === "live" ? text.published : text.paused);

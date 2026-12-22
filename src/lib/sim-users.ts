@@ -5,3 +5,6 @@ export const SIM_USERS = [
 ] as const;
 
 export type SimUserId = (typeof SIM_USERS)[number]["id"];
+
+/** 模擬帳號的貼文代號 */
+export const SIM_POSTS = ["post-1", "post-2", "post-3"];
