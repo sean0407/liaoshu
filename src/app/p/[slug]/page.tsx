@@ -8,8 +8,6 @@ import { getPublicPage } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/supabase/admin";
 
 // 粉絲打開的活動頁。草稿與不存在的網址由 src/proxy.ts 先回 404，這裡再擋一次內容。
-export const instant = false;
-
 const load = cache(async (slug: string) => {
   await connection(); // 是否過期要用打開當下的時間判斷，不能預先產生
   return getPublicPage(adminDb(), slug);

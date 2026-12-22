@@ -7,8 +7,6 @@ import { fanText } from "@/i18n/fan";
 import { getPublicPage } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/supabase/admin";
 
-export const instant = false;
-
 const load = cache(async (slug: string) => {
   await connection();
   return getPublicPage(adminDb(), slug);

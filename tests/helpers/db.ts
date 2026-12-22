@@ -22,7 +22,7 @@ export async function closePage(id: string) {
   try {
     await db.query("begin");
     await db.query("alter table public.activity_pages disable trigger activity_pages_guard");
-    await db.query("update public.activity_pages set ends_at = now() - interval '1 second' where id = $1", [id]);
+    await db.query("update public.activity_pages set ends_at = date_trunc('milliseconds', now() - interval '1 second') where id = $1", [id]);
     await db.query("alter table public.activity_pages enable trigger activity_pages_guard");
     await db.query("commit");
   } finally {

@@ -212,11 +212,13 @@ describe("抽獎", () => {
     expect((await savePageAction({ ...input, content: content() })).error).toBe(t.editor.kindLocked);
     await close(page.id);
     await draw(page.id);
-    const drawContent = content({ kind: "draw", rules: "改過的規則", winners: 3 });
+    const drawContent = { ...pageContentSchema.parse(page.content), intro: "謝謝大家參加" };
     expect((await savePageAction({ ...input, content: drawContent, endsAt: soon() })).error).toBe(t.editor.drawnLocked);
     expect((await a.client.from("activity_pages").update({ ends_at: soon() }).eq("id", page.id)).error?.message).toContain("already_drawn");
     const { data } = await admin.from("activity_pages").select("ends_at").eq("id", page.id).single();
-    expect((await savePageAction({ ...input, content: drawContent, endsAt: data!.ends_at })).ok).toBe(true);
+    const same = { ...input, endsAt: data!.ends_at };
+    expect((await savePageAction({ ...same, content: { ...drawContent, rules: "改過的規則" } })).error).toBe(t.editor.drawTermsLocked);
+    expect((await savePageAction({ ...same, content: drawContent })).ok).toBe(true);
   });
 
   it("別的商家不能抽、看不到紀錄；成員也不能竄改或刪除紀錄", async () => {

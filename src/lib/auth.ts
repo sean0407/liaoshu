@@ -1,6 +1,6 @@
 import "server-only";
-import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 import { getPlan, type Plan } from "./plans";
 import { adminDb } from "./supabase/admin";
@@ -10,7 +10,7 @@ import { createClient } from "./supabase/server";
 
 export const getSession = cache(async () => {
   // 後台內容全部依登入者而定，一律在請求當下產生（不放進預先渲染的外框）。
-  await io();
+  await connection();
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   return { supabase, user: data.user };
