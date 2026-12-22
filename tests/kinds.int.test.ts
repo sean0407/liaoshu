@@ -4,7 +4,8 @@ import { deletePageAction, drawWinnersAction, savePageAction, setPageStatusActio
 import { t } from "@/i18n/app";
 import type { Json } from "@/lib/database.types";
 import { deadlineText } from "@/lib/pages/deadline";
-import { sample, switchKind, newDraft } from "@/lib/pages/draft";
+import type { PageDraft } from "@/components/pages/page-editor";
+import { sample, switchKind } from "@/lib/pages/draft";
 import { confirmEntry, getPublicPage, submitEntry } from "@/lib/pages/entries";
 import { loadDraws, winnerContact } from "@/lib/pages/lists";
 import { PAGE_KINDS, pageContentSchema, quizResult, resolveAnswers, tidyContent } from "@/lib/pages/types";
@@ -65,6 +66,8 @@ describe("內容格式", () => {
       tags: ["深焙"],
     });
   });
+
+  const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", ...sample("claim", organizer) });
 
   it("換玩法：沒改過就換成新範例，改過就保留寫好的字並補上缺的部分", () => {
     const fresh = switchKind(newDraft("小安"), "quiz");

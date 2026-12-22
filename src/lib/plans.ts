@@ -69,6 +69,10 @@ export const MAX_SIMULATED_CHANNELS = 4;
 /** 模擬帳號每月可試用的 AI 回覆則數（會呼叫真的 AI，所以要有上限），與方案無關。超過後改回示範文字。 */
 export const SIMULATED_AI_MONTHLY = 50;
 
+/** 每個工作區每月可以用一句話做幾次活動、請 AI 改幾次字，與方案無關。 */
+export const PAGE_AI_MONTHLY = 10;
+export const REWRITE_AI_MONTHLY = 50;
+
 export function getPlan(id: string | null | undefined): Plan {
   return PLANS[(id as PlanId) ?? "free"] ?? PLANS.free;
 }

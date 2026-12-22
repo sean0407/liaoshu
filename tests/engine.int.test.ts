@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ingestAndProcess, processEvent, ingestEvents } from "@/lib/engine/process";
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
 import { encodePayload } from "@/lib/flow/types";
 import { parseWebhook } from "@/lib/meta/webhook";
 import { monthKey } from "@/lib/plans";
-import { consumeUsage, getMonthlyUsage, recordAiUsage, releaseUsage } from "@/lib/usage";
+import { consumeUsage, getMonthlyUsage, releaseUsage } from "@/lib/usage";
 import { encryptSecret } from "@/lib/crypto";
 import { deliverQueued, deliverStale } from "@/lib/engine/deliver";
 import { completeDeletion, requestDeletion } from "@/lib/meta/deletion";
@@ -14,6 +14,7 @@ import { createHmac } from "node:crypto";
 import { simulateComment, simulateMessage, simulatePostback } from "@/lib/sim";
 import type { Db } from "@/lib/db/client";
 import { admin, createUser, removeUser } from "./helpers/db";
+import { startFakeClaude } from "./helpers/fake-claude.mjs";
 
 // 整合測試：對本機資料庫跑完整的「Webhook 事件 → 引擎 → 訊息佇列」流程，
 // 以及多租戶隔離（RLS）。需要先執行 npm run setup。
@@ -217,60 +218,53 @@ describe("留言活動（Instagram 模擬帳號）", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("AI 用量紀錄：每次呼叫記一筆 token；沒有產生回覆時照記但退回額度；只有伺服器讀得到", async () => {
+  it("AI 沒有產生回覆時退回額度；用量紀錄只有伺服器讀得到，刪除帳號後保留", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
     await admin.from("channels").update({ ai_enabled: true }).eq("id", channel.id);
-    const usage = { model: "claude-haiku-5-5", inputTokens: 120, outputTokens: 40, cacheWriteTokens: 900, cacheReadTokens: 0 };
-    const answers = [
-      { text: "我們 10 點開", handoff: false, usage },
-      { text: "", handoff: false, usage: { ...usage, cacheWriteTokens: 0, cacheReadTokens: 900 } },
-      { text: "幫你轉真人", handoff: true, usage },
-    ];
-    const deps = { ai: async () => answers.shift()! };
-    const before = (await getMonthlyUsage(admin, a.workspaceId)).aiSimulated;
+    const fake = await startFakeClaude({
+      answer: (_, count) => ({ json: [{ reply: "我們 10 點開", handoff: false }, { reply: "", handoff: false }, { reply: "幫你轉真人", handoff: true }][count - 1], usage: { cache_creation_input_tokens: 900 } }),
+    });
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.stubEnv("AI_BASE_URL", fake.url);
+    try {
+      const before = (await getMonthlyUsage(admin, a.workspaceId)).aiSimulated;
+      const u1 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l1" };
+      const first = await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u1, { text: "幾點開" })));
+      expect(first[0]).toMatchObject({ status: "processed", reason: "AI 回覆" });
+      const second = await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u1, { text: "嗯" })));
+      expect(second[0]).toMatchObject({ status: "ignored", reason: "AI 沒有產生回覆" });
+      const u2 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l2" };
+      await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u2, { text: "退款" })));
+      // 三次呼叫只有兩次有回覆，只扣兩則
+      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
+      expect((await outbound(u1.id, channel.id)).messages.map((m) => m.body)).toEqual(["我們 10 點開"]);
 
-    const u1 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l1" };
-    const first = await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u1, { text: "幾點開" })), deps);
-    expect(first[0]).toMatchObject({ status: "processed", reason: "AI 回覆" });
-    const second = await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u1, { text: "嗯" })), deps);
-    expect(second[0]).toMatchObject({ status: "ignored", reason: "AI 沒有產生回覆" });
-    const u2 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l2" };
-    await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u2, { text: "退款" })), deps);
+      // 全平台的 AI 額度用完：模擬帳號改用示範文字，不扣額度
+      vi.stubEnv("AI_MONTHLY_LIMIT_USD", "0.000001");
+      const u3 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l3" };
+      await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u3, { text: "幾點開" })));
+      expect((await outbound(u3.id, channel.id)).messages[0].body).toContain("AI 回覆示範");
+      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
+      expect(fake.requests).toHaveLength(3);
+    } finally {
+      vi.unstubAllEnvs();
+      await fake.close();
+    }
 
-    const { data: rows } = await admin
-      .from("ai_usage_log")
-      .select("model, simulated, outcome, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens")
-      .eq("channel_id", channel.id)
-      .order("id", { ascending: true });
+    const { data: rows } = await admin.from("ai_usage_log").select("id, model, simulated, feature, outcome, cache_write_tokens").eq("channel_id", channel.id).order("id", { ascending: true });
     expect(rows?.map((r) => r.outcome)).toEqual(["reply", "empty", "handoff"]);
-    expect(rows?.[0]).toMatchObject({ model: "claude-haiku-5-5", simulated: true, input_tokens: 120, output_tokens: 40, cache_write_tokens: 900 });
-    expect(rows?.[1]).toMatchObject({ cache_write_tokens: 0, cache_read_tokens: 900 });
-    // 空回覆不算額度：三次呼叫只扣兩則
-    expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
-    expect((await outbound(u1.id, channel.id)).messages.map((m) => m.body)).toEqual(["我們 10 點開"]);
-
+    expect(rows?.[0]).toMatchObject({ model: "claude-haiku-5-5", simulated: true, feature: "reply", cache_write_tokens: 900 });
     const summary = await admin.rpc("ai_usage_summary", { p_since: new Date(Date.now() - 3600_000).toISOString() });
-    expect(summary.error).toBeNull();
-    const haiku = summary.data?.find((r) => r.model === "claude-haiku-5-5" && r.simulated);
-    expect(haiku?.calls).toBeGreaterThanOrEqual(3);
+    expect(summary.data?.find((r) => r.model === "claude-haiku-5-5" && r.simulated)?.calls).toBeGreaterThanOrEqual(3);
 
     // 商家自己的連線讀不到紀錄，也不能呼叫加總函式
-    const own = await a.client.from("ai_usage_log").select("id").eq("channel_id", channel.id);
-    expect(own.data ?? []).toHaveLength(0);
-    const denied = await a.client.rpc("ai_usage_summary", { p_since: new Date(0).toISOString() });
-    expect(denied.error).not.toBeNull();
+    expect((await a.client.from("ai_usage_log").select("id").eq("channel_id", channel.id)).data ?? []).toHaveLength(0);
+    expect((await a.client.rpc("ai_usage_summary", { p_since: new Date(0).toISOString() })).error).not.toBeNull();
 
     // 刪除社群帳號後紀錄保留，channel_id 變成 null
-    const ids = (await admin.from("ai_usage_log").select("id").eq("channel_id", channel.id)).data!.map((r) => r.id);
     await admin.from("channels").delete().eq("id", channel.id);
-    const kept = await admin.from("ai_usage_log").select("channel_id").in("id", ids);
+    const kept = await admin.from("ai_usage_log").select("channel_id").in("id", rows!.map((r) => r.id));
     expect(kept.data?.map((r) => r.channel_id)).toEqual([null, null, null]);
-
-    // 呼叫 AI 期間帳號剛好被刪掉：紀錄照寫，channel_id 留空
-    const model = `claude-haiku-5-5-race-${randomUUID().slice(0, 6)}`;
-    await recordAiUsage(admin, { workspaceId: a.workspaceId, channelId: channel.id, simulated: true, usage: { ...usage, model }, outcome: "reply" });
-    const race = await admin.from("ai_usage_log").select("channel_id, workspace_id").eq("model", model);
-    expect(race.data).toEqual([{ channel_id: null, workspace_id: a.workspaceId }]);
   });
 
   it("免費方案每月留言觸發次數用完後不再觸發（只計真實帳號，模擬帳號不受影響）", async () => {
@@ -440,7 +434,7 @@ describe("用量計數", () => {
 
     const results = await Promise.all(Array.from({ length: 10 }, () => consumeUsage(admin, a.workspaceId, "ai_live", 3, now)));
     expect(results.filter(Boolean)).toHaveLength(3);
-    expect(await getMonthlyUsage(admin, a.workspaceId, now)).toEqual({ triggerLive: 1, aiLive: 3, aiSimulated: 2 });
+    expect(await getMonthlyUsage(admin, a.workspaceId, now)).toMatchObject({ triggerLive: 1, aiLive: 3, aiSimulated: 2 });
   });
 
   it("帶用途代號時同一個代號只扣一次、只退一次", async () => {
@@ -504,7 +498,7 @@ describe("用量計數", () => {
     expect(second[0].status).toBe("processed");
     expect(calls).toBe(1);
     const state = await outbound("u_ai", channel.id);
-    expect(state.messages.at(-1)!.body).toContain("試用則數已用完");
+    expect(state.messages.at(-1)!.body).toContain("試用額度已用完");
     expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(50);
   });
 });

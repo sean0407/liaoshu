@@ -1,5 +1,6 @@
 import "server-only";
-import { aiConfigured, demoAiReply, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
+import { aiConfigured } from "../ai/claude";
+import { demoAiReply, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
 import { decryptSecret } from "../crypto";
 import type { Database, Json } from "../database.types";
 import {
@@ -16,7 +17,8 @@ import { fetchProfile, type Profile } from "../meta/client";
 import { dedupeKey, type CommentEvent, type InboundEvent, type MessageEvent, type PostbackEvent } from "../meta/webhook";
 import { getPlan, SIMULATED_AI_MONTHLY } from "../plans";
 import type { Db } from "../db/client";
-import { consumeUsage, recordAiUsage, releaseUsage } from "../usage";
+import { hasRoom } from "../subrequests";
+import { consumeUsage, releaseUsage } from "../usage";
 import { deliverQueued } from "./deliver";
 import { matchKeywords, pickCampaign, pickPublicReply, type CampaignRule } from "./match";
 
@@ -753,27 +755,31 @@ async function handleMessage(
     );
     if (!allowed) {
       if (!simulated) return ignored("本月 AI 回覆則數已達方案上限", contact.id);
-      reply = demoAiReply(text, "trial-used-up");
+      reply = demoAiReply(text, "used-up");
     } else {
       charged = true;
+      let failure: string | null = null;
       try {
-        reply = deps.ai ? await deps.ai(input) : await generateAiReply(input);
+        const answer = deps.ai ? { ok: true as const, value: await deps.ai(input) } : await generateAiReply({ db, workspaceId: channel.workspace_id, channelId: channel.id, simulated }, input);
+        // 服務忙線沒有收費，丟出去讓事件晚點重試；其他失敗重試只會再花一次錢。
+        if (!answer.ok && answer.reason === "busy") throw new Error("AI 服務暫時沒有回應");
+        reply = answer.ok ? answer.value : null;
+        if (!answer.ok && answer.reason === "budget") {
+          failure = "本月 AI 總額度已用完";
+          if (simulated) reply = demoAiReply(text, "used-up");
+        }
       } catch (err) {
         await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
         throw err;
       }
-      if (reply?.usage) {
-        const outcome = !reply.text.trim() ? "empty" : reply.handoff ? "handoff" : "reply";
-        await recordAiUsage(db, { workspaceId: channel.workspace_id, channelId: channel.id, simulated, usage: reply.usage, outcome });
-      }
-      // 有呼叫模型但沒有產生可用的回覆：用量照記，但不算方案額度。
-      if (reply && !reply.text.trim()) reply = null;
-      // 這裡已經呼叫過 AI：退回失敗只留錯誤，不讓事件重試（重試會再呼叫一次 AI），代價是這一則多算額度。
-      if (!reply) {
+      // 沒有拿到 AI 寫的回覆就不算方案額度。退回失敗只留錯誤，不讓事件重試（重試會再呼叫一次 AI）。
+      if (!reply || failure) {
+        charged = false;
         await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch((err: unknown) =>
           console.error(`[ai-usage] 無法退回 AI 額度：${err instanceof Error ? err.message : String(err)}`),
         );
       }
+      if (failure && !reply) return ignored(failure, contact.id);
     }
   }
 
@@ -799,7 +805,11 @@ export async function ingestAndProcess(db: Db, events: InboundEvent[], deps: Eng
   return outcomes;
 }
 
-/** 排程用：重試還沒處理完或處理失敗的事件 */
+/** 處理一個事件最多大約用幾次對外連線（含送出訊息；送出那一段自己也會看剩下夠不夠） */
+const EVENT_COST = 30;
+const RETRY_AFTER_MS = 5 * 60_000;
+
+/** 排程用：重試還沒處理完或處理失敗的事件，回傳處理完幾個 */
 export async function retryPendingEvents(db: Db, deps: EngineDeps = {}): Promise<number> {
   const cutoff = new Date(Date.now() - 30_000).toISOString();
   const { data: rows } = await db
@@ -807,6 +817,8 @@ export async function retryPendingEvents(db: Db, deps: EngineDeps = {}): Promise
     .select("id")
     .in("status", ["pending", "failed", "processing"])
     .lt("created_at", cutoff)
+    // 剛試過的先不碰，一次排程連跑好幾輪時才不會馬上把重試次數用完
+    .or(`claimed_at.is.null,claimed_at.lt.${new Date(Date.now() - RETRY_AFTER_MS).toISOString()}`)
     .lt("attempts", 5)
     .order("created_at", { ascending: true })
     .limit(50);
@@ -818,10 +830,22 @@ export async function retryPendingEvents(db: Db, deps: EngineDeps = {}): Promise
     .gte("attempts", 5)
     .lt("claimed_at", new Date(Date.now() - 5 * 60_000).toISOString());
 
+  return processEvents(db, (rows ?? []).map((row) => row.id), deps);
+}
+
+/** 處理剛收到、還沒有人碰過的事件：Webhook 一次收到很多、那次執行做不完時，由新的執行接著做 */
+export async function processFreshEvents(db: Db, deps: EngineDeps = {}): Promise<number> {
+  const { data: rows } = await db.from("webhook_events").select("id").eq("status", "pending").eq("attempts", 0).order("created_at", { ascending: true }).limit(50);
+  return processEvents(db, (rows ?? []).map((row) => row.id), deps);
+}
+
+/** 依序處理事件，對外連線不夠時停下來。單一事件失敗會留在 webhook_events，由排程重試。 */
+export async function processEvents(db: Db, ids: string[], deps: EngineDeps = {}): Promise<number> {
   let done = 0;
-  for (const row of rows ?? []) {
-    const outcome = await processEvent(db, row.id, deps);
-    if (outcome.status === "processed" || outcome.status === "ignored") done += 1;
+  for (const id of ids) {
+    if (!hasRoom(EVENT_COST)) break;
+    const outcome = await processEvent(db, id, deps).catch(() => null);
+    if (outcome?.status === "processed" || outcome?.status === "ignored") done += 1;
   }
   return done;
 }

@@ -115,6 +115,16 @@ describe("註冊與驗證信箱", () => {
     expect(mails).toHaveLength(0);
   });
 
+  it("寄信故障時，重寄與忘記密碼對有沒有註冊的信箱回一樣的結果", async () => {
+    const { email } = await register();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = { ...deps(), send: async () => Promise.reject(new Error("寄不出去")) };
+    expect(await requestLink("recovery", { email }, broken)).toBe("sent");
+    expect(await requestLink("recovery", { email: newEmail() }, broken)).toBe("sent");
+    expect(error.mock.calls.flat().join()).not.toContain(email);
+    error.mockRestore();
+  });
+
   it("過期的連結不能用；亂填的也不行", async () => {
     const [email, browser] = [newEmail(), newToken()];
     await signUp({ email, password: newPassword(), browser }, deps());

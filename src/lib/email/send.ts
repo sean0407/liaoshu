@@ -1,6 +1,7 @@
 import "server-only";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { workerEnv } from "../cloudflare";
 import nodemailer from "nodemailer";
+import { countSubrequest } from "../subrequests";
 import { mailAddress } from "./address";
 
 // 寄信的唯一出口。
@@ -54,14 +55,7 @@ function readSmtp(value: string, from: string): Smtp | null {
   }
 }
 
-/** 不是跑在 Workers 上時沒有這個功能 */
-function cloudflareEmail(): EmailBinding | null {
-  try {
-    return (getCloudflareContext().env as { EMAIL?: EmailBinding }).EMAIL ?? null;
-  } catch {
-    return null;
-  }
-}
+const cloudflareEmail = (): EmailBinding | null => workerEnv<{ EMAIL?: EmailBinding }>()?.EMAIL ?? null;
 
 function mailRoute(): Route | null {
   const { SMTP_URL: smtp, MAIL_FROM: from, MAILPIT_URL: mailpit, NODE_ENV } = process.env;
@@ -123,8 +117,11 @@ async function sendSmtp({ from, ...connection }: Smtp, email: Email) {
   }
 }
 
-/** 收件地址本身有問題的錯誤代碼。E_RECIPIENT_PLAN_RESTRICTED 是帳號方案的限制，算我們的問題。 */
-const BAD_RECIPIENT_CODES = ["E_RECIPIENT_SUPPRESSED"];
+/**
+ * 收件地址本身有問題的錯誤代碼。E_DELIVERY_FAILED 分不出是地址不存在還是對方暫時故障，當成地址問題，
+ * 這樣拿假信箱一直試的人次數照扣。E_RECIPIENT_PLAN_RESTRICTED 是帳號方案的限制，算我們的問題。
+ */
+const BAD_RECIPIENT_CODES = ["E_RECIPIENT_SUPPRESSED", "E_VALIDATION_ERROR", "E_DELIVERY_FAILED"];
 
 async function sendCloudflare(binding: EmailBinding, from: string, email: Email) {
   try {
@@ -154,6 +151,7 @@ async function sendMailpit(url: string, email: Email) {
 export const sendEmail: SendEmail = async (email) => {
   const route = mailRoute();
   if (!route) throw new MailError("寄信服務尚未設定（MAIL_FROM 與寄信方式，格式見 .env.example）");
+  countSubrequest();
   if (route.kind === "smtp") return sendSmtp(route.smtp, email);
   if (route.kind === "cloudflare") return sendCloudflare(route.binding, route.from, email);
   return sendMailpit(route.url, email);

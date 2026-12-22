@@ -1,5 +1,6 @@
 import { appUrl } from "../app-url";
 import "server-only";
+import { countSubrequest } from "../subrequests";
 import { GRAPH_VERSION, graphRequest, type GraphResult } from "./client";
 
 // 用 Facebook Login 連結粉專與其綁定的 Instagram 專業帳號。
@@ -43,6 +44,7 @@ type TokenResponse = { access_token?: string; expires_in?: number; error?: { mes
 async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
   const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/oauth/access_token`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  countSubrequest();
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   return (await res.json().catch(() => ({}))) as TokenResponse;
 }

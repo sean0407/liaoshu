@@ -142,8 +142,7 @@ describe("寄信出口", () => {
       expect(sent).toEqual([{ to: mail.to, from: { email: "hello@liaoshu.test", name: expect.not.stringMatching(/[\r\n]/) }, subject: expect.not.stringMatching(/[\r\n]/), html: mail.html, text: mail.text }]);
       code = "E_RECIPIENT_PLAN_RESTRICTED";
       await expect(sendEmail(mail)).rejects.toMatchObject({ rejected: false, message: "Cloudflare E_RECIPIENT_PLAN_RESTRICTED" });
-      code = "E_RECIPIENT_SUPPRESSED";
-      await expect(sendEmail(mail)).rejects.toMatchObject({ rejected: true });
+      for (code of ["E_RECIPIENT_SUPPRESSED", "E_VALIDATION_ERROR", "E_DELIVERY_FAILED"]) await expect(sendEmail(mail), code).rejects.toMatchObject({ rejected: true });
     } finally {
       vi.unstubAllGlobals();
     }

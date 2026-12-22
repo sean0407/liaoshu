@@ -1,5 +1,9 @@
 // 後台的文字。活動頁與粉絲名單的新文字都放這裡，之後加英文介面時照同樣的形狀再做一份。
 
+/** 抽獎規則的預設寫法 */
+const DRAW_RULES =
+  "1. 截止前完成信箱確認的人都有一次機會。\n2. 截止後由系統隨機抽出，每人最多得獎一次。\n3. 得獎者會收到 Email 通知，7 天內沒有回覆視為放棄，由補抽的人遞補。\n4. 獎品限寄送台灣地區，不能換現金。依法需要申報的稅金由得獎者負擔。";
+
 export const t = {
   notFound: {
     title: "找不到這個頁面",
@@ -46,11 +50,129 @@ export const t = {
     edit: "編輯",
     loadError: "活動讀取失敗，請重新整理。",
   },
+  /** 寄給平台管理員的通知 */
+  ops: {
+    aiBudget: (used: string, limit: string) => ({
+      subject: `本月 AI 費用已經超過 ${used} 美元`,
+      body: `全平台這個月的 AI 費用已經超過 ${used} 美元，到 ${limit} 美元會自動停止呼叫 AI。停止後，客戶仍然可以用範本做活動，AI 回覆會暫停到下個月 1 日。`,
+    }),
+  },
+  start: {
+    title: "做一個活動",
+    wish: "想辦什麼活動？",
+    placeholder: "例如：我是教手沖咖啡的，想讓粉絲測驗自己適合哪種豆子，測完送沖煮筆記",
+    examples: ["送新粉絲一張 9 折券，順便問他們平常怎麼買", "做一個測驗，讓粉絲知道自己適合哪種保養方式", "開店三週年，抽 3 位送人氣組合"],
+    exampleLabel: "點一個來改",
+    make: "幫我做好",
+    making: "正在寫，大約 15 秒…",
+    note: "做好會先存成草稿，你看過、按下上線，別人才看得到。",
+    left: (n: number) => `這個月還可以用 ${n} 次`,
+    templateTitle: "從範本開始",
+    templateHint: "填兩格就有一份可以改的草稿，也可以都留空。",
+    topic: "主題",
+    topicPlaceholder: "例如：手沖咖啡",
+    gift: { claim: "送什麼", quiz: "測完送什麼", draw: "獎品" },
+    giftPlaceholder: { claim: "例如：沖煮筆記", quiz: "例如：專屬沖煮筆記", draw: "例如：人氣商品組合" },
+    useTemplate: "做出草稿",
+    creating: "建立中…",
+    errors: {
+      off: "AI 還沒開通，先用下面的範本，一樣可以做好並上線。",
+      budget: "這個月的 AI 額度已經用完，下個月 1 日恢復。先用下面的範本，一樣可以做好並上線。",
+      quota: (n: number) => `這個月的 ${n} 次已經用完，下個月 1 日恢復。先用下面的範本，一樣可以做好並上線。`,
+      failed: "AI 剛剛沒有寫好，你的字還在，可以再按一次，或先用下面的範本。",
+      unclear: "看不出來想辦什麼活動。說說你是做什麼的、想送什麼，或想知道粉絲什麼事。",
+      not_allowed: "這個活動我們不能幫忙做。",
+      short: "多說一點點，至少 4 個字。",
+      long: (max: number) => `最多 ${max} 字。`,
+      save: "草稿沒有存成功，請再試一次。",
+    },
+  },
+  /** 填空範本。topic、gift 是客戶填的字。 */
+  templates: {
+    claim: (topic: string, gift: string) => ({
+      title: `送你「${gift}」`,
+      intro: `嗨！我準備了「${gift}」想送給你。先問你一件事，我好知道之後分享什麼。`,
+      questions: [
+        {
+          prompt: `說到${topic}，你比較接近哪一種？`,
+          options: [
+            { label: "剛開始接觸", tag: "新手", result: 0 },
+            { label: "已經玩了一陣子", tag: "有經驗", result: 0 },
+            { label: "很熟了，想知道更多", tag: "進階", result: 0 },
+          ],
+        },
+      ],
+      results: [],
+      giftName: gift,
+      thanks: `這是你的「${gift}」，謝謝你的回答！`,
+      rules: "",
+    }),
+    quiz: (topic: string, gift: string) => ({
+      title: `說到${topic}，你是哪一型？`,
+      intro: `三個問題，看看你面對${topic}是哪一型。測完再送你「${gift}」。`,
+      questions: [
+        { prompt: "遇到沒試過的東西，你會？", options: [{ label: "先試再說", tag: "", result: 0 }, { label: "先查清楚再試", tag: "", result: 1 }] },
+        { prompt: `挑${topic}相關的東西，你先看？`, options: [{ label: "順不順眼", tag: "", result: 0 }, { label: "規格和評價", tag: "", result: 1 }] },
+        { prompt: "結果不如預期時，你會？", options: [{ label: "換一個繼續玩", tag: "", result: 0 }, { label: "找出哪裡沒做好", tag: "", result: 1 }] },
+      ],
+      results: [
+        { title: "直覺派", body: "你相信自己的感覺，喜歡邊做邊調整。適合從簡單、馬上看得到成果的開始。", tag: "直覺派" },
+        { title: "研究派", body: "你喜歡先弄懂再動手，準備充足才安心。適合有步驟、能慢慢鑽研的。", tag: "研究派" },
+      ],
+      giftName: gift,
+      thanks: `這是你的「${gift}」，慢慢看。`,
+      rules: "",
+    }),
+    draw: (topic: string, gift: string) => ({
+      title: `抽「${gift}」`,
+      intro: `想送出「${gift}」，謝謝你一直都在。回答一個問題就能參加，每個人都有一次機會。`,
+      questions: [
+        {
+          prompt: `接下來最想看到我分享什麼${topic}的內容？`,
+          options: [
+            { label: "入門、好上手的", tag: "想看入門", result: 0 },
+            { label: "開箱和比較", tag: "想看開箱", result: 0 },
+            { label: "幕後和日常", tag: "想看日常", result: 0 },
+          ],
+        },
+      ],
+      results: [],
+      giftName: gift,
+      thanks: "謝謝你的回答，祝你好運！",
+      rules: DRAW_RULES,
+    }),
+  },
   editor: {
-    newTitle: "做一個活動",
     editTitle: "編輯活動",
     tabEdit: "編輯",
     tabPreview: "預覽",
+    made: "草稿做好了。點任何一句話就能改，也可以切到「試玩」走一遍。",
+    canvasEdit: "點字修改",
+    canvasPlay: "試玩",
+    canvasNote: "點任何一句文字就能改。",
+    canvasGift: "粉絲確認信箱後看到的",
+    giftUrlEmpty: "還沒有禮物連結，點這裡加上",
+    editText: (label: string, value: string) => `修改${label}：${value}`,
+    apply: "換上",
+    cancel: "取消",
+    askAi: "請 AI 幫你改",
+    askPlaceholder: "例如：短一點、更活潑、不要提到折扣",
+    askRun: "改改看",
+    asking: "改寫中…",
+    undo: "還原",
+    chars: (n: number, max: number) => `${n}／${max} 字`,
+    askErrors: {
+      off: "AI 還沒開通，請直接在上面修改。",
+      budget: "這個月的 AI 額度已經用完，請直接在上面修改。",
+      quota: "這個月請 AI 改字的次數已經用完，請直接在上面修改。",
+      failed: "AI 剛剛沒有改好，原本的字還在，可以再試一次。",
+      empty: "寫一下想怎麼改。",
+    },
+    blanksTitle: "上線前要填好",
+    checkTitle: "上線前看一下",
+    missingLink: "話裡提到按鈕，但還沒放禮物連結",
+    blank: (what: string, label: string) => `${what}（在${label}）`,
+    blanksLeft: (what: string) => `還有沒填的地方：${what}。填好才能上線。`,
     kind: "玩法",
     kindHints: {
       claim: "回答問題就能領一份小禮物。",
@@ -201,7 +323,7 @@ export const t = {
         results: [],
         giftName: "人氣商品組合",
         thanks: "謝謝你的回答，祝你好運！",
-        rules: "1. 截止前完成信箱確認的人都有一次機會。\n2. 截止後由系統隨機抽出，每人最多得獎一次。\n3. 得獎者會收到 Email 通知，7 天內沒有回覆視為放棄，由補抽的人遞補。\n4. 獎品限寄送台灣地區，不能換現金。依法需要申報的稅金由得獎者負擔。",
+        rules: DRAW_RULES,
       },
     },
   },

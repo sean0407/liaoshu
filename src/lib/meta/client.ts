@@ -1,4 +1,5 @@
 import "server-only";
+import { countSubrequest } from "../subrequests";
 import type { OutMessage } from "../flow/runner";
 import { isRich, renderMessage } from "./render";
 import type { Platform } from "./webhook";
@@ -25,6 +26,7 @@ export async function graphRequest<T = Record<string, unknown>>(
   const url = new URL(`${GRAPH}${path}`);
   for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
   try {
+    countSubrequest();
     const res = await fetch(url, {
       method,
       headers: {

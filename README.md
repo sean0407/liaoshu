@@ -80,6 +80,8 @@ Meta Webhook ─┐
 - `src/lib/meta/`：Webhook 驗簽與解析、訊息格式轉換、Graph API 呼叫、OAuth。
 - `src/lib/engine/`：`match.ts` 關鍵字比對、`process.ts` 事件處理（留言活動、私訊規則、流程、AI）、`deliver.ts` 送出佇列。
 - `src/lib/flow/`：流程資料格式（`types.ts`）、執行器（`runner.ts`）、內建範本（`templates.ts`）。
+- `src/lib/ai/claude.ts`：呼叫 Claude 的唯一入口。先在資料庫預留最壞情況的費用，超過全平台每月上限（`AI_MONTHLY_LIMIT_USD`，預設 50 美元）就不呼叫；完成後改記實際費用。
+- `src/lib/ai/page.ts`：一句話做活動、請 AI 改一段字（`claude-sonnet-5-5`）。`tests/real-ai.test.ts` 會用真的 Claude 做 10 種需求，要花錢，平常不跑。
 - `src/lib/ai/reply.ts`：AI 回覆，預設模型 `claude-haiku-5-5`，可用 `AI_MODEL` 環境變數改。每次呼叫的 token 用量記在 `ai_usage_log`，平台後台 `/admin` 顯示本月加總與估算成本（定價在 `src/lib/ai/pricing.ts`）。
 - `src/app/actions/`：所有伺服器動作。`src/app/api/`：Webhook、排程、Meta 授權。
 - `src/lib/accounts.ts`、`db/migrations/*_accounts.sql`：帳號、登入與重設密碼。密碼比對在資料庫裡做，表格不對外。

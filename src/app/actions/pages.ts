@@ -1,11 +1,11 @@
 "use server";
 
-import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { mailReady } from "@/lib/email/send";
+import { findBlanks } from "@/lib/pages/texts";
 import { PAGE_LIMITS, PAGE_LOCALES, pageContentSchema } from "@/lib/pages/types";
 import { adminDb } from "@/lib/db/client";
 import { done, fail, type ActionState } from "./types";
@@ -14,7 +14,7 @@ const uuid = z.string().uuid();
 const text = t.editor;
 
 const pageInput = z.object({
-  id: uuid.nullable(),
+  id: uuid,
   title: z.string().trim().min(1, t.pageErrors.required(text.title)).max(PAGE_LIMITS.title, t.pageErrors.tooLong(text.title, PAGE_LIMITS.title)),
   locale: z.enum(PAGE_LOCALES),
   content: pageContentSchema,
@@ -27,12 +27,6 @@ const pageInput = z.object({
 });
 
 export type PageInput = z.input<typeof pageInput>;
-
-/** 網址代碼：不用容易看錯的 0、1、l、o */
-function newSlug(): string {
-  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
-  return Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join("");
-}
 
 /** 資料庫擋下的修改（guard_activity_page）換成看得懂的說明 */
 function guardMessage(message: string): string | null {
@@ -52,35 +46,37 @@ function refresh() {
   revalidatePath("/app/pages");
 }
 
-export async function savePageAction(input: PageInput): Promise<ActionState & { id?: string }> {
+export async function savePageAction(input: PageInput): Promise<ActionState> {
   const parsed = pageInput.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const { id, title, locale, content, endsAt } = parsed.data;
   const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt };
   const ctx = await requireContext();
 
-  if (id) {
-    const { data, error } = await ctx.db.from("activity_pages").update(row).eq("id", id).select("id, status");
-    if (error) return fail(guardMessage(error.message) ?? text.saveFailed);
-    if (data.length === 0) return fail(text.notFound);
-    refresh();
-    return { ...done(data[0].status === "live" ? text.savedLive : text.saved), id };
+  const query = ctx.db.from("activity_pages").update(row).eq("id", id);
+  // 還有沒填的地方時不能存進上線中的活動。條件和更新放在同一次操作，剛好被別的分頁上線也擋得住。
+  const blanks = findBlanks({ title, content });
+  const { data, error } = await (blanks.length > 0 ? query.neq("status", "live") : query).select("status");
+  if (error) return fail(guardMessage(error.message) ?? text.saveFailed);
+  if (data.length === 0) {
+    if (blanks.length === 0) return fail(text.notFound);
+    const { data: page } = await ctx.db.from("activity_pages").select("id").eq("id", id).maybeSingle();
+    return fail(page ? text.blanksLeft(blanks.map((b) => b.what).join("、")) : text.notFound);
   }
-  // 網址代碼不開放客戶端指定，所以新增走伺服器連線，工作區固定用登入者自己的。
-  const { data, error } = await adminDb()
-    .from("activity_pages")
-    .insert({ ...row, workspace_id: ctx.workspace.id, slug: newSlug() })
-    .select("id")
-    .single();
-  if (error) return fail(text.saveFailed);
   refresh();
-  return { ...done(text.saved), id: data.id };
+  return done(data[0].status === "live" ? text.savedLive : text.saved);
 }
 
 export async function setPageStatusAction(id: string, status: "live" | "paused"): Promise<ActionState> {
   if (!uuid.safeParse(id).success || !["live", "paused"].includes(status)) return fail(text.notFound);
   const ctx = await requireContext();
-  if (status === "live" && !mailReady()) return fail(text.mailNotReady);
+  if (status === "live") {
+    if (!mailReady()) return fail(text.mailNotReady);
+    const { data: page } = await ctx.db.from("activity_pages").select("title, content").eq("id", id).maybeSingle();
+    if (!page) return fail(text.notFound);
+    const blanks = findBlanks({ title: page.title, content: pageContentSchema.parse(page.content) });
+    if (blanks.length > 0) return fail(text.blanksLeft(blanks.map((b) => b.what).join("、")));
+  }
   // 條件和更新放在同一次操作：活動剛被刪除、截止時間剛過，都不會誤報成功。
   const update = adminDb().from("activity_pages").update({ status }).eq("id", id).eq("workspace_id", ctx.workspace.id);
   const { data, error } = await (

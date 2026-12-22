@@ -4,6 +4,7 @@ import type { OutMessage } from "../flow/runner";
 import { sendOutgoing, type Outgoing } from "../meta/client";
 import type { Platform } from "../meta/webhook";
 import type { Db } from "../db/client";
+import { hasRoom } from "../subrequests";
 
 // 發送佇列：把 messages 裡 status = queued 的訊息送出去。
 // 模擬帳號不打 Meta API，直接標記為 simulated。
@@ -70,9 +71,12 @@ async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | nul
 /** 平台規定：顧客最後一次傳訊後 24 小時內才能再傳私訊給他 */
 const REPLY_WINDOW_MS = 24 * 3600 * 1000;
 const STUCK_MS = 5 * 60 * 1000;
+const RETRY_AFTER_MS = 2 * 60 * 1000;
 
 /** 一次呼叫最多送幾則（避免單次請求跑太久，剩下的由排程補送） */
 const MAX_PER_CALL = 30;
+/** 送一則最多用幾次對外連線：認領、讀帳號與權杖、送出（格式不被接受時會再送一次）、寫結果、標記帳號中斷 */
+const MESSAGE_COST = 7;
 
 /**
  * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
@@ -90,6 +94,8 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
   let failed = 0;
 
   for (let i = 0; i < MAX_PER_CALL; i += 1) {
+    // 認領之後一定要有額度寫回結果，不夠就不認領，留給下一次執行。
+    if (!hasRoom(MESSAGE_COST)) break;
     const { data: claimed, error: claimError } = await db.rpc("claim_next_message", { p_contact: contactId });
     if (claimError) throw new Error(`無法認領訊息：${claimError.message}`);
     const row = claimed?.[0] as QueuedRow | undefined;
@@ -168,7 +174,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
   return { sent, failed };
 }
 
-/** 排程用：補送卡在佇列裡的訊息（例如上次遇到暫時性錯誤） */
+/** 補送卡在佇列裡的訊息（例如上次遇到暫時性錯誤），回傳送出幾則 */
 export async function deliverStale(db: Db, olderThanSeconds = 30): Promise<number> {
   // 送到一半就中斷的訊息（開始送出超過 5 分鐘還沒有結果）標記為失敗，不自動重送以免重複。
   // 先做這一步，卡住的訊息才不會一直擋住同一位顧客後面的訊息。
@@ -182,13 +188,18 @@ export async function deliverStale(db: Db, olderThanSeconds = 30): Promise<numbe
   const cutoff = new Date(Date.now() - olderThanSeconds * 1000).toISOString();
   const { data: rows } = await db
     .from("messages")
-    .select("contact_id")
+    .select("contact_id, sending_at")
     .eq("status", "queued")
     .lt("created_at", cutoff)
     .order("created_at", { ascending: true })
     .limit(200);
-  const contactIds = [...new Set((rows ?? []).map((r) => r.contact_id))];
-  let total = 0;
-  for (const id of contactIds) total += (await deliverQueued(db, id)).sent;
-  return total;
+  // 剛送失敗的先等兩分鐘，連續執行好幾輪時才不會馬上把重試次數用完。
+  const waiting = new Set((rows ?? []).filter((r) => Date.parse(r.sending_at ?? "") > Date.now() - RETRY_AFTER_MS).map((r) => r.contact_id));
+  const contactIds = [...new Set((rows ?? []).map((r) => r.contact_id))].filter((id) => !waiting.has(id));
+  let done = 0;
+  for (const id of contactIds) {
+    if (!hasRoom(MESSAGE_COST + 1)) break;
+    done += (await deliverQueued(db, id)).sent;
+  }
+  return done;
 }

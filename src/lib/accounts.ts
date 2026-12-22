@@ -91,7 +91,12 @@ export async function requestLink(kind: LinkKind, input: { email: string; browse
     p_token: hashToken(token),
   });
   check(error, "無法產生信件連結");
-  if (data) await deps.send(accountMail(input.email, { kind, link: linkUrl(kind, token) }));
+  // 有帳號才會寄信，所以寄不出去時也回一樣的結果，免得從成功或失敗看出這個信箱有沒有註冊。
+  if (data) {
+    await deps.send(accountMail(input.email, { kind, link: linkUrl(kind, token) })).catch((err: unknown) => {
+      console.error(`[accounts] ${kind} 信沒有寄出：`, err instanceof Error ? err.message : err);
+    });
+  }
   return "sent";
 }
 

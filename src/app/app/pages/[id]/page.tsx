@@ -57,7 +57,7 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
       {content.kind === "draw" && row.status !== "draft" ? <Draw workspaceId={ctx.workspace.id} row={row} winners={content.winners} /> : null}
       <PageEditor
         key={row.id}
-        outcome={typeof done === "string" ? done : undefined}
+        fresh={done === "made"}
         initial={{
           id: row.id,
           status: row.status as "draft" | "live" | "paused",

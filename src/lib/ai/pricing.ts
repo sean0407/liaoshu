@@ -24,3 +24,10 @@ export function estimateCostUsd(model: string, t: TokenTotals): number | null {
     1_000_000
   );
 }
+
+/** 最貴的估法：輸入全部寫進快取。不認得的模型用價格表裡最貴的，寧可高估。 */
+export function highestCostUsd(model: string, inputTokens: number, outputTokens: number): number {
+  const known = PRICES.find((p) => model.startsWith(p.prefix));
+  const prices = known ? [known.price] : PRICES.map((p) => p.price);
+  return Math.max(...prices.map((price) => (inputTokens * Math.max(price.input, price.cacheWrite) + outputTokens * price.output) / 1_000_000));
+}

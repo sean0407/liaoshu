@@ -24,16 +24,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"ai_usage_log": {
+                },"ai_budget": {
                   Row: {
-                    "cache_read_tokens": number,"cache_write_tokens": number,"channel_id": string | null,"created_at": string,"id": number,"input_tokens": number,"model": string,"outcome": string,"output_tokens": number,"simulated": boolean,"workspace_id": string
+                    "month": string,"spent_microusd": number,"warned_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cache_read_tokens"?: number,"cache_write_tokens"?: number,"channel_id"?: string | null,"created_at"?: string,"id"?: never,"input_tokens": number,"model": string,"outcome": string,"output_tokens": number,"simulated": boolean,"workspace_id": string
+                    "month": string,"spent_microusd"?: number,"warned_at"?: string | null
                   }
                   Update: {
-                    "cache_read_tokens"?: number,"cache_write_tokens"?: number,"channel_id"?: string | null,"created_at"?: string,"id"?: never,"input_tokens"?: number,"model"?: string,"outcome"?: string,"output_tokens"?: number,"simulated"?: boolean,"workspace_id"?: string
+                    "month"?: string,"spent_microusd"?: number,"warned_at"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"ai_usage_log": {
+                  Row: {
+                    "cache_read_tokens": number,"cache_write_tokens": number,"channel_id": string | null,"cost_microusd": number,"created_at": string,"feature": string,"id": number,"input_tokens": number,"model": string,"outcome": string,"output_tokens": number,"simulated": boolean,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cache_read_tokens"?: number,"cache_write_tokens"?: number,"channel_id"?: string | null,"cost_microusd"?: number,"created_at"?: string,"feature"?: string,"id"?: never,"input_tokens": number,"model": string,"outcome": string,"output_tokens": number,"simulated": boolean,"workspace_id": string
+                  }
+                  Update: {
+                    "cache_read_tokens"?: number,"cache_write_tokens"?: number,"channel_id"?: string | null,"cost_microusd"?: number,"created_at"?: string,"feature"?: string,"id"?: never,"input_tokens"?: number,"model"?: string,"outcome"?: string,"output_tokens"?: number,"simulated"?: boolean,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -678,6 +692,9 @@ isOneToOne: false
 "fan_summary":
 { Args: { "p_since": string,"p_workspace": string }; Returns: Json
                            },
+"finish_ai_call":
+{ Args: { "p_actual": number,"p_log": Json,"p_month": string,"p_reserved": number,"p_warn": number }; Returns: boolean
+                           },
 "finish_campaign_hit":
 { Args: { "p_hit": string,"p_messages": (string)[] }; Returns: undefined
                            },
@@ -698,6 +715,9 @@ isOneToOne: false
               "page_id": string,"total": number
             }[]
                            },
+"platform_admin_emails":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
 "purge_rate_limits":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
@@ -706,6 +726,9 @@ isOneToOne: false
                            },
 "release_usage":
 { Args: { "p_key"?: string,"p_kind": string,"p_month": string,"p_workspace": string }; Returns: undefined
+                           },
+"reserve_ai_budget":
+{ Args: { "p_amount": number,"p_limit": number,"p_month": string }; Returns: boolean
                            },
 "search_people":
 { Args: { "p_query": string,"p_workspace": string }; Returns: {

@@ -1,20 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { deletePageAction, savePageAction, setPageStatusAction } from "@/app/actions/pages";
 import type { ActionState } from "@/app/actions/types";
 import { t } from "@/i18n/app";
 import { switchKind } from "@/lib/pages/draft";
+import { findBlanks, findText, setText } from "@/lib/pages/texts";
 import { MAX_QUESTIONS, PAGE_KINDS, PAGE_LIMITS, PAGE_LOCALES, PAGE_THEMES, tidyContent, toPublicPage, type PageContent, type PageKind, type PageLocale } from "@/lib/pages/types";
 import { ActionMessage } from "../form-bits";
 import { CopyLink } from "./copy-link";
+import { PageCanvas } from "./page-canvas";
 import { PageChat } from "./page-chat";
+import { TextSheet } from "./text-sheet";
 
 const text = t.editor;
 
 export type PageDraft = {
-  id: string | null;
+  id: string;
   status: "draft" | "live" | "paused";
   title: string;
   locale: PageLocale;
@@ -22,7 +25,7 @@ export type PageDraft = {
   tags: string;
   /** datetime-local 的值，台灣時間 */
   endsAt: string;
-  url: string | null;
+  url: string;
 };
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => ReactNode }) {
@@ -56,60 +59,37 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-/** 新活動存好後會換到自己的網址，結果用這個代碼帶過去 */
-const OUTCOMES: Record<string, ActionState> = {
-  saved: { ok: true, message: text.saved },
-  live: { ok: true, message: text.published },
-  past: { ok: false, error: text.endsPast },
-  noend: { ok: false, error: text.drawNeedsEnd },
-  mail: { ok: false, error: text.mailNotReady },
-  failed: { ok: false, error: text.statusFailed },
-};
-
-export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?: string }) {
+/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽 */
+export function PageEditor({ initial, fresh = false }: { initial: PageDraft; fresh?: boolean }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [tab, setTab] = useState<"edit" | "preview">("edit");
+  const [tab, setTab] = useState<"edit" | "preview">(fresh ? "preview" : "edit");
+  const [play, setPlay] = useState(false);
+  /** 正在修改哪一段文字 */
+  const [editing, setEditing] = useState<string | null>(null);
   const [round, setRound] = useState(0);
-  const [state, setState] = useState<ActionState>((outcome && OUTCOMES[outcome]) || {});
+  const [state, setState] = useState<ActionState>(fresh ? { ok: true, message: text.made } : {});
   const [pending, startTransition] = useTransition();
   // 切到別頁後 Next.js 會把這一頁藏起來保留，寫死的 id 會和其他活動的編輯器撞在一起。
   const formId = useId();
-  /** 在「做一個活動」頁面存好的活動 */
-  const created = useRef<string | null>(null);
   /** 每改一次加一，用來判斷儲存期間有沒有又改了內容 */
   const edits = useRef(0);
   const { content } = draft;
-  const dirty = draft.id === null || JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
 
   // 有還沒儲存的修改時，關掉分頁前先提醒。
   useEffect(() => {
-    if (!dirty || JSON.stringify(draft) === JSON.stringify(initial)) return;
+    if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, draft, initial]);
+  }, [dirty]);
 
-  // 剛建立的活動用網址帶著結果過來，看到訊息後就把參數拿掉，重新整理不會再出現。
+  // 剛建立的活動用網址帶著 done=made 過來，看到訊息後就把參數拿掉，重新整理不會再出現。
   useEffect(() => {
-    if (outcome) window.history.replaceState(null, "", window.location.pathname);
-  }, [outcome]);
-
-  // 「做一個活動」存好後會換到新活動的網址。這一頁被藏起來時還原成空白範例，
-  // 下次打開才是新的一份，不會改到剛剛那個活動。
-  useLayoutEffect(
-    () => () => {
-      if (!created.current) return;
-      created.current = null;
-      setDraft(initial);
-      setSaved(initial);
-      setState({});
-      setTab("edit");
-      setRound((n) => n + 1);
-    },
-    [initial],
-  );
+    if (fresh) window.history.replaceState(null, "", window.location.pathname);
+  }, [fresh]);
 
   const set = (patch: Partial<PageDraft>) => {
     edits.current += 1;
@@ -144,11 +124,12 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
     setQuestion(qi, { options: content.questions[qi].options.map((o, i) => (i === oi ? { ...o, ...patch } : o)) });
 
   function save(publish: boolean) {
+    if (publish && blanks.length > 0) return setState({ ok: false, error: text.blanksLeft(blanks.map((b) => b.what).join("、")) });
     const version = edits.current;
     startTransition(async () => {
       try {
         const result = await savePageAction({
-          id: draft.id ?? created.current,
+          id: draft.id,
           title: draft.title,
           locale: draft.locale,
           content: tidyContent(content),
@@ -158,28 +139,19 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
             .filter(Boolean),
           endsAt: draft.endsAt ? `${draft.endsAt}:00+08:00` : null,
         });
-        if (result.error || !result.id) return setState(result);
-        // 上線那一步就算斷線，再按一次也是更新同一個活動，不會多出一份。
-        if (!draft.id) created.current = result.id;
+        if (result.error) return setState(result);
         let next: ActionState = result;
         let status = draft.status;
         if (publish) {
-          next = await setPageStatusAction(result.id, "live");
+          next = await setPageStatusAction(draft.id, "live");
           if (next.ok) status = "live";
         }
         // 等待期間又改了內容，就不說「已儲存」，讓畫面顯示還有沒儲存的修改。
         setState(next.error || edits.current === version ? next : {});
-        // 新活動存好後換到它自己的網址，重新整理才不會又變成一份新的。
-        if (!draft.id) {
-          const outcome = Object.keys(OUTCOMES).find((key) => OUTCOMES[key].error === next.error && OUTCOMES[key].message === next.message);
-          // 包在 transition 裡，換頁完成前按鈕維持停用。
-          startTransition(() => router.replace(`/app/pages/${result.id}?done=${outcome ?? "failed"}`));
-        } else {
-          // 只把送出的那一份記成已儲存；等待期間又打的字留著，並顯示還沒儲存。
-          setSaved({ ...draft, status });
-          setDraft((d) => ({ ...d, status }));
-          router.refresh();
-        }
+        // 只把送出的那一份記成已儲存；等待期間又打的字留著，並顯示還沒儲存。
+        setSaved({ ...draft, status });
+        setDraft((d) => ({ ...d, status }));
+        router.refresh();
       } catch {
         setState({ ok: false, error: text.saveFailed });
       }
@@ -189,7 +161,7 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
   function changeStatus(status: "live" | "paused") {
     if (status === "paused" && !window.confirm(text.pauseConfirm)) return;
     startTransition(async () => {
-      const result = await setPageStatusAction(draft.id!, status).catch(() => ({ ok: false, error: text.statusFailed }));
+      const result = await setPageStatusAction(draft.id, status).catch(() => ({ ok: false, error: text.statusFailed }));
       setState(result);
       if (!result.ok) return;
       setDraft((d) => ({ ...d, status }));
@@ -201,7 +173,7 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
   function remove() {
     if (!window.confirm(text.deleteConfirm)) return;
     startTransition(async () => {
-      const result = await deletePageAction(draft.id!).catch(() => ({ ok: false, error: text.statusFailed }));
+      const result = await deletePageAction(draft.id).catch(() => ({ ok: false, error: text.statusFailed }));
       if (result.ok) router.push("/app/pages");
       else setState(result);
     });
@@ -218,6 +190,9 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
   });
   const quiz = content.kind === "quiz";
   const draw = content.kind === "draw";
+  const blanks = findBlanks(draft);
+  /** 話裡提到按鈕或連結，卻沒有放連結，粉絲會找不到禮物 */
+  const missingLink = !draw && !content.giftUrl && /按鈕|連結|button|link/i.test(content.thanks);
 
   const endsAtField = (
     <Field label={draw ? text.drawEndsAt : text.endsAt} hint={draw ? text.drawEndsAtHint : text.endsAtHint}>
@@ -227,7 +202,7 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
 
   return (
     <div>
-      {draft.status === "live" && initial.url ? (
+      {draft.status === "live" ? (
         <div className="notice notice-info mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="min-w-0 flex-1 basis-60 break-all">
             {text.liveAt}：
@@ -236,6 +211,28 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
             </a>
           </span>
           <CopyLink url={initial.url} />
+        </div>
+      ) : null}
+
+      {blanks.length > 0 || missingLink ? (
+        <div className="notice notice-warn mb-5">
+          <p className="font-medium">{blanks.length > 0 ? text.blanksTitle : text.checkTitle}</p>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            {blanks.map((blank, i) => (
+              <li key={i}>
+                <button type="button" className="cursor-pointer text-left underline underline-offset-2 [overflow-wrap:anywhere]" onClick={() => setEditing(blank.key)}>
+                  {text.blank(blank.what, blank.label)}
+                </button>
+              </li>
+            ))}
+            {missingLink ? (
+              <li>
+                <button type="button" className="cursor-pointer text-left underline underline-offset-2" onClick={() => setEditing("giftUrl")}>
+                  {text.missingLink}
+                </button>
+              </li>
+            ) : null}
+          </ul>
         </div>
       ) : null}
 
@@ -250,7 +247,6 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23.5rem]">
         <form
           id={formId}
-          inert={pending && !draft.id}
           className={`min-w-0 space-y-4 ${tab === "edit" ? "" : "hidden lg:block"}`}
           onSubmit={(event) => {
             event.preventDefault();
@@ -466,16 +462,29 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
 
         <div className={`min-w-0 ${tab === "preview" ? "" : "hidden lg:block"}`}>
           <div className="lg:sticky lg:top-6">
+            <div role="group" aria-label={text.tabPreview} className="segment mb-3">
+              {[false, true].map((value) => (
+                <button key={String(value)} type="button" aria-pressed={play === value} onClick={() => setPlay(value)}>
+                  {value ? text.canvasPlay : text.canvasEdit}
+                </button>
+              ))}
+            </div>
             <div className="phone">
-              <div className="phone-screen" data-fan-scroll>
+              <div className="phone-screen" data-fan-scroll data-open={play ? undefined : ""}>
+                {play ? (
                 <PageChat key={`${round}:${draft.locale}:${content.kind}:${content.questions.map((q) => q.options.length).join()}`} page={preview} preview={{ thanks: content.thanks, giftUrl: draw ? "" : content.giftUrl }} />
+                ) : (
+                  <PageCanvas page={draft} onEdit={setEditing} />
+                )}
               </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="hint !mt-0">{text.previewNote}</p>
-              <button type="button" className="btn btn-sm" onClick={() => setRound((n) => n + 1)}>
-                {text.restart}
-              </button>
+              <p className="hint !mt-0">{play ? text.previewNote : text.canvasNote}</p>
+              {play ? (
+                <button type="button" className="btn btn-sm" onClick={() => setRound((n) => n + 1)}>
+                  {text.restart}
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
@@ -483,9 +492,9 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
 
       <div className="save-bar">
         <div className="min-w-0 flex-1 basis-full sm:basis-40">
-          {state.error || state.message ? <ActionMessage state={state} /> : dirty && draft.id ? <p className="muted text-[0.88rem]">{text.unsaved}</p> : null}
+          {state.error || state.message ? <ActionMessage state={state} /> : dirty ? <p className="muted text-[0.88rem]">{text.unsaved}</p> : null}
         </div>
-        {draft.id && draft.status !== "draft" ? (
+        {draft.status !== "draft" ? (
           <button
             type="button"
             className="btn"
@@ -505,10 +514,21 @@ export function PageEditor({ initial, outcome }: { initial: PageDraft; outcome?:
         ) : null}
       </div>
 
-      {draft.id ? (
-        <button type="button" className="btn btn-ghost btn-sm btn-danger mt-6" disabled={pending} onClick={remove}>
-          {text.delete}
-        </button>
+      <button type="button" className="btn btn-ghost btn-sm btn-danger mt-6" disabled={pending} onClick={remove}>
+        {text.delete}
+      </button>
+      {editing && findText(draft, editing) ? (
+        <TextSheet
+          key={editing}
+          page={draft}
+          item={findText(draft, editing)!}
+          onClose={() => setEditing(null)}
+          onApply={(value) => {
+            const { title, content } = setText(draft, editing, value);
+            if (title !== draft.title || JSON.stringify(content) !== JSON.stringify(draft.content)) set({ title, content });
+            setEditing(null);
+          }}
+        />
       ) : null}
     </div>
   );

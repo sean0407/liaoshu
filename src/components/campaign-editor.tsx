@@ -301,7 +301,7 @@ export function CampaignEditor({
                 </span>
               </label>
               <div className="grid gap-4 sm:grid-cols-2">
-                <div>
+                <div className="min-w-0">
                   <label className="label" htmlFor="starts-at">
                     開始時間
                   </label>
@@ -313,7 +313,7 @@ export function CampaignEditor({
                     onChange={(e) => set("startsAt", fromLocalInput(e.target.value))}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="label" htmlFor="ends-at">
                     結束時間
                   </label>

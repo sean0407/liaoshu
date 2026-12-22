@@ -1,6 +1,7 @@
 import "server-only";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { Database } from "../database.types";
+import { countSubrequest } from "../subrequests";
 import { signToken, type TokenClaims } from "./token";
 
 // 資料庫連線。走 HTTP（Neon Data API，本機是 PostgREST），每次請求帶一張短效憑證，
@@ -26,6 +27,7 @@ export function connect(claims: TokenClaims): Db {
       }
       const headers = new Headers(init?.headers);
       headers.set("Authorization", `Bearer ${await token}`);
+      countSubrequest();
       return fetch(input, { ...init, headers, cache: "no-store" });
     },
   });

@@ -5,7 +5,7 @@ import { deleteDmRuleAction, setDmRuleStatusAction } from "@/app/actions/dm";
 import { AiSettingsForm, DmRuleForm } from "@/components/dm-forms";
 import { ActionButton } from "@/components/form-bits";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
-import { aiConfigured } from "@/lib/ai/reply";
+import { aiConfigured } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
 import { SIMULATED_AI_MONTHLY } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";

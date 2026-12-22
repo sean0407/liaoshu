@@ -8,6 +8,7 @@ import { DrawPanel } from "@/components/pages/draw-panel";
 import { FanHarvest } from "@/components/pages/fan-harvest";
 import { PageChat } from "@/components/pages/page-chat";
 import { PageEditor, type PageDraft } from "@/components/pages/page-editor";
+import { PageStart } from "@/components/pages/page-start";
 import { pageInstead } from "@/components/pager";
 import { t } from "@/i18n/app";
 import { sample } from "@/lib/pages/draft";
@@ -24,20 +25,25 @@ const calls = vi.hoisted(() => ({
   draw: vi.fn(),
   saveCampaign: vi.fn(),
   replace: vi.fn(),
+  push: vi.fn(),
+  make: vi.fn(),
+  template: vi.fn(),
+  rewrite: vi.fn(),
 }));
 vi.mock("@/app/actions/pages", () => ({ savePageAction: calls.save, setPageStatusAction: calls.status, deletePageAction: vi.fn(), drawWinnersAction: calls.draw }));
 vi.mock("@/app/actions/public-page", () => ({ submitEntryAction: calls.submit, confirmEntryAction: calls.confirm }));
 vi.mock("@/app/actions/campaigns", () => ({ saveCampaignAction: calls.saveCampaign, setCampaignStatusAction: vi.fn(async () => ({ ok: true })), deleteCampaignAction: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: calls.replace, refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: calls.replace, refresh: vi.fn(), push: calls.push }) }));
+vi.mock("@/app/actions/page-ai", () => ({ makePageAction: calls.make, fromTemplateAction: calls.template, rewriteTextAction: calls.rewrite }));
 
 const DRAFT: PageDraft = {
-  id: null,
+  id: "a",
   status: "draft",
   title: "範例活動",
   locale: "zh-TW",
   tags: "",
   endsAt: "",
-  url: null,
+  url: "https://liaoshu.test/p/abc",
   content: {
     kind: "claim",
     theme: "leaf",
@@ -86,29 +92,17 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   Element.prototype.scrollTo = vi.fn() as typeof Element.prototype.scrollTo;
   window.confirm = () => true;
+  // jsdom 還沒有做對話框的開關
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
 });
 afterEach(cleanup);
 
 describe("編輯活動", () => {
-  it("做完一個活動再做下一個，是新的一份，不會改到前一個", async () => {
-    calls.save.mockResolvedValueOnce({ ok: true, message: "已儲存。", id: "first" }).mockResolvedValueOnce({ ok: true, message: "已儲存。", id: "second" });
-    const view = (mode: "visible" | "hidden") => (
-      <Activity mode={mode}>
-        <PageEditor initial={DRAFT} />
-      </Activity>
-    );
-    const { rerender } = render(view("visible"));
-    type("活動名稱", "第一個活動");
-    await click("儲存");
-    expect(calls.replace).toHaveBeenCalledWith("/app/pages/first?done=saved");
-    await act(async () => rerender(view("hidden")));
-    await act(async () => rerender(view("visible")));
-    expect(screen.getByLabelText("活動名稱")).toHaveProperty("value", "範例活動");
-    expect(screen.queryByRole("button", { name: "刪除活動" })).toBeNull();
-    await click("儲存");
-    expect(calls.save.mock.calls.map(([input]) => input.id)).toEqual([null, null]);
-  });
-
   it("還沒存的內容，切走再回來仍然保留", async () => {
     const view = (mode: "visible" | "hidden") => (
       <Activity mode={mode}>
@@ -151,17 +145,6 @@ describe("編輯活動", () => {
     expect(screen.queryByText(/已儲存/)).toBeNull();
   });
 
-  it("新活動第一次上線遇到寄信沒設定，換頁後看得到原因", async () => {
-    calls.save.mockResolvedValue({ ok: true, message: "已儲存。", id: "new-1" });
-    calls.status.mockResolvedValue({ ok: false, error: t.editor.mailNotReady });
-    render(<PageEditor initial={DRAFT} />);
-    await click("儲存並上線");
-    expect(calls.replace).toHaveBeenCalledWith("/app/pages/new-1?done=mail");
-    cleanup();
-    render(<PageEditor initial={{ ...DRAFT, id: "new-1" }} outcome="mail" />);
-    expect(screen.getByText(t.editor.mailNotReady)).toBeTruthy();
-  });
-
   it("暫停中改了內容，重新上線前會先存好；沒改就只換狀態", async () => {
     calls.save.mockResolvedValue({ ok: true, message: "已儲存。", id: "a" });
     calls.status.mockResolvedValue({ ok: true, message: "上線了！" });
@@ -177,22 +160,121 @@ describe("編輯活動", () => {
     expect(calls.save).not.toHaveBeenCalled();
   });
 
-  it("上線那一步斷線後再按一次，更新的是同一個活動", async () => {
-    calls.save.mockResolvedValue({ ok: true, message: "已儲存。", id: "first" });
-    calls.status.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ ok: true, message: "上線了！" });
-    render(<PageEditor initial={DRAFT} />);
-    await click("儲存並上線");
-    await click("儲存並上線");
-    expect(calls.save.mock.calls.map(([input]) => input.id)).toEqual([null, "first"]);
-  });
-
   it("試玩選了某個選項後把它刪掉，預覽會重來，不會留下空白的回答", async () => {
     const { container } = render(<PageEditor initial={DRAFT} />);
+    await click("試玩");
     const phone = within(container.querySelector<HTMLElement>(".phone")!);
     await act(async () => void fireEvent.click(phone.getByRole("button", { name: "混合" })));
     await click("移除選項 3");
     expect(phone.getByRole("button", { name: "油" })).toBeTruthy();
     expect(container.querySelector(".phone .fan-bubble-me")).toBeNull();
+  });
+
+  it("剛做好的活動先看到預覽與下一步，網址上的記號會拿掉", () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    render(<PageEditor initial={DRAFT} fresh />);
+    expect(screen.getByText(t.editor.made)).toBeTruthy();
+    expect(replaceState).toHaveBeenCalled();
+    replaceState.mockRestore();
+  });
+
+  it("點一句改一句：只有那一句變，取消不會改到", async () => {
+    calls.save.mockResolvedValue({ ok: true });
+    render(<PageEditor initial={DRAFT} />);
+    await click(t.editor.editText("開場白", "嗨"));
+    fireEvent.change(screen.getByLabelText("開場白", { selector: "dialog *" }), { target: { value: "不要這個" } });
+    await click("取消");
+    expect(screen.getByLabelText("開場白")).toHaveProperty("value", "嗨");
+    await click(t.editor.editText("開場白", "嗨"));
+    fireEvent.change(screen.getByLabelText("開場白", { selector: "dialog *" }), { target: { value: "哈囉！" } });
+    await click("換上");
+    await click("儲存");
+    expect(calls.save.mock.calls[0][0]).toMatchObject({ title: DRAFT.title, content: { ...DRAFT.content, intro: "哈囉！" } });
+  });
+
+  it("請 AI 改：送出的是眼前這一版，不滿意可以還原；失敗時原本的字還在", async () => {
+    calls.rewrite.mockResolvedValueOnce({ text: "AI 寫的" }).mockResolvedValueOnce({ error: t.editor.askErrors.budget });
+    render(<PageEditor initial={DRAFT} />);
+    await click(t.editor.editText("開場白", "嗨"));
+    const box = () => screen.getByLabelText("開場白", { selector: "dialog *" });
+    fireEvent.change(box(), { target: { value: "我先改的" } });
+    await click("改改看");
+    expect(calls.rewrite).not.toHaveBeenCalled();
+    type("請 AI 幫你改", "活潑一點");
+    await click("改改看");
+    expect(calls.rewrite.mock.calls[0][0]).toMatchObject({ key: "intro", ask: "活潑一點", page: { content: { intro: "我先改的" } } });
+    expect(box()).toHaveProperty("value", "AI 寫的");
+    await click("還原");
+    expect(box()).toHaveProperty("value", "我先改的");
+    type("請 AI 幫你改", "再一次");
+    await click("改改看");
+    expect(screen.getByText(t.editor.askErrors.budget)).toBeTruthy();
+    expect(box()).toHaveProperty("value", "我先改的");
+  });
+
+  it("話裡提到按鈕卻沒放連結時提醒，不擋上線；放了就不提", async () => {
+    render(<PageEditor initial={{ ...DRAFT, content: { ...DRAFT.content, thanks: "點下面的按鈕打開" } }} />);
+    await click(t.editor.missingLink);
+    fireEvent.change(document.querySelector("dialog input")!, { target: { value: "https://example.com/a" } });
+    await click("換上");
+    expect(screen.queryByText(t.editor.missingLink)).toBeNull();
+  });
+
+  it("還有沒填的地方時列出來，點了就能改，填好前不能上線", async () => {
+    calls.save.mockResolvedValue({ ok: true });
+    calls.status.mockResolvedValue({ ok: true, message: "上線了！" });
+    render(<PageEditor initial={{ ...DRAFT, content: { ...DRAFT.content, thanks: "輸入【填：折扣碼】" } }} />);
+    await click("上線");
+    expect(calls.status).not.toHaveBeenCalled();
+    const [blank] = screen.getAllByRole("button", { name: /折扣碼（在/ });
+    await act(async () => void fireEvent.click(blank));
+    fireEvent.change(document.querySelector("dialog textarea")!, { target: { value: "輸入 HI100" } });
+    await click("換上");
+    await click("儲存並上線");
+    expect(calls.save.mock.calls[0][0].content.thanks).toBe("輸入 HI100");
+    expect(calls.status).toHaveBeenCalledWith("a", "live");
+  });
+});
+
+describe("做一個活動", () => {
+  const start = (ai = { ready: true, left: 3, limit: 10 }) => <PageStart ai={ai} limits={{ wish: 500, topic: 12, gift: 24 }} />;
+
+  it("一句話做好後帶到編輯頁；再回來是空白的，不會做出兩份", async () => {
+    calls.make.mockResolvedValue({ id: "p1" });
+    const view = (mode: "visible" | "hidden") => <Activity mode={mode}>{start()}</Activity>;
+    const { rerender } = render(view("visible"));
+    type(t.start.wish, "送新粉絲折扣券");
+    await click(t.start.make);
+    expect(calls.make).toHaveBeenCalledExactlyOnceWith("送新粉絲折扣券");
+    expect(calls.push).toHaveBeenCalledWith("/app/pages/p1?done=made");
+    await act(async () => rerender(view("hidden")));
+    await act(async () => rerender(view("visible")));
+    expect(screen.getByLabelText(t.start.wish)).toHaveProperty("value", "");
+  });
+
+  it("AI 做不出來時，寫好的那句話還在，範本捲到眼前並且可以用", async () => {
+    calls.make.mockResolvedValue({ error: t.start.errors.budget, fallback: true });
+    calls.template.mockResolvedValue({ id: "p2" });
+    render(start());
+    type(t.start.wish, "送新粉絲折扣券");
+    await click(t.start.make);
+    expect(screen.getByRole("alert").textContent).toBe(t.start.errors.budget);
+    expect(screen.getByLabelText(t.start.wish)).toHaveProperty("value", "送新粉絲折扣券");
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: /抽獎/ }));
+    type("獎品", "豆子");
+    await click(t.start.useTemplate);
+    expect(calls.template).toHaveBeenCalledWith({ kind: "draw", topic: "", gift: "豆子" });
+    expect(calls.push).toHaveBeenCalledWith("/app/pages/p2?done=made");
+  });
+
+  it("AI 沒開通或次數用完時直接給範本", () => {
+    const { rerender } = render(start({ ready: false, left: 0, limit: 10 }));
+    expect(screen.getByText(t.start.errors.off)).toBeTruthy();
+    expect(screen.queryByLabelText(t.start.wish)).toBeNull();
+    rerender(start({ ready: true, left: 0, limit: 10 }));
+    expect(screen.getByText(t.start.errors.quota(10))).toBeTruthy();
+    expect(button(t.start.useTemplate)).toBeTruthy();
   });
 });
 

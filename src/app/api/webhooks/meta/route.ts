@@ -1,5 +1,6 @@
 import { after } from "next/server";
-import { ingestEvents, processEvent } from "@/lib/engine/process";
+import { processNow } from "@/lib/engine/continue";
+import { ingestEvents } from "@/lib/engine/process";
 import { parseWebhook, verifySignature } from "@/lib/meta/webhook";
 import { adminDb } from "@/lib/db/client";
 
@@ -39,14 +40,6 @@ export async function POST(request: Request) {
   // 先把事件存下來就回 200（Meta 要求幾秒內回應）；實際處理放到回應之後。
   // 存不進去就回 500，讓 Meta 之後重送。
   const ids = await ingestEvents(db, parseWebhook(body));
-  after(async () => {
-    for (const id of ids) {
-      try {
-        await processEvent(db, id);
-      } catch {
-        // 留在 webhook_events 裡，排程會重試。
-      }
-    }
-  });
+  after(() => processNow(db, ids));
   return new Response("EVENT_RECEIVED", { status: 200 });
 }
