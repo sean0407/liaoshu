@@ -222,7 +222,7 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("AI 沒有產生回覆時退回額度；用量紀錄只有伺服器讀得到，刪除帳號後保留", async () => {
+  it("模擬帳號免費，AI 已經收費的每一次都算試用次數；用量紀錄只有伺服器讀得到，刪除帳號後保留", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
     await admin.from("channels").update({ ai_enabled: true, ai_auto: true, ai_knowledge: "營業時間 10:00 到 18:00" }).eq("id", channel.id);
     const fake = await startFakeClaude({
@@ -239,8 +239,8 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
       expect(second[0]).toMatchObject({ status: "ignored", reason: "AI 沒有產生回覆" });
       const u2 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l2" };
       await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u2, { text: "退款" })));
-      // 三次呼叫只有兩次有回覆，只扣兩則
-      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
+      // 三次呼叫 AI 都收了費，三次都算，免費試用才不會被無限重試
+      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 3);
       expect((await outbound(u1.id, channel.id)).messages.map((m) => m.body)).toEqual([fanText("zh-TW").chat.automatic, "我們 10 點開"]);
 
       // 全平台的 AI 額度用完：模擬帳號改用示範文字，不扣額度
@@ -248,7 +248,7 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
       const u3 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l3" };
       await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u3, { text: "幾點開" })));
       expect((await outbound(u3.id, channel.id)).messages[1].body).toContain("AI 回覆示範");
-      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
+      expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 3);
       expect(fake.requests).toHaveLength(3);
     } finally {
       vi.unstubAllEnvs();

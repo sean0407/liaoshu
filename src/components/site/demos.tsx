@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { PageChat } from "@/components/pages/page-chat";
 import { Slot } from "@/components/slot";
 import { fixGift, giftsFor, MAKER_IDS, MAKERS, pickCode, starterPage, type Maker, type MakerId } from "@/content/starters";
@@ -72,6 +72,12 @@ export function DrawDemo() {
   const [prize, setPrize] = useState("三包濾掛");
   const [joined, setJoined] = useState(false);
   const [won, setWon] = useState<number[] | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  /** 按完的按鈕會換掉，焦點跟著到結果或下一顆 */
+  const next = (change: () => void) => {
+    change();
+    requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("[tabindex], button")?.focus({ preventScroll: true }));
+  };
   return (
     <Stage title="在這裡抽一次">
       <p className="sentence h-display text-[1.5rem] !leading-[1.7]">
@@ -90,21 +96,21 @@ export function DrawDemo() {
           </li>
         ))}
       </ul>
-      <div className="mt-5 flex min-h-11 flex-wrap items-center gap-3" aria-live="polite">
+      <div ref={panel} className="mt-5 flex min-h-11 flex-wrap items-center gap-3" aria-live="polite">
         {!joined ? (
-          <button type="button" className="btn btn-primary" onClick={() => setJoined(true)}>
+          <button type="button" className="btn btn-primary" onClick={() => next(() => setJoined(true))}>
             讓 {NAMES.length} 位粉絲登記
           </button>
         ) : !won ? (
           <>
-            <button type="button" className="btn btn-primary" onClick={() => setWon(drawFrom(NAMES.length, places))}>
+            <button type="button" className="btn btn-primary" onClick={() => next(() => setWon(drawFrom(NAMES.length, places)))}>
               開獎
             </button>
-            <p>有人登記，名額和獎品就鎖住了</p>
+            <p>有人登記，名額和獎品就鎖住了。真的活動要等截止才能開獎</p>
           </>
         ) : (
           <>
-            <div className="bg-paper w-full max-w-md rounded-[20px] p-5">
+            <div tabIndex={-1} className="bg-paper w-full max-w-md rounded-[20px] p-5">
               <h3 className="section-title">抽獎結果，人人看得到</h3>
               <p className="muted mt-1">
                 {NAMES.length} 位登記，抽 {places} 位送{prize}
@@ -115,10 +121,12 @@ export function DrawDemo() {
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                setJoined(false);
-                setWon(null);
-              }}
+              onClick={() =>
+                next(() => {
+                  setJoined(false);
+                  setWon(null);
+                })
+              }
             >
               辦下一場
             </button>
@@ -213,7 +221,7 @@ export function LineDemo({ first }: { first: MakerId }) {
         </div>
         <div aria-live="polite">
           <p className="h-display text-[2.2rem]">用掉 {n} 則</p>
-          <p className="mt-1">{group === null ? `示範：${FRIENDS} 位好友` : `比傳給全部的人省 ${FRIENDS - n} 則`}</p>
+          <p className="mt-1">{group === null ? `示範：名單裡有 ${FRIENDS} 位粉絲` : `比傳給全部的人省 ${FRIENDS - n} 則`}</p>
           <p className="bubble bubble-out mt-4 w-fit">{group === null ? "這個月有新消息，點進來看看" : news[group]}</p>
         </div>
       </div>

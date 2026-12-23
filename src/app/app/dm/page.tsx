@@ -12,6 +12,7 @@ import { Keywords, List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
 import { aiConfigured } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
+import { SIMULATED_AI_MONTHLY } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
 
 export const metadata: Metadata = { title: t.nav.dm };
@@ -51,7 +52,7 @@ function AiUsage({ used, limit, planName }: { used: number; limit: number; planN
           <div className={`h-full rounded-full ${full ? "bg-alert" : "bg-jade"}`} style={{ width: `${Math.max(2, ratio * 100)}%` }} />
         </div>
       ) : null}
-      <p className="hint">每個月 1 日重新計算。</p>
+      <p className="hint">每個月 1 日重新計算。模擬帳號和下面的試問另外算，每月 {SIMULATED_AI_MONTHLY} 次，不佔這裡的額度。</p>
     </div>
   );
 }
@@ -118,7 +119,7 @@ async function Content() {
         }
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Keywords words={rule.keywords} max={3} />
+          <Keywords words={rule.keywords} max={12} />
           <span className="muted">{MATCH_MODE_LABEL[rule.match_mode] ?? rule.match_mode}</span>
         </div>
         <p className="flex flex-wrap gap-x-4">
@@ -216,7 +217,7 @@ async function Content() {
             {channels.some((channel) => channel.ai_enabled) ? <AiSwitch paused={paused} /> : null}
 
             <div className="panel p-5">
-              <AiPanels channels={channels.map((channel) => ({ ...channel, answers: answers.filter((a) => a.channel_id === channel.id) }))} />
+              <AiPanels paused={paused} channels={channels.map((channel) => ({ ...channel, answers: answers.filter((a) => a.channel_id === channel.id) }))} />
             </div>
           </section>
         </>

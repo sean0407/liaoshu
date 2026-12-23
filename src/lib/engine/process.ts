@@ -930,8 +930,8 @@ async function handleMessage(
         await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
         throw err;
       }
-      // 沒有拿到 AI 寫的回覆就不算方案額度。退回失敗只留錯誤，不讓事件重試（重試會再呼叫一次 AI）。
-      if (!reply || failure) {
+      // 沒有拿到 AI 寫的回覆就不算方案額度；模擬帳號免費，AI 已經收費的那幾次照算，才不會被一直重試。退回失敗只留錯誤，不讓事件重試（重試會再呼叫一次 AI）。
+      if (failure || (!reply && !simulated)) {
         charged = false;
         await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch((err: unknown) =>
           console.error(`[ai-usage] 無法退回 AI 額度：${err instanceof Error ? err.message : String(err)}`),

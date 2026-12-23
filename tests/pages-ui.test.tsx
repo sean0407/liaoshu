@@ -555,11 +555,17 @@ describe("總覽的粉絲來源", () => {
     for (const { title } of sources) expect(screen.getByText(title)).toBeTruthy();
   });
 
+  it("新粉絲比果子多時，說明只列最新的幾位", () => {
+    render(<FanHarvest summary={{ total: 60, fresh: 60, sources: [] }} fans={[{ id: "a", name: "阿芬", tags: [], pageId: null, source: "line", title: null, contactId: null }]} />);
+    expect(screen.getByText("果子是最新的 1 位")).toBeTruthy();
+  });
+
   it("點一顆果子看得到是誰、從哪個活動來；方向鍵可以換一顆", () => {
     const fan = (id: string, name: string, contactId: string | null) => ({ id, name, tags: ["乾肌"], pageId: "p0", source: null, title: "秋冬抽獎", contactId });
     render(<FanHarvest summary={{ total: 2, fresh: 2, sources: [{ pageId: "p0", source: null, title: "秋冬抽獎", count: 2 }] }} fans={[fan("a", "阿芬", "c1"), fan("b", "小美", null)]} />);
     // 最新的那位一開始就打開
     expect(screen.getByText("阿芬")).toBeTruthy();
+    expect(screen.queryByText(/果子是最新的/)).toBeNull();
     expect(screen.getByText("乾肌")).toBeTruthy();
     expect(screen.getByRole("link", { name: "打開對話" }).getAttribute("href")).toBe("/app/inbox?c=c1");
     fireEvent.keyDown(screen.getByRole("button", { name: "阿芬，秋冬抽獎" }), { key: "ArrowRight" });

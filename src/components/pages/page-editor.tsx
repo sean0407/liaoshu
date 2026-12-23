@@ -61,6 +61,7 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
   const [chosenStep, setStep] = useState<Step>("open");
   const [play, setPlay] = useState(false);
   const [opened, setOpened] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
   /** 正在修改哪一段文字 */
   const [editing, setEditing] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -255,11 +256,14 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
       ) : null}
 
       {folded ? (
-        <button type="button" className="btn" onClick={() => setOpened(true)}>
+        <button type="button" className="btn" onClick={() => {
+            setOpened(true);
+            requestAnimationFrame(() => body.current?.focus());
+          }}>
           {text.openContent}
         </button>
       ) : null}
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,23.5rem)_minmax(0,24rem)] lg:gap-14" hidden={folded}>
+      <div ref={body} tabIndex={-1} className="grid gap-8 outline-none lg:grid-cols-[minmax(0,23.5rem)_minmax(0,24rem)] lg:gap-14" hidden={folded}>
         {/* 手機放在表單外面：試玩時粉絲的「寄給我」也是一張表單，包在一起會變成儲存活動 */}
         <div className="min-w-0">
           <div role="group" aria-label={text.steps} className="canvas-steps">

@@ -44,6 +44,12 @@ export function withTarget(node: FlowNode, way: Way, target: string | null): Flo
     : { ...node, quickReplies: node.quickReplies.map((q, i) => (i === index ? { ...q, next: target } : q)) };
 }
 
+/** 這一步目前走哪條路：選過的，沒選過就是第一條 */
+export function wayFor(node: FlowNode, chosen: Chosen): Way | null {
+  const ways = waysOf(node);
+  return ways.find((way) => way === chosen[node.id]) ?? ways[0] ?? null;
+}
+
 /** 照選好的路走一遍，走到結束或繞回走過的地方為止 */
 export function walk(nodes: FlowNode[], chosen: Chosen): Walked[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -52,9 +58,7 @@ export function walk(nodes: FlowNode[], chosen: Chosen): Walked[] {
   let node = nodes.at(0);
   while (node && !seen.has(node.id)) {
     seen.add(node.id);
-    const ways = waysOf(node);
-    const picked = chosen[node.id];
-    const way = ways.find((w) => w === picked) ?? ways[0] ?? null;
+    const way = wayFor(node, chosen);
     const target = way && targetOf(node, way);
     steps.push({ node, way, target });
     node = target ? byId.get(target) : undefined;

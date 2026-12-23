@@ -40,6 +40,15 @@ describe("連結 LINE", () => {
     expect(connect).toHaveBeenCalledTimes(2);
   });
 
+  it("一個字一個字打時不會換格，前 10 碼剛好都是數字也不會蓋掉 Channel ID", async () => {
+    render(<LineSetupForm channel={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "3. 貼上兩組代碼" }));
+    await write("Channel ID", "9999999999");
+    for (let n = 1; n <= 11; n++) await write("Channel secret", "1234567890a".slice(0, n));
+    expect((field("Channel ID") as HTMLInputElement).value).toBe("9999999999");
+    expect((field("Channel secret") as HTMLInputElement).value).toBe("1234567890a");
+  });
+
   it("還沒貼齊時不會自動送出", async () => {
     render(<LineSetupForm channel={null} />);
     fireEvent.click(screen.getByRole("button", { name: "3. 貼上兩組代碼" }));

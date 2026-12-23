@@ -92,8 +92,9 @@ export function LineSetupForm({ channel }: { channel: Existing | null }) {
 
   function write(field: keyof typeof codes, raw: string) {
     const value = raw.trim();
-    // 貼錯格時，看得出是哪一組就放到對的那一格
-    const to = isSecret(value) ? "secret" : isId(value) ? "channelId" : field;
+    // 貼錯格時，看得出是哪一組就放到對的那一格；一個字一個字打的不換格
+    const pasted = raw.length - codes[field].length > 1;
+    const to = !pasted ? field : isSecret(value) ? "secret" : isId(value) ? "channelId" : field;
     const next = { ...codes, [to]: to === field ? raw : value };
     setCodes(next);
     const clean = { channelId: next.channelId.trim(), secret: next.secret.trim() };

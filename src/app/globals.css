@@ -1529,6 +1529,11 @@ body {
     font-weight: 900;
     line-height: 1.7;
   }
+  .slot:disabled {
+    border-bottom-color: transparent;
+    color: inherit;
+    cursor: default;
+  }
   .slot-menu {
     position: absolute;
     z-index: 20;

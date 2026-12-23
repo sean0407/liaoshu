@@ -25,7 +25,7 @@ export function FeatureView({ page }: { page: FeaturePage }) {
   const demo = page.path !== "/gift";
   return (
     <SiteShell>
-      <section className={`${WRAP} grid gap-8 pt-10 pb-12 md:grid-cols-[1.15fr_1fr] md:gap-14 md:pt-16 md:pb-20`}>
+      <section className={`${WRAP} grid gap-8 pt-10 pb-12 md:grid-cols-[1.15fr_1fr] md:grid-rows-[auto_1fr] md:gap-x-14 md:gap-y-6 md:pt-16 md:pb-20`}>
         <div className="md:pt-8">
           <h1 className="h-display text-[2.05rem] text-balance md:text-[3rem]">
             {/* 先在逗號換行，不要斷在詞的中間 */}
@@ -36,18 +36,21 @@ export function FeatureView({ page }: { page: FeaturePage }) {
             ))}
           </h1>
           <p className="mt-5 max-w-[34em] text-[1.08rem] leading-[1.8]">{page.lead}</p>
-          <ol className="mt-6 grid gap-2.5 max-md:hidden">
-            {page.steps.map((step, i) => (
-              <li key={step} className="flex items-center gap-3 font-medium">
-                <span aria-hidden="true" className="bg-marker flex size-8 shrink-0 items-center justify-center rounded-full font-bold">
-                  {i + 1}
-                </span>
-                {step}
-              </li>
-            ))}
-          </ol>
         </div>
-        <KindPhone kind={page.demo.kind} first={page.demo.who} line={page.demo.line ?? false} />
+        <div className="min-w-0 md:col-start-2 md:row-span-2 md:row-start-1">
+          <KindPhone kind={page.demo.kind} first={page.demo.who} line={page.demo.line ?? false} />
+        </div>
+        {/* 手機上先看到可以玩的活動，再看步驟 */}
+        <ol className="grid content-start gap-2.5">
+          {page.steps.map((step, i) => (
+            <li key={step} className="flex items-center gap-3 font-medium">
+              <span aria-hidden="true" className="bg-marker flex size-8 shrink-0 items-center justify-center rounded-full font-bold">
+                {i + 1}
+              </span>
+              {step}
+            </li>
+          ))}
+        </ol>
       </section>
 
       {demo ? (

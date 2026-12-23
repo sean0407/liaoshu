@@ -135,7 +135,8 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
     });
   }
 
-  const chips = tagsOpen ? tags : [...new Set([...(tag ? [tag] : []), ...tags])].slice(0, SHOWN_TAGS);
+  // 收起來時順序不變；選的標籤不在前幾個才放到最後一格
+  const chips = tagsOpen || !tag || tags.indexOf(tag) < SHOWN_TAGS ? (tagsOpen ? tags : tags.slice(0, SHOWN_TAGS)) : [...tags.slice(0, SHOWN_TAGS - 1), tag];
   const buttonPicker = (shown: string) => (
     <Slot
       label={text.button}
@@ -195,7 +196,13 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
             </button>
           ))}
           {tags.length > chips.length ? (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTagsOpen(true)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={(event) => {
+              // 按鈕按完會消失，焦點移到新出現的第一個標籤
+              const group = event.currentTarget.parentElement;
+              const next = chips.length + 1;
+              setTagsOpen(true);
+              requestAnimationFrame(() => group?.querySelectorAll<HTMLElement>(".pick-chip")[next]?.focus());
+            }}>
               {text.moreTags(tags.length - chips.length)}
             </button>
           ) : null}

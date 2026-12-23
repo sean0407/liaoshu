@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { deleteFlowAction, saveFlowAction } from "@/app/actions/flows";
 import { FLOW_LIMITS, flowDefinitionSchema, flowWarnings, hasChoices, type CollectNode, type FlowDefinition, type FlowNode, type MessageNode } from "@/lib/flow/types";
-import { insertStep, pathTo, removeStep, targetOf, unreachable, walk, withTarget, type Chosen, type Way } from "@/lib/flow/walk";
+import { insertStep, pathTo, removeStep, targetOf, unreachable, walk, wayFor, withTarget, type Chosen, type Way } from "@/lib/flow/walk";
 import { BubbleText } from "./chat-edit";
 import { Slot } from "./slot";
 import { TagInput } from "./tag-input";
@@ -96,13 +96,26 @@ export function FlowEditor({
   const [chosen, setChosen] = useState<Chosen>({});
   const steps = walk(nodes, chosen);
   const lost = useMemo(() => unreachable(nodes), [nodes]);
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  /** 刪掉東西之前的樣子，按「復原」就回去 */
+  const [before, setBefore] = useState<FlowNode[] | null>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (before) undo.current?.focus({ preventScroll: true });
+  }, [before]);
   const numberOf = (id: string) => nodes.findIndex((n) => n.id === id) + 1;
 
   const change = (next: FlowNode[]) => {
     setNodes(next);
     setDirty(true);
     setFeedback(null);
+    setBefore(null);
+  };
+  /** 刪掉的東西救得回來；焦點放在「復原」，連按也不會再刪到別的 */
+  const drop = (next: FlowNode[], text: string) => {
+    change(next);
+    setFeedback({ tone: "info", text });
+    setBefore(nodes);
   };
   const update = (id: string, patch: (node: FlowNode) => FlowNode) => change(nodes.map((n) => (n.id === id ? patch(n) : n)));
 
@@ -119,14 +132,14 @@ export function FlowEditor({
   const show = (id: string) => {
     const step = list.current?.querySelector<HTMLElement>(`[data-step="${id}"]`);
     step?.scrollIntoView({ block: "center" });
-    step?.querySelector<HTMLElement>("textarea, input, button")?.focus({ preventScroll: true });
+    (step?.querySelector<HTMLElement>("textarea, input") ?? step?.querySelector<HTMLElement>("button:not(.canvas-remove)"))?.focus({ preventScroll: true });
   };
 
   const remove = (id: string) => {
-    const at = steps.findIndex((s) => s.node.id === id);
-    const near = steps[at + 1]?.node.id ?? steps[at - 1]?.node.id;
-    change(removeStep(nodes, id));
-    if (near) requestAnimationFrame(() => show(near));
+    const rest = removeStep(nodes, id);
+    const options = (all: FlowNode[]) => all.reduce((sum, n) => sum + (n.id !== id && n.type === "message" ? n.buttons.length + n.quickReplies.length : 0), 0);
+    const gone = options(nodes) - options(rest);
+    drop(rest, `已刪除第 ${numberOf(id)} 步${gone > 0 ? `，接到它的 ${gone} 個選項也一起移除了` : ""}。`);
   };
 
   /** 接到哪裡：插進新的一步、跳到寫好的某一步，或到這裡結束 */
@@ -140,7 +153,7 @@ export function FlowEditor({
         text={shown}
         options={[
           ...(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => ({ value: `new:${type}`, label: `＋ ${TYPE_LABEL[type]}` })),
-          ...nodes.filter((n) => n.id !== id).map((n) => ({ value: n.id, label: `接到第 ${numberOf(n.id)} 步：${summary(n)}` })),
+          ...nodes.filter((n) => n.id !== id || way[0] === "b" || way[0] === "q").map((n) => ({ value: n.id, label: n.id === id ? "回到這一步" : `接到第 ${numberOf(n.id)} 步：${summary(n)}` })),
           ...(way[0] === "b" || way[0] === "q" ? [] : [{ value: "end", label: "到這裡結束" }]),
         ]}
         onPick={(value) => {
@@ -159,9 +172,8 @@ export function FlowEditor({
       const index = issue.path[0] === "nodes" && typeof issue.path[1] === "number" ? issue.path[1] : null;
       setFeedback({ tone: "error", text: index !== null ? `第 ${index + 1} 步：${issue.message}` : issue.message });
       const id = index !== null && nodes[index].id;
-      const path = id && pathTo(nodes, id);
-      if (id && path) {
-        setChosen((now) => ({ ...now, ...path }));
+      if (id) {
+        setChosen((now) => ({ ...now, ...pathTo(nodes, id) }));
         requestAnimationFrame(() => show(id));
       }
       return;
@@ -171,6 +183,7 @@ export function FlowEditor({
       if (result.error) setFeedback({ tone: "error", text: result.error });
       else {
         setDirty(false);
+        setBefore(null);
         setFeedback({ tone: "info", text: "已儲存流程。" });
         router.refresh();
       }
@@ -209,6 +222,7 @@ export function FlowEditor({
   );
 
   const renderMessage = (node: MessageNode, current: Way | null) => {
+    const dropChoice = (next: MessageNode, title: string) => drop(nodes.map((n) => (n.id === node.id ? next : n)), `已移除${title ? `「${title}」` : "選項"}。`);
     const setButton = (index: number, button: MessageNode["buttons"][number]) => patch(node, { buttons: node.buttons.map((b, i) => (i === index ? button : b)) });
     return (
       <>
@@ -223,10 +237,11 @@ export function FlowEditor({
             `按鈕 ${index + 1}`,
             button.title,
             (title) => setButton(index, { ...button, title }),
-            () => patch(node, { buttons: node.buttons.filter((_, i) => i !== index) }),
+            () => dropChoice({ ...node, buttons: node.buttons.filter((_, i) => i !== index) }, button.title),
             button.type === "url" ? (
               <>
                 <input
+                  id={`${node.id}-url-${index}`}
                   aria-label={`按鈕 ${index + 1} 的網址`}
                   type="url"
                   inputMode="url"
@@ -243,7 +258,11 @@ export function FlowEditor({
             ) : (
               <>
                 <span className="canvas-chip">{picker(`按鈕 ${index + 1} 點了之後`, node.id, way, `第 ${numberOf(button.next)} 步`)}</span>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setButton(index, { type: "url", title: button.title, url: "https://" })}>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+                    setButton(index, { type: "url", title: button.title, url: "https://" });
+                    requestAnimationFrame(() => document.getElementById(`${node.id}-url-${index}`)?.focus());
+                  }}
+                >
                   改成開網址
                 </button>
               </>
@@ -258,7 +277,7 @@ export function FlowEditor({
             `快速回覆 ${index + 1}`,
             reply.title,
             (title) => patch(node, { quickReplies: node.quickReplies.map((q, i) => (i === index ? { ...q, title } : q)) }),
-            () => patch(node, { quickReplies: node.quickReplies.filter((_, i) => i !== index) }),
+            () => dropChoice({ ...node, quickReplies: node.quickReplies.filter((_, i) => i !== index) }, reply.title),
             <span className="canvas-chip">{picker(`快速回覆 ${index + 1} 點了之後`, node.id, `q${index}`, `第 ${numberOf(reply.next)} 步`)}</span>,
           ),
         )}
@@ -371,6 +390,31 @@ export function FlowEditor({
     return item.title || "（還沒寫字的選項）";
   };
 
+  /** 對話裡的一步，after 是下面那顆接續按鈕上的字 */
+  const renderStep = (node: FlowNode, way: Way | null, after: string) => {
+    const fan = said(node, way);
+    const number = numberOf(node.id);
+    return (
+      <li key={node.id} data-step={node.id} className="space-y-[1.1rem]">
+        <div className="chat-turn" role="group" aria-label={`第 ${number} 步：${TYPE_LABEL[node.type]}`}>
+          <div className="flex w-full items-center justify-between">
+            <span className="chat-note">第 {number} 步</span>
+            <button type="button" className="canvas-remove" aria-label={`刪除第 ${number} 步`} onClick={() => remove(node.id)}>
+              ×
+            </button>
+          </div>
+          {renderBody(node, way)}
+        </div>
+        {fan ? (
+          <div className="chat-turn" data-from="fan">
+            <div className="bubble bubble-in">{fan}</div>
+          </div>
+        ) : null}
+        {way ? <div className="flow-link">{picker(`第 ${number} 步之後`, node.id, way, after)}</div> : null}
+      </li>
+    );
+  };
+
   return (
     <div>
       <div className="mb-5 max-w-[30rem]">
@@ -396,71 +440,68 @@ export function FlowEditor({
               <li key={warning}>{warning}</li>
             ))}
           </ul>
-          {lost.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {lost.map((node) => (
-                <button key={node.id} type="button" className="btn btn-sm" aria-label={`移除沒接到的第 ${numberOf(node.id)} 步`} onClick={() => change(removeStep(nodes, node.id))}>
-                  移除「{summary(node)}」
-                </button>
-              ))}
-            </div>
-          ) : null}
         </div>
       ) : null}
 
-      <ol ref={list} className="chat-edit" aria-label="對話">
-        {nodes.length === 0 ? (
-          <li className="flex flex-wrap gap-2">
-            {(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => (
-              <button key={type} type="button" className="btn" onClick={() => add(null, type)}>
-                ＋ {TYPE_LABEL[type]}
-              </button>
-            ))}
-          </li>
-        ) : (
-          <li className="flow-link">
-            <Slot
-              label="最前面加一步"
-              value=""
-              text="＋"
-              options={(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => ({ value: type, label: `＋ ${TYPE_LABEL[type]}` }))}
-              onPick={(type) => add(null, type as FlowNode["type"])}
-            />
-          </li>
-        )}
-        {steps.map(({ node, way, target }, index) => {
-          const fan = said(node, way);
-          const number = numberOf(node.id);
-          const last = index === steps.length - 1;
-          return (
-            <li key={node.id} data-step={node.id} className="space-y-[1.1rem]">
-              <div className="chat-turn" role="group" aria-label={`第 ${number} 步：${TYPE_LABEL[node.type]}`}>
-                <div className="flex w-full items-center justify-between">
-                  <span className="chat-note">第 {number} 步</span>
-                  <button type="button" className="canvas-remove" aria-label={`刪除第 ${number} 步`} onClick={() => remove(node.id)}>
-                    ×
-                  </button>
-                </div>
-                {renderBody(node, way)}
-              </div>
-              {fan ? (
-                <div className="chat-turn" data-from="fan">
-                  <div className="bubble bubble-in">{fan}</div>
-                </div>
-              ) : null}
-              {way ? (
-                <div className="flow-link">{picker(`第 ${number} 步之後`, node.id, way, !last ? "＋" : target ? `回到第 ${numberOf(target)} 步` : "＋ 接下來")}</div>
-              ) : null}
+      <div ref={list}>
+        <ol className="chat-edit" aria-label="對話">
+          {nodes.length === 0 ? (
+            <li className="flex flex-wrap gap-2">
+              {(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => (
+                <button key={type} type="button" className="btn" onClick={() => add(null, type)}>
+                  ＋ {TYPE_LABEL[type]}
+                </button>
+              ))}
             </li>
-          );
-        })}
-      </ol>
+          ) : (
+            <li className="flow-link">
+              <Slot
+                label="最前面加一步"
+                value=""
+                text="＋"
+                options={(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => ({ value: type, label: `＋ ${TYPE_LABEL[type]}` }))}
+                onPick={(type) => add(null, type as FlowNode["type"])}
+              />
+            </li>
+          )}
+          {steps.map(({ node, way, target }, index) => renderStep(node, way, index < steps.length - 1 ? "＋" : target ? `回到第 ${numberOf(target)} 步` : "＋ 接下來"))}
+        </ol>
+        {lost.length > 0 ? (
+          <section aria-labelledby="lost-title" className="mt-8">
+            <h2 id="lost-title" className="section-title mb-3">
+              沒接到的步驟
+            </h2>
+            <ol className="chat-edit" aria-labelledby="lost-title">
+              {lost.map((node) => {
+                const way = wayFor(node, chosen);
+                const target = way && targetOf(node, way);
+                return renderStep(node, way, target ? `接到第 ${numberOf(target)} 步` : "＋ 接下來");
+              })}
+            </ol>
+          </section>
+        ) : null}
+      </div>
 
       <div className="save-bar">
         {feedback ? (
-          <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
-            {feedback.text}
-          </p>
+          <div className={`notice flex basis-full items-center justify-between gap-3 ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
+            <p role={feedback.tone === "error" ? "alert" : "status"} className="min-w-0">
+              {feedback.text}
+            </p>
+            {before ? (
+              <button
+                ref={undo}
+                type="button"
+                className="btn btn-sm shrink-0"
+                onClick={() => {
+                  change(before);
+                  requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("textarea, input")?.focus({ preventScroll: true }));
+                }}
+              >
+                復原
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {dirty ? <span className="muted text-[0.86rem]">還沒儲存</span> : null}
         <Link href="/app/simulator" className="btn">

@@ -37,6 +37,7 @@ export function FanHarvest({ summary, fans }: { summary: FanSummary; fans: Fresh
           fans={fans.map((fan) => ({ ...fan, color: color.get(key(fan)) ?? REST, from: sourceName(fan.title, fan.source) }))}
           sources={sources.slice(0, FRUIT.length)}
           rest={sources.slice(FRUIT.length)}
+          more={summary.fresh > fans.length}
         />
       ) : null}
     </section>

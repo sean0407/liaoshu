@@ -32,7 +32,7 @@ function SourceRow({ source, dot }: { source: Source; dot: boolean }) {
 }
 
 /** 一顆果子是一位粉絲，先打開最新的那一位；點別顆就看得到他是誰、從哪個活動來。整串只佔一個 Tab，用方向鍵選。 */
-export function FanFruits({ fans, sources, rest }: { fans: Fruit[]; sources: Source[]; rest: Source[] }) {
+export function FanFruits({ fans, sources, rest, more }: { fans: Fruit[]; sources: Source[]; rest: Source[]; more: boolean }) {
   const [at, setAt] = useState(0);
   const row = useRef<HTMLDivElement>(null);
   const fan = fans.at(at);
@@ -64,6 +64,7 @@ export function FanFruits({ fans, sources, rest }: { fans: Fruit[]; sources: Sou
             </button>
           ))}
         </div>
+        {more && fan ? <p className="muted mt-2 text-[0.86rem]">{text.newest(fans.length)}</p> : null}
         <div aria-live="polite">
           {fan ? (
             <div className="subpanel mt-3 p-4 [overflow-wrap:anywhere]">

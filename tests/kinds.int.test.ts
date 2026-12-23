@@ -77,6 +77,10 @@ describe("內容格式", () => {
     expect(claim).toMatchObject({ endsAt: "", title: "換季保養清單，送給你", content: { kind: "claim", rules: "", giftName: "換季保養清單" } });
     expect(switchKind(claim, "draw").endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T23:59$/);
 
+    // 禮物是自己寫的，換玩法不能把它換掉
+    const own = starterPage({ who: "skin", kind: "claim", gift: "自製小卡" }, "小安");
+    expect(switchKind({ ...newDraft("小安"), title: own.title, content: own.content }, "quiz").content.giftName).toBe("自製小卡");
+
     const fresh = switchKind(newDraft("小安"), "quiz");
     expect(fresh.title).toBe(t.editor.samples.quiz.title);
     expect(switchKind(fresh, "claim")).toEqual(newDraft("小安"));

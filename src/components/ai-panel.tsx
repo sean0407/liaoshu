@@ -30,7 +30,7 @@ export type AiChannel = {
 };
 
 /** 每個帳號一份 AI 設定，一次看一個。換帳號時打到一半的字留著。 */
-export function AiPanels({ channels }: { channels: AiChannel[] }) {
+export function AiPanels({ channels, paused = false }: { channels: AiChannel[]; paused?: boolean }) {
   const [chosen, setChosen] = useState(channels[0].id);
   const current = channels.some((c) => c.id === chosen) ? chosen : channels[0].id;
   const picker = channels.length > 1 ? <Slot label={text.account} value={current} text={channels.find((c) => c.id === current)!.name} options={channels.map((c) => ({ value: c.id, label: channelOptionLabel(c) }))} onPick={setChosen} /> : null;
@@ -39,14 +39,14 @@ export function AiPanels({ channels }: { channels: AiChannel[] }) {
       {picker ? <p className="sentence-sm mb-4">{picker}</p> : null}
       {channels.map((channel) => (
         <div key={channel.id} hidden={channel.id !== current}>
-          <AiPanel channel={channel} />
+          <AiPanel channel={channel} paused={paused} />
         </div>
       ))}
     </>
   );
 }
 
-function AiPanel({ channel }: { channel: AiChannel }) {
+function AiPanel({ channel, paused }: { channel: AiChannel; paused: boolean }) {
   const [saved, setSaved] = useState(() => ({
     mode: (!channel.ai_enabled ? "off" : channel.ai_auto ? "auto" : "draft") as Mode,
     persona: channel.ai_persona,
@@ -72,12 +72,12 @@ function AiPanel({ channel }: { channel: AiChannel }) {
     return result;
   }
 
-  /** 把問答加進商家資料並存檔，AI 下次就會照這樣答 */
+  /** 把問答加進商家資料並存檔，AI 下次就會照這樣答。只存這一項，其他還沒儲存的修改（例如改成自動回）留給商家自己按儲存 */
   async function learn(question: string, answer: string): Promise<string | null> {
     const line = `問：${question}\n答：${answer}`;
     const add = (knowledge: string) => (knowledge.trim() ? `${knowledge.trimEnd()}\n\n${line}` : line);
-    const next = { ...draft, knowledge: add(draft.knowledge) };
-    if (next.knowledge.length > 20_000) return text.try.full;
+    const next = { ...saved, knowledge: add(saved.knowledge) };
+    if (Math.max(next.knowledge.length, add(draft.knowledge).length) > 20_000) return text.try.full;
     const result = await store(next);
     if (!result.ok) return result.error ?? text.try.failed;
     setDraft((d) => ({ ...d, knowledge: add(d.knowledge) }));
@@ -86,7 +86,7 @@ function AiPanel({ channel }: { channel: AiChannel }) {
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:gap-12">
-      <TryOut settings={draft} channelId={channel.id} onLearn={learn} />
+      <TryOut settings={paused ? { ...draft, mode: "off" } : draft} channelId={channel.id} onLearn={learn} />
       <div className="min-w-0 max-w-xl space-y-5">
         <fieldset>
           <legend className="label">{text.modeLabel}</legend>
@@ -179,7 +179,7 @@ function TryOut({ channelId, settings, onLearn }: { channelId: string; settings:
   }
 
   const verdict = result && "verdict" in result ? result.verdict : null;
-  const explain = verdict === "auto" ? words[settings.mode === "auto" ? "auto" : settings.mode === "draft" ? "autoDraft" : "autoOff"] : verdict ? words[verdict] : null;
+  const explain = verdict === "auto" ? words[settings.mode === "auto" ? "auto" : settings.mode === "draft" ? "autoDraft" : "autoOff"] : verdict ? words[settings.mode === "off" ? "noAi" : verdict] : null;
 
   return (
     <div className="min-w-0">

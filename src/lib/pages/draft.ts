@@ -1,5 +1,5 @@
 import type { PageDraft } from "@/components/pages/page-editor";
-import { fixGift, MAKER_IDS, starterPage } from "@/content/starters";
+import { fixGift, giftsFor, MAKER_IDS, starterPage } from "@/content/starters";
 import { t } from "@/i18n/app";
 import { PAGE_LIMITS, type PageContent, type PageKind } from "./types";
 
@@ -24,8 +24,9 @@ export function switchKind(draft: PageDraft, kind: PageKind): PageDraft {
   const next = sample(kind, organizer);
   const same = (before: Sample) => draft.title === before.title && stable({ ...content, theme: "", giftUrl: "" }) === stable({ ...before.content, theme: "", giftUrl: "" });
   if (same(sample(content.kind, organizer))) return { ...draft, endsAt, title: next.title, content: { ...next.content, theme, giftUrl: content.giftUrl } };
-  // 「我是＿，想辦＿」做出來的草稿也一樣：一個字都還沒改，就整份換成同一個身分的新玩法
-  const who = MAKER_IDS.find((id) => same(starterPage({ who: id, kind: content.kind, gift: content.giftName }, organizer)));
+  // 「我是＿，想辦＿」做出來的草稿也一樣：一個字都還沒改，就整份換成同一個身分的新玩法。
+  // 禮物是自己寫的就不算沒改過，換掉會不見
+  const who = MAKER_IDS.find((id) => giftsFor(id, content.kind).includes(content.giftName) && same(starterPage({ who: id, kind: content.kind, gift: content.giftName }, organizer)));
   if (who) {
     const made = starterPage(fixGift({ who, kind, gift: content.giftName }), organizer);
     return { ...draft, endsAt, title: made.title, content: { ...made.content, theme, giftUrl: content.giftUrl } };

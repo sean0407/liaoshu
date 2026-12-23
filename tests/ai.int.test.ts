@@ -412,6 +412,8 @@ describe("扮粉絲問一句", () => {
     expect(await ask(id, "我想退款，滿多少免運？")).toMatchObject({ verdict: "sensitive" });
     answer = reply({ topic: "closing", reply: "" });
     expect(await ask(id, "謝謝")).toEqual({ answer: "", verdict: "closing" });
+    // 模型說是道謝，其實還有別的意思：和真的私訊一樣留給真人看
+    expect(await ask(id, "算了謝謝，下次不會再來了")).toEqual({ answer: "", verdict: "inbox" });
     // 沒有真的寫進設定，也沒有留下對話
     const { data } = await admin.from("channels").select("ai_knowledge, messages (id)").eq("id", id).single();
     expect(data).toEqual({ ai_knowledge: "", messages: [] });
@@ -435,6 +437,13 @@ describe("扮粉絲問一句", () => {
     answer = () => ({ status: 529 }) as never;
     expect(await ask(id)).toEqual({ error: t.ai.try.failed });
     expect(await used()).toEqual({ ...before, aiSimulated: before.aiSimulated + 1 });
+    // 內容不能用時 AI 已經收費，次數照算
+    answer = reply({ reply: 1 });
+    expect(await ask(id)).toEqual({ error: t.ai.try.failed });
+    expect(await used()).toEqual({ ...before, aiSimulated: before.aiSimulated + 2 });
+    vi.stubEnv("AI_MONTHLY_LIMIT_USD", "0.000001");
+    expect(await ask(id)).toEqual({ error: t.ai.try.budget });
+    vi.stubEnv("AI_MONTHLY_LIMIT_USD", "");
     await sql((db) => db.query("update public.usage_counters set count = 50 where workspace_id = $1 and kind = 'ai_simulated' and month = $2", [a.workspaceId, month.value]));
     expect(await ask(id)).toEqual({ error: t.ai.try.usedUp(50) });
     vi.stubEnv("ANTHROPIC_API_KEY", "");

@@ -73,6 +73,35 @@ describe("AI 設定", () => {
   });
 });
 
+describe("AI 設定：加進商家資料", () => {
+  it("只存商家資料，還沒儲存的「自動回」和語氣不會跟著上線", async () => {
+    calls.ask.mockResolvedValue({ answer: "會確認後再回覆", verdict: "unsure" });
+    calls.ai.mockResolvedValue({ ok: true });
+    render(<AiPanels channels={[{ id: "丙", name: "丙", platform: "instagram", mode: "live", ai_enabled: true, ai_auto: false, ai_persona: "親切", ai_knowledge: "10 點開門", ai_handoff_keywords: ["團購"], answers: [] }]} />);
+    await act(async () => void fireEvent.click(screen.getByRole("radio", { name: new RegExp(t.ai.modes.auto[0]) })));
+    await type(t.ai.persona, "很兇");
+    const question = screen.getByLabelText(t.ai.try.label);
+    await act(async () => void fireEvent.change(question, { target: { value: "可以停車嗎？" } }));
+    await act(async () => void fireEvent.submit(question.closest("form")!));
+    await click(t.ai.try.fix);
+    await type(t.ai.try.fixLabel, "可以");
+    await click(t.ai.try.keep);
+    expect(sent(calls.ai)).toMatchObject({ mode: "draft", persona: "親切", knowledge: "10 點開門\n\n問：可以停車嗎？\n答：可以" });
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: new RegExp(t.ai.modes.auto[0]) }).checked).toBe(true);
+    expect(screen.getByText(t.ai.unsaved)).toBeTruthy();
+  });
+
+  it("沒有用 AI 或全部暫停時，不會說已經通知真人", async () => {
+    calls.ask.mockResolvedValue({ answer: "", verdict: "human" });
+    render(<AiPanels paused channels={[{ id: "丁", name: "丁", platform: "instagram", mode: "live", ai_enabled: true, ai_auto: true, ai_persona: "", ai_knowledge: "", ai_handoff_keywords: [], answers: [] }]} />);
+    const question = screen.getByLabelText(t.ai.try.label);
+    await act(async () => void fireEvent.change(question, { target: { value: "找真人" } }));
+    await act(async () => void fireEvent.submit(question.closest("form")!));
+    expect(screen.getByText(t.ai.try.noAi)).toBeTruthy();
+    expect(screen.queryByText(t.ai.try.human)).toBeNull();
+  });
+});
+
 describe("流程編輯", () => {
   const flow: FlowDefinition = {
     start: "a",
@@ -102,6 +131,42 @@ describe("流程編輯", () => {
     expect(nodes[0]).toMatchObject({ quickReplies: [{ next: nodes[1].id }] });
     await click("刪除第 2 步");
     expect(texts()).toEqual(["嗨", "下次見"]);
+  });
+
+  const frame = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+
+  it("新增一步後焦點在輸入框，不在刪除鈕；刪掉的可以復原，按鈕和文字都回來", async () => {
+    open();
+    await click("第 2 步之後：＋ 接下來");
+    await click("＋ 傳一則訊息");
+    await frame();
+    expect(document.activeElement).toBe(screen.getAllByLabelText("訊息內容")[2]);
+    await click("刪除第 3 步");
+    // 這一步沒有下一步，指向它的按鈕會一起移除
+    await click("刪除第 2 步");
+    await frame();
+    expect(screen.queryByLabelText("按鈕 1的文字")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("1 個選項也一起移除了");
+    expect(document.activeElement).toBe(button("復原"));
+    await click("復原");
+    expect(screen.getByLabelText<HTMLInputElement>("按鈕 1的文字").value).toBe("要");
+    expect(texts()).toEqual(["嗨", "給你連結"]);
+    expect(screen.queryByRole("button", { name: "復原" })).toBeNull();
+  });
+
+  it("沒接到的步驟也看得到、改得了；選項可以回到同一步", async () => {
+    calls.flow.mockResolvedValue({ ok: true });
+    open();
+    await click("移除快速回覆 1");
+    const lost = screen.getByRole("list", { name: "沒接到的步驟" });
+    expect(lost.querySelector("textarea")!.value).toBe("下次見");
+    await act(async () => void fireEvent.change(lost.querySelector("textarea")!, { target: { value: "改好了" } }));
+    await click(/^按鈕 1 點了之後/);
+    await click("回到這一步");
+    await click("儲存流程");
+    const { nodes } = calls.flow.mock.calls.at(-1)![2] as FlowDefinition;
+    expect(nodes[0]).toMatchObject({ buttons: [{ next: "a" }] });
+    expect(nodes[2]).toMatchObject({ text: "改好了" });
   });
 
   it("沒填的那一步在別條路上，儲存時會走過去並說是第幾步", async () => {

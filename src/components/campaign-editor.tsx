@@ -185,7 +185,7 @@ export function CampaignEditor({
   };
 
   const remove = () => {
-    if (!draft.id || !window.confirm(`確定要刪除「${draft.name}」嗎？這組回覆的次數紀錄會一起刪除，無法復原。`)) return;
+    if (!draft.id || !window.confirm(`確定要刪除「${draft.name.trim() || autoName}」嗎？這組回覆的次數紀錄會一起刪除，無法復原。`)) return;
     startTransition(async () => {
       const result = await deleteCampaignAction(draft.id!);
       if (result.error) setFeedback({ tone: "error", text: result.error });
@@ -377,6 +377,7 @@ export function CampaignEditor({
               <input type="checkbox" className="mt-1" checked={draft.oncePerUser} onChange={(e) => set("oncePerUser", e.target.checked)} />
               <span>同一個人在同一篇貼文只回一次</span>
             </label>
+            {draft.oncePerUser ? null : <p className="hint">同一個人每留一則言，都會再收到一次回覆。</p>}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="min-w-0">
                 <label className="label" htmlFor="starts-at">

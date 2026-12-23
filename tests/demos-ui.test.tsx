@@ -10,6 +10,17 @@ afterEach(cleanup);
 const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("介紹頁的示範", () => {
+  it("抽獎：按完的按鈕換掉後，焦點跟到下一顆或結果，不會掉回頁首", async () => {
+    render(<DrawDemo />);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+    tap(/位粉絲登記$/);
+    await settle();
+    expect(document.activeElement?.textContent).toBe("開獎");
+    tap("開獎");
+    await settle();
+    expect(document.activeElement?.textContent).toContain("人人看得到");
+  });
+
   it("抽獎：有人登記後名額和獎品就改不了；抽出的人數等於名額，不重複，結果頁遮住名字", () => {
     render(<DrawDemo />);
     tap("名額：3 位");
@@ -24,6 +35,7 @@ describe("介紹頁的示範", () => {
     const shown = screen.getByText(/\*\*\*/).textContent!.split("、");
     expect([...shown].sort()).toEqual(won.map((name) => `${name[0]}***`).sort());
     expect(screen.queryByRole("button", { name: "開獎" })).toBeNull();
+    expect(screen.getByText(/人人看得到/)).toBeTruthy();
     tap("辦下一場");
     expect(screen.getByRole("button", { name: "名額：5 位" })).toHaveProperty("disabled", false);
   });

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { t } from "@/i18n/app";
 import { aiConfigured } from "@/lib/ai/claude";
-import { asksForHuman } from "@/lib/ai/guard";
+import { asksForHuman, harmlessClosing } from "@/lib/ai/guard";
 import { factsOf, generateAiReply, replyCheck } from "@/lib/ai/reply";
 import { requireContext } from "@/lib/auth";
 import { adminDb } from "@/lib/db/client";
@@ -11,8 +11,8 @@ import { matchKeywords } from "@/lib/engine/match";
 import { SIMULATED_AI_MONTHLY } from "@/lib/plans";
 import { consumeUsage, releaseUsage } from "@/lib/usage";
 
-/** auto：找得到答案；其他三種都不會自動送出；closing：只是道謝，不用回 */
-export type TryVerdict = "auto" | "unsure" | "sensitive" | "human" | "closing";
+/** auto：找得到答案；closing：只是道謝，不用回；其他都不會自動送出，inbox 是連草稿也沒有，留給真人看 */
+export type TryVerdict = "auto" | "unsure" | "sensitive" | "human" | "inbox" | "closing";
 export type TryResult = { answer: string; verdict: TryVerdict } | { error: string };
 
 const text = t.ai.try;
@@ -36,7 +36,8 @@ export async function tryAiAction(raw: z.input<typeof input>): Promise<TryResult
   if (asksForHuman(question) || matchKeywords("contains_any", handoff, question)) return { answer: "", verdict: "human" };
   if (!aiConfigured()) return { error: text.off };
 
-  const { data: answers } = await db.from("ai_answers").select("question, answer").eq("channel_id", channelId).order("created_at", { ascending: false }).limit(50);
+  const { data: answers, error } = await db.from("ai_answers").select("question, answer").eq("channel_id", channelId).order("created_at", { ascending: false }).limit(50);
+  if (error) return { error: text.failed };
   const admin = adminDb();
   const now = new Date();
   // 和模擬帳號共用每月的試用次數，不佔方案額度
@@ -47,15 +48,16 @@ export async function tryAiAction(raw: z.input<typeof input>): Promise<TryResult
   try {
     taken = await consumeUsage(admin, workspace.id, "ai_simulated", SIMULATED_AI_MONTHLY, now);
     if (!taken) return { error: text.usedUp(SIMULATED_AI_MONTHLY) };
-    const asked = { channelName: channel.name, persona, knowledge, answers: answers ?? [], history: [{ role: "user" as const, text: question }] };
+    const asked = { channelName: channel.name, persona, knowledge, answers, history: [{ role: "user" as const, text: question }] };
     const reply = await generateAiReply({ db: admin, workspaceId: workspace.id, channelId, simulated: true }, asked);
     if (!reply.ok) {
-      await giveBack();
-      return { error: reply.reason === "off" || reply.reason === "budget" ? text.off : text.failed };
+      // 等太久或內容不能用時，AI 那邊已經收費，次數照算，才不會有人一直重問把大家的額度用完
+      if (reply.reason !== "timeout" && reply.reason !== "empty") await giveBack();
+      return { error: reply.reason === "off" ? text.off : reply.reason === "budget" ? text.budget : text.failed };
     }
     if (reply.value.handoff) return { answer: "", verdict: "human" };
     const { topic, sure } = replyCheck(reply.value, [question], factsOf(asked));
-    if (reply.value.topic === "closing" && !topic) return { answer: "", verdict: "closing" };
+    if (reply.value.topic === "closing" && !topic) return { answer: "", verdict: harmlessClosing(question) ? "closing" : "inbox" };
     return { answer: reply.value.text, verdict: topic ? "sensitive" : sure ? "auto" : "unsure" };
   } catch (err) {
     console.error("[ai]", err instanceof Error ? err.message : err);
