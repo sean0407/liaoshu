@@ -20,13 +20,14 @@ test("留言就私訊活動頁，粉絲留下信箱後接回同一個 Instagram 
 
   await page.goto(`/app/pages/${pageId}`);
   await page.getByRole("link", { name: "有人留言就私訊這個活動" }).click();
-  await expect(page.getByLabel("哪個活動")).toHaveValue(pageId);
+  await expect(page.getByRole("button", { name: "私訊送什麼：免費領沖煮筆記" })).toBeVisible();
   await page.getByLabel(/^名稱/).fill("留言領筆記");
-  await page.getByText("指定貼文", { exact: true }).click();
+  await page.getByRole("button", { name: /^哪些貼文/ }).click();
+  await page.getByRole("button", { name: "指定貼文", exact: true }).click();
   await page.getByText("模擬貼文 1").click();
   await page.getByLabel("關鍵字", { exact: true }).fill("筆記");
   await page.getByLabel("關鍵字", { exact: true }).press("Enter");
-  await expect(page.getByText("謝謝你的留言！「免費領沖煮筆記」在這裡").last()).toBeVisible();
+  await expect(page.getByPlaceholder(/謝謝你的留言！「免費領沖煮筆記」在這裡/)).toBeVisible();
   await page.screenshot({ path: `${SCREENS}/reply-editor-375.png`, fullPage: true });
   expect(await layoutProblems(page)).toEqual([]);
   await page.getByRole("button", { name: "儲存並啟用" }).click();

@@ -10,7 +10,7 @@ import { requireContext } from "@/lib/auth";
 import { must, mustCount } from "@/lib/db/must";
 import { pageRoom } from "@/lib/limits";
 import { metaConfigured } from "@/lib/meta/oauth";
-import { countOpenPages } from "@/lib/pages/lists";
+import { countOpenPages, freshFans } from "@/lib/pages/lists";
 import { monthStartIso, PAGE_AI_MONTHLY, weekStartIso, withinLimit } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
 
@@ -42,7 +42,7 @@ async function Content() {
   const db = ctx.db;
   const count = (query: PromiseLike<{ count: number | null; error: { message: string } | null }>) => query.then(mustCount);
 
-  const [setup, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages, livePages, emails, room] = await Promise.all([
+  const [setup, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, faces, pages, livePages, emails, room] = await Promise.all([
     db.rpc("setup_steps", { p_workspace: ctx.workspace.id }).single(),
     count(db.from("campaigns").select("id", { count: "exact", head: true }).eq("status", "active")),
     count(db.from("campaign_hits").select("id", { count: "exact", head: true }).gte("created_at", since)),
@@ -76,6 +76,11 @@ async function Content() {
       .limit(8)
       .then(must),
     db.rpc("fan_summary", { p_workspace: ctx.workspace.id, p_since: weekStartIso() }),
+    // 果子點得開的只有最近這些；讀不到時人數與來源照樣顯示
+    freshFans(db, ctx.workspace.id, weekStartIso(), 48).catch((err: Error) => {
+      console.error("[home]", err.message);
+      return [];
+    }),
     count(db.from("activity_pages").select("id", { count: "exact", head: true }).eq("workspace_id", ctx.workspace.id)),
     countOpenPages(db, ctx.workspace.id),
     db.rpc("monthly_emails", { p_workspace: ctx.workspace.id, p_since: since }).then(must),
@@ -132,7 +137,7 @@ async function Content() {
           {t.home.error}
         </p>
       ) : pages === 0 && !hasFans ? null : (
-        <FanHarvest summary={fans.data as FanSummary} />
+        <FanHarvest summary={fans.data as FanSummary} fans={faces} />
       )}
 
       {!withinLimit(ctx.plan.monthlyEntries, room.entries) || !withinLimit(ctx.plan.fans, room.fans) ? (

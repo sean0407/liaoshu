@@ -1,13 +1,13 @@
 "use server";
 
-import { randomInt } from "node:crypto";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { MAKER_IDS, starterPage } from "@/content/starters";
 import { t } from "@/i18n/app";
-import { ASK_MAX, makePage, rewriteText, WISH_MAX, type MadePage } from "@/lib/ai/page";
+import { ASK_MAX, makePage, rewriteText, WISH_MAX } from "@/lib/ai/page";
 import { aiConfigured, type AiCaller, type AiFailure } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
 import { adminDb } from "@/lib/db/client";
+import { saveDraft } from "@/lib/pages/create";
 import { fillTemplate, TEMPLATE_LIMITS } from "@/lib/pages/template";
 import { findText, listTexts } from "@/lib/pages/texts";
 import { httpUrl, PAGE_KINDS, PAGE_LIMITS, pageContentSchema } from "@/lib/pages/types";
@@ -18,32 +18,6 @@ import { consumeUsage, releaseUsage, type UsageKind } from "@/lib/usage";
 // 建立活動草稿（一句話交給 AI，或範本填空），以及請 AI 改一段文字。
 
 const start = t.start;
-
-/** 網址代碼：不用容易看錯的 0、1、l、o */
-function newSlug(): string {
-  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
-  return Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join("");
-}
-
-/** 網址代碼與狀態不開放客戶端指定，所以新增走伺服器連線，工作區固定用登入者自己的。 */
-async function saveDraft(workspaceId: string, page: MadePage): Promise<string | null> {
-  const db = adminDb();
-  // 只有一個連好的 LINE 官方帳號時直接用上，不用再去編輯器選。
-  const { data: line } = await db.from("channels").select("id").eq("workspace_id", workspaceId).eq("platform", "line").eq("mode", "live").eq("status", "connected").limit(2);
-  const { data, error } = await db
-    .from("activity_pages")
-    .insert({ line_channel_id: line?.length === 1 ? line[0].id : null, workspace_id: workspaceId, slug: newSlug(), title: page.title, locale: page.locale, ends_at: page.endsAt, content: page.content })
-    .select("id")
-    .single();
-  if (error) {
-    console.error("[pages] 草稿沒有存成功：", error.message);
-    return null;
-  }
-  revalidatePath("/app");
-  revalidatePath("/app/pages");
-  revalidatePath("/app/pages/new"); // 剩下的次數
-  return data.id;
-}
 
 type UseAi<T> = { ok: true; value: T } | { ok: false; reason: "quota" | AiFailure };
 
@@ -98,13 +72,17 @@ export async function makePageAction(wish: string): Promise<CreateState> {
   return { error: start.errors.save };
 }
 
-const templateSchema = z.object({ kind: z.enum(PAGE_KINDS), topic: z.string().trim().max(TEMPLATE_LIMITS.topic), gift: z.string().trim().max(TEMPLATE_LIMITS.gift), giftUrl: httpUrl.default("") });
+const templateSchema = z.object({ who: z.enum(MAKER_IDS).nullable().default(null), kind: z.enum(PAGE_KINDS), topic: z.string().trim().max(TEMPLATE_LIMITS.topic), gift: z.string().trim().max(TEMPLATE_LIMITS.gift), giftUrl: httpUrl.default("") });
 
 export async function fromTemplateAction(input: z.input<typeof templateSchema>): Promise<CreateState> {
   const parsed = templateSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues.find((issue) => issue.path[0] === "giftUrl")?.message ?? start.errors.save };
   const { workspace } = await requireContext();
-  const id = await saveDraft(workspace.id, fillTemplate(parsed.data.kind, parsed.data, workspace.name));
+  const { who, kind, gift, giftUrl } = parsed.data;
+  // 清單裡的身分有寫好的內容；自己寫的就把主題套進範本
+  const page = who && gift ? starterPage({ who, kind, gift }, workspace.name, new Date()) : fillTemplate(kind, parsed.data, workspace.name);
+  if (kind !== "draw") page.content.giftUrl = giftUrl;
+  const id = await saveDraft(workspace.id, page);
   return id ? { id } : { error: start.errors.save };
 }
 

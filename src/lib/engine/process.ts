@@ -1,7 +1,7 @@
 import "server-only";
 import { aiConfigured } from "../ai/claude";
-import { asksForHuman, grounded, harmlessClosing, sensitiveTopic, type DraftReason } from "../ai/guard";
-import { demoAiReply, factsOf, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
+import { asksForHuman, harmlessClosing, type DraftReason } from "../ai/guard";
+import { demoAiReply, factsOf, generateAiReply, replyCheck, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
 import { decryptSecret } from "../crypto";
 import { lineCredentials } from "../line/credentials";
 import type { Database, Json } from "../database.types";
@@ -974,8 +974,8 @@ async function handleMessage(
     }
 
     const within = (m: RecentRow, ms: number) => now.getTime() - Date.parse(m.created_at) < ms;
-    const texts = [text, ...recent.filter((m) => m.direction === "in" && within(m, NEW_CHAT_MS)).map((m) => m.body), reply.text];
-    const topic = texts.map(sensitiveTopic).find(Boolean) ?? (reply.topic === "general" || reply.topic === "closing" ? null : reply.topic);
+    const texts = [text, ...recent.filter((m) => m.direction === "in" && within(m, NEW_CHAT_MS)).map((m) => m.body)];
+    const { topic, sure } = replyCheck(reply, texts, factsOf(input));
     if (reply.topic === "closing" && !topic) {
       return harmlessClosing(text) ? ignored("粉絲只是道謝或結束對話，不用回覆", contact.id) : await wait("粉絲結束對話，請看一下");
     }
@@ -986,7 +986,7 @@ async function handleMessage(
         ? "mode"
         : latest.ai_drafts || recent.some((m) => m.source === "agent" && within(m, HUMAN_ACTIVE_MS))
           ? "busy"
-          : !reply.demo && !(reply.complete && grounded(reply, factsOf(input)))
+          : !reply.demo && !sure
             ? "unsure"
             : null;
     if (reason) {

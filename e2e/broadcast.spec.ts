@@ -31,12 +31,17 @@ for (const [name, width] of [["320", 320], ["375", 375], ["desktop", 1200]] as c
 
     await page.goto("/app/broadcasts", { waitUntil: "networkidle" });
     await page.getByRole("link", { name: "寫一則消息" }).click();
-    await page.getByLabel("用什麼傳").selectOption({ label: "LINE：LINE 模擬帳號" });
+    await page.getByRole("button", { name: /^用什麼傳/ }).click();
+    await page.getByRole("button", { name: "LINE：LINE 模擬帳號", exact: true }).click();
     await expect(page.getByText("會傳給 3 位粉絲。")).toBeVisible();
-    await page.getByLabel("傳給誰").selectOption("新課程");
+    const tags = page.getByRole("group", { name: "傳給誰" });
+    const more = tags.getByRole("button", { name: /^還有/ });
+    if (await more.isVisible()) await more.click();
+    await tags.getByRole("button", { name: "新課程", exact: true }).click();
     await expect(page.getByText("會傳給 2 位粉絲。")).toBeVisible();
     await page.getByLabel("內容", { exact: true }).fill(body);
-    await page.getByLabel("按鈕", { exact: true }).selectOption({ index: 1 });
+    await page.getByRole("button", { name: /^按鈕：/ }).click();
+    await page.getByRole("group", { name: "按鈕" }).getByRole("button").first().click();
     await expect(page.getByLabel("按鈕上的字")).toHaveValue("看活動");
     await shot("filled");
     expect.soft(await layoutProblems(page)).toEqual([]);

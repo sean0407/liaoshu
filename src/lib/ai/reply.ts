@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { askClaude, type AiAnswer, type AiCaller } from "./claude";
-import { SENSITIVE_TOPICS } from "./guard";
+import { grounded, SENSITIVE_TOPICS, sensitiveTopic } from "./guard";
 
 // AI 私訊回覆：依商家填寫的品牌語氣與資料回答顧客。能不能直接送出由 guard.ts 判斷，不由模型決定。
 // 預設用 Haiku（短答、照知識回答就夠用，成本約 Opus 的 1/40）；要換模型用環境變數 AI_MODEL。
@@ -79,6 +79,12 @@ function systemPrompt(input: AiInput): string {
 
 /** 可以拿來回答的全部內容，檢查引用時用 */
 export const factsOf = (input: AiInput) => [input.knowledge, ...(input.answers ?? []).map((a) => a.answer)].join("\n");
+
+/** 這則回覆碰到哪一種敏感題，以及答案是不是真的出自商家資料。texts 是粉絲最近說的話 */
+export function replyCheck(reply: AiResult, texts: string[], facts: string) {
+  const topic = [...texts, reply.text].map(sensitiveTopic).find(Boolean) ?? (reply.topic === "general" || reply.topic === "closing" ? null : reply.topic);
+  return { topic, sure: reply.complete && grounded(reply, facts) };
+}
 
 /** 把連續同角色的訊息合併，並確保第一則是顧客訊息（Messages API 的要求） */
 function toMessages(history: AiTurn[]): Anthropic.MessageParam[] {

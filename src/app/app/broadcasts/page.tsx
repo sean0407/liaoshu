@@ -103,7 +103,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/broadca
 export default function BroadcastsPage({ searchParams }: PageProps<"/app/broadcasts">) {
   return (
     <>
-      <PageHeader title={text.title} description={text.description} />
+      <PageHeader title={text.title} />
       <Suspense fallback={<PageSkeleton />}>
         <Content searchParams={searchParams} />
       </Suspense>

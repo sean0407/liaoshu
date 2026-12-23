@@ -11,7 +11,7 @@ import type { Database } from "@/lib/database.types";
 import type { Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
 import { confirmEntry, entryEmail, getPublicPage, listedPages, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
-import { listFans, listPages } from "@/lib/pages/lists";
+import { freshFans, listFans, listPages } from "@/lib/pages/lists";
 import { emailKey, pageContentSchema, resolveAnswers, type PageContent } from "@/lib/pages/types";
 import { PLANS, weekStartIso } from "@/lib/plans";
 import { ipBucket, limitKey } from "@/lib/rate-limit";
@@ -743,6 +743,14 @@ describe("後台的活動列表與粉絲名單", () => {
 
       expect(await listPages(b.client, t.workspaceId, 1)).toEqual({ rows: [], total: 0 });
       expect((await listFans(b.client, t.workspaceId, all)).total).toBe(0);
+
+      // 總覽的果子：這段時間加入、還能聯絡的人；別人的工作區讀不到
+      const fresh = async (as: Db, since = new Date(Date.now() - 3600_000).toISOString()) => (await freshFans(as, t.workspaceId, since, 48)).map((f) => [f.name.split(/[_.]/)[0].toLowerCase(), f.title]);
+      expect(await fresh(t.client)).toEqual([["third", "二"], ["other", "一"], ["find", "一"]]);
+      expect(await fresh(t.client, new Date(Date.now() + 60_000).toISOString())).toEqual([]);
+      expect(await fresh(b.client)).toEqual([]);
+      await admin.from("contact_points").update({ opted_out_at: new Date().toISOString() }).eq("workspace_id", t.workspaceId).like("value_key", "third%");
+      expect((await fresh(t.client)).map(([name]) => name)).toEqual(["other", "find"]);
 
       // 匯出和畫面用同一套篩選，也拿不到別人的名單
       const csv = async (as: { client: Db; workspaceId: string }, query = "") => {

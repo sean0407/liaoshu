@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
+import { pickCode, readPick, starterPage } from "@/content/starters";
 import { t } from "@/i18n/app";
 import { closeAccount, confirmLink, newToken, passwordProblem, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
 import { requireContext, requireUser } from "@/lib/auth";
@@ -12,6 +13,7 @@ import { clientIp } from "@/lib/client-ip";
 import { adminDb } from "@/lib/db/client";
 import { accountMail } from "@/lib/email/account-mail";
 import { mailReady, sendEmail, type SendEmail } from "@/lib/email/send";
+import { saveDraft } from "@/lib/pages/create";
 import { acceptProof } from "@/lib/proof-of-work";
 import { browserCookie, sessionCookie } from "@/lib/session-cookie";
 import { withSubrequests } from "@/lib/subrequests";
@@ -78,7 +80,7 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   const source = formData.get("source");
   try {
     if (!(await acceptProof(adminDb(), "signup", formData.get("proof")))) return { ...fail("剛剛的自動檢查沒有完成，請再按一次「建立帳號」。"), email: email.data };
-    if ((await signUp({ email: email.data, password: password.data, browser, source: isSource(source) ? source : undefined }, await deps())) === "busy") return { ...fail(BUSY), email: email.data };
+    if ((await signUp({ email: email.data, password: password.data, browser, source: isSource(source) ? source : undefined, pick: readPick(formData.get("make")) }, await deps())) === "busy") return { ...fail(BUSY), email: email.data };
   } catch (err) {
     logFailure("註冊失敗", err);
     return { ...fail(FAILED), email: email.data };
@@ -97,7 +99,7 @@ export async function resendVerificationAction(_prev: ActionState, formData: For
   if (!email.success) return fail(email.error.issues[0].message);
   if (!mailReady()) return fail(NO_MAIL);
   try {
-    if ((await requestLink("email", { email: email.data, browser: await browserCookie.read() }, await deps())) === "busy") return fail(BUSY);
+    if ((await requestLink("email", { email: email.data, browser: await browserCookie.read(), pick: readPick(formData.get("make")) }, await deps())) === "busy") return fail(BUSY);
   } catch (err) {
     logFailure("重寄驗證信失敗", err);
     return fail(FAILED);
@@ -144,7 +146,10 @@ export async function confirmLinkAction(_prev: ActionState, formData: FormData):
   if (confirmed.result === "expired") return expired;
   await startSession(confirmed.session);
   await browserCookie.clear();
-  redirect({ verified: "/onboarding", set_password: "/reset-password", second: "/two-step" }[confirmed.result]);
+  // 只有註冊的驗證信會帶活動代號；忘記密碼的信就算被加上去也不理
+  const pick = parsed.data.type === "email" ? readPick(formData.get("make")) : null;
+  const make = pick ? `?make=${pickCode(pick)}` : "";
+  redirect({ verified: `/onboarding${make}`, set_password: `/reset-password${make}`, second: "/two-step" }[confirmed.result]);
 }
 
 /** 透過信件連結登入後設定新密碼。完成後登出其他裝置。 */
@@ -165,7 +170,9 @@ export async function updatePasswordAction(_prev: ActionState, formData: FormDat
   if (result === "same") return fail("新密碼不能和舊密碼一樣。");
   if (result === "expired") return fail("重設密碼的連結已經失效或已經用過，請重新申請一次。");
   await resetLoginTries(user.id, adminDb()).catch((err: unknown) => logFailure("密碼已更新，但驗證碼次數沒有重新計算", err));
-  redirect("/app");
+  // 換一個瀏覽器完成驗證的新客戶，設好密碼後接著取名字，首頁選的活動不會不見
+  const pick = readPick(formData.get("make"));
+  redirect(pick ? `/onboarding?make=${pickCode(pick)}` : "/app");
 }
 
 export async function signOutAction(): Promise<void> {
@@ -275,14 +282,18 @@ export async function createWorkspaceAction(_prev: ActionState, formData: FormDa
   const parsed = workspaceName.safeParse(formData.get("name"));
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const { db } = await requireUser();
-  const { error } = await db.rpc("create_workspace", { p_name: parsed.data });
+  const { data: workspaceId, error } = await db.rpc("create_workspace", { p_name: parsed.data });
   if (error) {
     // 已經有工作區了（每個帳號一個），直接進後台。
     if (error.message.includes("workspace limit")) redirect("/app");
     return fail("無法建立工作區，請稍後再試。");
   }
-  // 直接開始做第一個活動，不先看一個空的後台
-  redirect("/app/pages/new");
+  // 在首頁選好活動才來註冊的人，直接看到自己那一份草稿
+  const pick = readPick(formData.get("make"));
+  const draft = pick && (await saveDraft(workspaceId, starterPage(pick, parsed.data, new Date())));
+  if (draft) redirect(`/app/pages/${draft}`);
+  // 直接開始做第一個活動，不先看一個空的後台。草稿沒存成功時，把選好的內容帶過去，按一下就能再做
+  redirect(pick ? `/app/pages/new?make=${pickCode(pick)}` : "/app/pages/new");
 }
 
 export async function renameWorkspaceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

@@ -12,14 +12,16 @@ test.beforeAll(() => mkdirSync(OUT, { recursive: true }));
 /** 只用鍵盤走到這個元件。單選題要先走到那一組，再用方向鍵選。回傳按了幾下。 */
 async function focusByKeyboard(page: Page, target: Locator): Promise<number> {
   const element = (await target.elementHandle())!;
-  // 看得見的那一塊有沒有外框：藏起來的單選鈕看外層的卡片，標籤輸入框看外層的欄位
+  // 看得見的那一塊有沒有外框：藏起來的單選鈕看外層的卡片，標籤輸入框和對話泡泡看外層的欄位
   const look = () =>
     element.evaluate((el) => {
       const goal = (el.matches("a, button, input, select, textarea, summary, [tabindex]") ? el : (el.closest("label")?.control ?? el.closest("a, button, summary"))) as HTMLInputElement;
       const now = document.activeElement as HTMLInputElement | null;
-      const box = goal.getBoundingClientRect().width <= 1 ? goal.closest("label")! : (goal.parentElement?.closest(".field") ?? goal);
-      const style = getComputedStyle(box);
-      const ring = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      const boxes = goal.getBoundingClientRect().width <= 1 ? [goal.closest("label")!] : [goal, goal.parentElement?.closest(".field"), goal.parentElement?.closest(".bubble")];
+      const ring = boxes.some((box) => {
+        const style = box && getComputedStyle(box);
+        return style && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      });
       const at = now === goal ? "here" : goal.type === "radio" && now?.type === "radio" && now.name === goal.name ? "group" : "away";
       return { at, ring };
     });
@@ -96,9 +98,6 @@ for (const [size, width, height] of [["375", 375, 740], ["desktop", 1280, 800], 
       await r.type("取品牌名稱", page.getByLabel("品牌或帳號名稱"), "小安美妝");
       await r.tap("開始使用", button(page, "開始使用"));
       await page.waitForURL("**/app/pages/new");
-      await r.tap("選限時領取", page.getByText("限時領取", { exact: true }));
-      await r.type("主題", page.getByLabel("主題"), "秋冬保養");
-      await r.type("送什麼", page.getByLabel("送什麼", { exact: true }), "保養順序整理表");
       await r.type("禮物連結", page.getByLabel("禮物連結"), "https://example.com/list");
       await r.tap("做出草稿", button(page, "做出草稿"));
       await r.tap("上線", page.getByRole("button", { name: "上線", exact: true }));
@@ -150,7 +149,6 @@ for (const [size, width, height] of [["375", 375, 740], ["desktop", 1280, 800], 
       await r.tap("選單：自動回覆", menu(page, "自動回覆"));
       await r.tap("建立模擬帳號，開始設定", button(page, "建立模擬帳號，開始設定"));
       await page.waitForURL("**/app/campaigns/new");
-      await r.type("名稱", page.getByLabel(/^名稱/), "加一送連結");
       await r.type("關鍵字", page.getByLabel("關鍵字", { exact: true }), "+1");
       await page.getByLabel("關鍵字", { exact: true }).press("Enter");
       await r.tap("儲存並啟用", button(page, "儲存並啟用"));
@@ -164,9 +162,10 @@ for (const [size, width, height] of [["375", 375, 740], ["desktop", 1280, 800], 
       const r = recorder(page, "5-connect", size);
       await r.tap("設定", page.getByRole("link", { name: "設定", exact: true }));
       await r.tap("連結 LINE", page.getByRole("main").getByRole("link", { name: "連結 LINE", exact: true }).first());
+      await r.tap("貼代碼", page.getByRole("button", { name: "3. 貼上兩組代碼" }));
       await r.type("Channel ID", page.locator("#line-channel-id"), "1234567890");
-      await r.type("Channel secret", page.locator("#line-secret"), "0".repeat(32));
-      // 送出會真的連到 LINE，這裡停在送出前
+      await r.type("Channel secret", page.locator("#line-secret"), "0".repeat(31));
+      // 貼齊會自動連到 LINE 檢查，這裡少貼一個字，停在送出前
       await r.done();
     });
   });

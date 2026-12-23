@@ -190,7 +190,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
 export default function FansPage({ searchParams }: PageProps<"/app/fans">) {
   return (
     <>
-      <PageHeader title={text.title} description={text.description} />
+      <PageHeader title={text.title} />
       <Suspense fallback={<PageSkeleton />}>
         <Content searchParams={searchParams} />
       </Suspense>

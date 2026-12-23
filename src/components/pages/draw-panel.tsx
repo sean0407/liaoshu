@@ -10,6 +10,33 @@ import { formatDateTime } from "../page";
 
 const text = t.draw;
 
+/** 先列出幾位得獎者，其他的摺起來 */
+const SHOWN = 5;
+
+function Winners({ winners, start }: { winners: DrawRecord["winners"]; start?: number }) {
+  return (
+    <ol className="mt-2 list-decimal space-y-1 pl-7" start={start}>
+      {winners.map(({ id, person }) => (
+        <li key={id} className="[overflow-wrap:anywhere]">
+          {person ? (
+            <>
+              {[person.name, person.email].filter(Boolean).join(" ") || t.fans.unnamed}
+              {person.lineContact ? (
+                <Link href={`/app/inbox?c=${person.lineContact}`} className="ml-2 whitespace-nowrap text-jade-deep underline underline-offset-2">
+                  {text.openLine}
+                </Link>
+              ) : null}
+              {person.reachable ? null : <span className="muted">（{text.optedOut}）</span>}
+            </>
+          ) : (
+            <span className="muted">{text.deleted}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** 抽獎活動的開獎區：截止前顯示人數，截止後可以抽，抽完留下每一次的紀錄 */
 export function DrawPanel({ pageId, proofUrl, winners, endsAt, ended, pool, draws }: {
   pageId: string;
@@ -69,12 +96,14 @@ export function DrawPanel({ pageId, proofUrl, winners, endsAt, ended, pool, draw
 
   return (
     <section className="panel mb-6 p-4 sm:p-5" aria-labelledby="draw-title">
-      <h2 id="draw-title" className="section-title">
-        {text.title}
-      </h2>
-      <a href="/help/draw" target="_blank" rel="noopener" className="muted text-[0.88rem] underline underline-offset-2">
-        {text.help}
-      </a>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="draw-title" className="section-title">
+          {text.title}
+        </h2>
+        <a href="/help/draw" target="_blank" rel="noopener" className="muted text-[0.88rem] underline underline-offset-2">
+          {text.help}
+        </a>
+      </div>
       {!drawn ? <p className="mt-2">{text.pool(pool)}</p> : null}
       {!drawn ? <p className="muted">{ended ? (pool > 0 ? text.ready : text.none) : endsAt ? text.waiting(formatDateTime(endsAt)) : t.editor.drawNeedsEnd}</p> : null}
 
@@ -82,25 +111,13 @@ export function DrawPanel({ pageId, proofUrl, winners, endsAt, ended, pool, draw
         <div key={record.id} className="border-line-soft mt-4 border-t pt-4 first-of-type:border-0">
           <p className="font-medium">{(record.kind === "first" ? text.first : text.extraRecord)(record.winners.length, record.pool)}</p>
           <p className="faint text-[0.84rem]">{formatDateTime(record.drawn_at)}</p>
-          <ol className="mt-2 list-decimal space-y-1 pl-6">
-            {record.winners.map(({ id, person }) => (
-              <li key={id} className="[overflow-wrap:anywhere]">
-                {person ? (
-                  <>
-                    {[person.name, person.email].filter(Boolean).join(" ") || t.fans.unnamed}
-                    {person.lineContact ? (
-                      <Link href={`/app/inbox?c=${person.lineContact}`} className="ml-2 whitespace-nowrap text-jade-deep underline underline-offset-2">
-                        {text.openLine}
-                      </Link>
-                    ) : null}
-                    {person.reachable ? null : <span className="muted">（{text.optedOut}）</span>}
-                  </>
-                ) : (
-                  <span className="muted">{text.deleted}</span>
-                )}
-              </li>
-            ))}
-          </ol>
+          <Winners winners={record.winners.slice(0, SHOWN)} />
+          {record.winners.length > SHOWN ? (
+            <details className="more mt-1">
+              <summary>{text.moreWinners(record.winners.length - SHOWN)}</summary>
+              <Winners winners={record.winners.slice(SHOWN)} start={SHOWN + 1} />
+            </details>
+          ) : null}
         </div>
       ))}
 

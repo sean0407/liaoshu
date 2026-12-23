@@ -10,8 +10,8 @@ test("一句話做好活動，點字修改、填好空格後上線，粉絲走�
   test.setTimeout(120_000);
   await signInAs(context, (await newTenant("小安咖啡")).userId);
   await page.goto("/app/pages/new");
-  await page.getByLabel("想辦什麼活動？").fill("我教手沖咖啡，想讓粉絲測驗自己適合哪種豆子，測完送沖煮筆記");
-  await page.getByRole("button", { name: "幫我做好" }).click();
+  await page.getByLabel("或是自己說一句").fill("我教手沖咖啡，想讓粉絲測驗自己適合哪種豆子，測完送沖煮筆記");
+  await page.getByRole("button", { name: "幫我寫好" }).click();
   await expect(page.getByText("草稿做好了")).toBeVisible();
   await expect(page).toHaveURL(/\/app\/pages\/[0-9a-f-]{36}$/);
   await page.screenshot({ path: `${SCREENS}/made-375.png`, fullPage: true });
@@ -60,16 +60,18 @@ test("一句話做好活動，點字修改、填好空格後上線，粉絲走�
   await expect(page.getByText(email)).toBeVisible();
 });
 
-test("AI 故障時用範本照樣做得出來", async ({ page, context }) => {
+test("AI 故障時用那句話照樣做得出來", async ({ page, context }) => {
   await signInAs(context, (await newTenant("小安咖啡")).userId);
   await page.goto("/app/pages/new");
-  await page.getByLabel("想辦什麼活動？").fill("測試故障");
-  await page.getByRole("button", { name: "幫我做好" }).click();
+  await page.getByLabel("或是自己說一句").fill("測試故障");
+  await page.getByRole("button", { name: "幫我寫好" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "AI 剛剛沒有寫好" })).toBeVisible();
   await page.screenshot({ path: `${SCREENS}/ai-failed-375.png`, fullPage: true });
-  await page.getByText("抽獎", { exact: true }).click();
-  await page.getByLabel("主題").fill("手沖咖啡");
-  await page.getByLabel("獎品").fill("人氣豆子組合");
+  await page.getByRole("button", { name: /^想辦什麼：/ }).click();
+  await page.getByRole("button", { name: "一場抽獎", exact: true }).click();
+  await page.getByRole("button", { name: /^送什麼：/ }).click();
+  await page.getByLabel("自己寫一個").fill("人氣豆子組合");
+  await page.getByRole("button", { name: "換上" }).click();
   await page.getByRole("button", { name: "做出草稿" }).click();
   await expect(page.getByRole("button", { name: /人氣豆子組合/ }).first()).toBeVisible();
 });
@@ -93,14 +95,21 @@ for (const width of [320, 375]) {
 
     // 先逛回總覽，只看得到下一步，不會是一整排 0
     await page.goto("/app");
-    await expect(page.getByText("開始的 3 步，先做這一步")).toBeVisible();
+    await expect(page.getByRole("img", { name: "完成 0／3 步" })).toBeVisible();
     await expect(page.getByText("本月用量")).toHaveCount(0);
     await shot("first-home");
     await page.getByRole("link", { name: "做第一個活動", exact: true }).click();
 
-    await page.getByText("限時領取", { exact: true }).click();
-    await page.getByLabel("主題").fill("秋冬保養");
-    await page.getByLabel("送什麼", { exact: true }).fill("保養順序整理表");
+    await page.getByRole("button", { name: /^你是做什麼的：/ }).click();
+    expect.soft(await layoutProblems(page), "自己寫身分").toEqual([]);
+    await page.getByLabel(/^自己寫/).fill("秋冬限定保養品與香氛");
+    await page.getByRole("button", { name: "換上" }).click();
+    await page.getByRole("button", { name: /^想辦什麼：/ }).click();
+    await page.getByRole("button", { name: "一份小禮物", exact: true }).click();
+    await page.getByRole("button", { name: /^送什麼：/ }).click();
+    await page.getByLabel(/^自己寫/).fill("保養順序整理表");
+    await page.getByRole("button", { name: "換上" }).click();
+    await shot("first-sentence");
     await page.getByLabel("禮物連結").fill("https://example.com/list");
     await page.getByRole("button", { name: "做出草稿" }).click();
     await expect(page.getByText("草稿做好了")).toBeVisible();

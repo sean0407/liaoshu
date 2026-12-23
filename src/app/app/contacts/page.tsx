@@ -57,7 +57,6 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
     <>
       <PageHeader
         title={t.contacts.title}
-        description="留過言或傳過私訊的人，會自動加進來。"
         actions={
           <a href={contactsHref("/app/contacts/export", { q, tag })} className="btn">
             匯出 CSV

@@ -43,6 +43,7 @@ export function TextSheet({ page, item, onApply, onClose }: { page: { title: str
     maxLength: item.max,
     value,
     readOnly: pending,
+    "aria-describedby": item.hint ? `${id}-hint` : undefined,
     onChange: (event: { target: { value: string } }) => setValue(event.target.value),
   };
 
@@ -57,6 +58,11 @@ export function TextSheet({ page, item, onApply, onClose }: { page: { title: str
         <label id={`${id}-label`} className="label" htmlFor={field.id}>
           {item.label}
         </label>
+        {item.hint ? (
+          <p id={`${id}-hint`} className="hint !mt-0 mb-2">
+            {item.hint}
+          </p>
+        ) : null}
         {item.long ? <textarea {...field} rows={item.max > 300 ? 9 : 5} /> : <input {...field} inputMode={item.url ? "url" : undefined} placeholder={item.url ? "https://" : undefined} />}
         <div className="mt-1 flex min-h-8 items-center justify-between gap-3">
           <span className="hint !mt-0">{text.chars(value.length, item.max)}</span>

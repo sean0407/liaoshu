@@ -2,22 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { deleteDmRuleAction, setDmRuleStatusAction } from "@/app/actions/dm";
-import { deleteAnswerAction } from "@/app/actions/channels";
 import { AiSwitch } from "@/components/ai-switch";
 import { t } from "@/i18n/app";
-import { AiSettingsForm, DmRuleForm } from "@/components/dm-forms";
+import { AiPanels } from "@/components/ai-panel";
+import { DmRuleForm } from "@/components/dm-forms";
 import { TryOutButton } from "@/components/channel-forms";
 import { ActionButton } from "@/components/form-bits";
 import { Keywords, List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
 import { aiConfigured } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
-import { SIMULATED_AI_MONTHLY } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
 
 export const metadata: Metadata = { title: t.nav.dm };
 
-const MATCH_MODE_LABEL: Record<string, string> = { contains_any: "包含任一關鍵字", exact: "完全相符" };
+const SHOWN_RULES = 2;
+const MATCH_MODE_LABEL: Record<string, string> = { contains_any: "提到就算", exact: "剛好只說這幾個字" };
 
 /** 粉絲傳私訊進來時的處理順序（與 src/lib/engine/process.ts 的 handleMessage 一致） */
 function HandlingOrder() {
@@ -51,43 +51,7 @@ function AiUsage({ used, limit, planName }: { used: number; limit: number; planN
           <div className={`h-full rounded-full ${full ? "bg-alert" : "bg-jade"}`} style={{ width: `${Math.max(2, ratio * 100)}%` }} />
         </div>
       ) : null}
-      <p className="hint">
-        每個月 1 日重新計算，只計真實帳號。模擬帳號另有每月 {SIMULATED_AI_MONTHLY} 則的試用，不佔方案額度。
-      </p>
-    </div>
-  );
-}
-
-const SHOWN_ANSWERS = 5;
-
-function LearnedAnswers({ answers }: { answers: { id: string; question: string; answer: string }[] }) {
-  if (answers.length === 0) return null;
-  const list = (items: typeof answers) => (
-    <ul className="divide-line-soft divide-y">
-      {items.map((item) => (
-        <li key={item.id} className="flex items-start justify-between gap-4 py-3">
-          <div className="min-w-0 [overflow-wrap:anywhere]">
-            <p className="muted text-[0.86rem]">{item.question}</p>
-            <p className="whitespace-pre-line">{item.answer}</p>
-          </div>
-          <ActionButton action={deleteAnswerAction.bind(null, item.id)} confirm={t.ai.learnedConfirm}>
-            {t.ai.learnedDelete}
-          </ActionButton>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <div className="mt-6">
-      <h4 className="font-medium">{t.ai.learnedTitle}</h4>
-      <p className="hint">{t.ai.learnedHint}</p>
-      {list(answers.slice(0, SHOWN_ANSWERS))}
-      {answers.length > SHOWN_ANSWERS ? (
-        <details>
-          <summary className="cursor-pointer text-[0.9rem] text-jade-deep">{t.ai.learnedMore(answers.length - SHOWN_ANSWERS)}</summary>
-          {list(answers.slice(SHOWN_ANSWERS))}
-        </details>
-      ) : null}
+      <p className="hint">每個月 1 日重新計算。</p>
     </div>
   );
 }
@@ -133,6 +97,44 @@ async function Content() {
     );
   }
 
+  const ruleItem = (rule: (typeof rules)[number]) => {
+    const active = rule.status === "active";
+    return (
+      <ListItem
+        key={rule.id}
+        title={rule.name}
+        status={active ? <span className="status status-on">啟用中</span> : <span className="status status-warn">已暫停</span>}
+        actions={
+          <>
+            <ActionButton action={setDmRuleStatusAction.bind(null, rule.id, active ? "paused" : "active")}>{active ? "暫停" : "啟用"}</ActionButton>
+            <ActionButton
+              action={deleteDmRuleAction.bind(null, rule.id)}
+              confirm={`確定要刪除規則「${rule.name}」嗎？刪除後，符合這些關鍵字的私訊不會再執行流程，無法復原。`}
+              className="btn btn-sm btn-danger"
+            >
+              刪除
+            </ActionButton>
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Keywords words={rule.keywords} max={3} />
+          <span className="muted">{MATCH_MODE_LABEL[rule.match_mode] ?? rule.match_mode}</span>
+        </div>
+        <p className="flex flex-wrap gap-x-4">
+          {rule.flows ? (
+            <Link href={`/app/flows/${rule.flows.id}`} className="text-jade-deep underline underline-offset-2">
+              執行「{rule.flows.name}」
+            </Link>
+          ) : (
+            <span className="text-alert">流程已經刪除</span>
+          )}
+          {rule.channels && channels.length > 1 ? <ChannelName channel={rule.channels} /> : null}
+        </p>
+      </ListItem>
+    );
+  };
+
   return (
     <>
       {header}
@@ -147,10 +149,9 @@ async function Content() {
       ) : (
         <>
           <section className="mb-10" aria-labelledby="dm-rules-title">
-            <h2 id="dm-rules-title" className="section-title">
+            <h2 id="dm-rules-title" className="section-title mb-4">
               關鍵字規則
             </h2>
-            <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">粉絲私訊裡有這些字，就自動執行你指定的流程。</p>
 
             {flows.length === 0 ? (
               <EmptyState
@@ -161,56 +162,25 @@ async function Content() {
                   </Link>
                 }
               >
-                規則的作用是「看到關鍵字就執行某個流程」，所以要先有流程才能新增規則。
+                粉絲說到關鍵字，就執行這個流程。
               </EmptyState>
             ) : (
               <>
                 {rules.length > 0 ? (
                   <div className="mb-5">
-                    <List label="關鍵字規則">
-                      {rules.map((rule) => {
-                        const active = rule.status === "active";
-                        return (
-                          <ListItem
-                            key={rule.id}
-                            title={rule.name}
-                            status={active ? <span className="status status-on">啟用中</span> : <span className="status status-warn">已暫停</span>}
-                            actions={
-                              <>
-                                <ActionButton action={setDmRuleStatusAction.bind(null, rule.id, active ? "paused" : "active")}>{active ? "暫停" : "啟用"}</ActionButton>
-                                <ActionButton
-                                  action={deleteDmRuleAction.bind(null, rule.id)}
-                                  confirm={`確定要刪除規則「${rule.name}」嗎？刪除後，符合這些關鍵字的私訊不會再執行流程，無法復原。`}
-                                  className="btn btn-sm btn-danger"
-                                >
-                                  刪除
-                                </ActionButton>
-                              </>
-                            }
-                          >
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <Keywords words={rule.keywords} max={12} />
-                              <span className="muted">{MATCH_MODE_LABEL[rule.match_mode] ?? rule.match_mode}</span>
-                            </div>
-                            <p className="flex flex-wrap gap-x-4">
-                              {rule.flows ? (
-                                <Link href={`/app/flows/${rule.flows.id}`} className="text-jade-deep underline underline-offset-2">
-                                  執行「{rule.flows.name}」
-                                </Link>
-                              ) : (
-                                <span className="text-alert">流程已經刪除</span>
-                              )}
-                              {rule.channels ? <ChannelName channel={rule.channels} /> : null}
-                            </p>
-                          </ListItem>
-                        );
-                      })}
-                    </List>
+                    <List label="關鍵字規則">{rules.slice(0, SHOWN_RULES).map(ruleItem)}</List>
+                    {rules.length > SHOWN_RULES ? (
+                      <details className="more mt-3">
+                        <summary>還有 {rules.length - SHOWN_RULES} 條規則</summary>
+                        <div className="mt-3">
+                          <List label="其他關鍵字規則">{rules.slice(SHOWN_RULES).map(ruleItem)}</List>
+                        </div>
+                      </details>
+                    ) : null}
                   </div>
                 ) : null}
 
                 <div className="panel p-5">
-                  <h3 className="section-title mb-4">新增規則</h3>
                   <DmRuleForm
                     channels={channels.map((c) => ({ id: c.id, name: c.name, platform: c.platform, mode: c.mode }))}
                     flows={flows}
@@ -222,12 +192,9 @@ async function Content() {
           </section>
 
           <section aria-labelledby="dm-ai-title">
-            <h2 id="dm-ai-title" className="section-title">
-              AI 回覆
+            <h2 id="dm-ai-title" className="section-title mb-4">
+              {t.ai.title}
             </h2>
-            <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">
-              AI 只根據你填的商家資料回答，答不了的會放在收件匣等你。粉絲說要找真人時，AI 會停下來並通知你。
-            </p>
 
             <AiUsage used={aiUsed} limit={aiLimit} planName={ctx.plan.name} />
 
@@ -248,27 +215,8 @@ async function Content() {
 
             {channels.some((channel) => channel.ai_enabled) ? <AiSwitch paused={paused} /> : null}
 
-            <div className="panel">
-              {channels.map((channel, index) => (
-                <div key={channel.id} className={`p-5 ${index > 0 ? "border-line-soft border-t" : ""}`}>
-                  <h3 className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <ChannelName channel={channel} />
-                    {channel.ai_enabled ? <span className="status status-on">{t.ai.modes[channel.ai_auto ? "auto" : "draft"][0]}</span> : <span className="status">{t.ai.modes.off[0]}</span>}
-                  </h3>
-                  <AiSettingsForm
-                    channel={{
-                      id: channel.id,
-                      name: channel.name,
-                      ai_enabled: channel.ai_enabled,
-                      ai_auto: channel.ai_auto,
-                      ai_persona: channel.ai_persona,
-                      ai_knowledge: channel.ai_knowledge,
-                      ai_handoff_keywords: channel.ai_handoff_keywords,
-                    }}
-                  />
-                  <LearnedAnswers answers={answers.filter((a) => a.channel_id === channel.id)} />
-                </div>
-              ))}
+            <div className="panel p-5">
+              <AiPanels channels={channels.map((channel) => ({ ...channel, answers: answers.filter((a) => a.channel_id === channel.id) }))} />
             </div>
           </section>
         </>

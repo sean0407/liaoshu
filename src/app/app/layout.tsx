@@ -16,21 +16,21 @@ async function WorkspaceBadge() {
   const ctx = await requireContext();
   const admin = await isPlatformAdmin(ctx.user.id);
   return (
-    <div className="border-line-soft border-t px-5 py-3 text-[0.86rem]">
+    <div className="border-leaf-soft border-t px-5 py-3 text-[0.86rem]">
       <p className="truncate font-medium" title={ctx.workspace.name}>
         {ctx.workspace.name}
       </p>
-      <p className="faint truncate" title={ctx.user.email}>
+      <p className="truncate opacity-85" title={ctx.user.email}>
         {ctx.plan.name}・{ctx.user.email}
       </p>
       <div className="mt-2 flex items-center gap-3">
         <form action={signOutAction}>
-          <button type="submit" className="text-ink-soft underline underline-offset-2 hover:text-ink">
+          <button type="submit" className="underline underline-offset-2 hover:text-marker">
             {t.nav.signOut}
           </button>
         </form>
         {admin ? (
-          <Link href="/admin" className="text-ink-soft underline underline-offset-2 hover:text-ink">
+          <Link href="/admin" className="underline underline-offset-2 hover:text-marker">
             {t.nav.admin}
           </Link>
         ) : null}
@@ -44,7 +44,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
   await requireContext();
   return (
     <div className="app-shell flex flex-1 flex-col md:flex-row">
-      <aside className="border-line bg-surface border-b md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col md:border-r md:border-b-0">
+      <aside className="bg-leaf text-cream on-leaf md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col">
         <div className="flex items-center justify-between gap-3 py-2 pr-3 pl-5 md:pt-4 md:pb-3">
           <Link href="/app" className="h-display flex min-h-11 items-center text-xl">
             {BRAND.name}

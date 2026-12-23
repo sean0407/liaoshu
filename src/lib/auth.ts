@@ -42,6 +42,13 @@ export function noteUse(workspace: { id: string; last_used_at: string }) {
   });
 }
 
+/** 取好名字了沒。讀不到時當作有，由下一頁的 requireContext 說明讀取失敗，不會叫人重新建立 */
+export async function hasWorkspace(): Promise<boolean> {
+  const { user, db } = await requireUser();
+  const { data, error } = await db.from("workspace_members").select("role").eq("user_id", user.id).limit(1).maybeSingle();
+  return Boolean(data || error);
+}
+
 /** 需要登入且已有工作區；否則導去登入或建立工作區 */
 export const requireContext = cache(async (): Promise<AppContext> => {
   const { user, db } = await requireUser();

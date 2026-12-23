@@ -86,7 +86,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
         <div className="notice notice-warn mb-6">
           <p className="font-medium">Instagram 和 Facebook 還沒開通</p>
           <p className="mt-1">
-            我們還在等 Meta 審查，LINE 現在就能連。留言回覆可以先用下面的模擬帳號設定好，開通後直接沿用。
+            LINE 現在就能連。留言回覆可以先用模擬帳號設定好，開通後直接沿用。
           </p>
         </div>
       ) : null}
@@ -140,7 +140,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
       <section className="panel p-5">
         <h2 className="section-title">建立模擬帳號</h2>
         <p className="muted mt-1 mb-4 text-[0.9rem]">
-          用來在「模擬測試」扮演粉絲，不會連到真實的平台，也不佔方案的額度。
+          用來扮演粉絲測試，不佔方案的額度。
         </p>
         <SimulatedChannelForm />
       </section>

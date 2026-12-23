@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { seedHeavyWorkspace } from "./seed";
-import { layoutProblems, mailHtml, mailLink, newEmail, newTenant, signInAs, sql, test } from "./helpers";
+import { layoutProblems, mailHtml, mailLink, newEmail, newTenant, newUser, signInAs, sql, test } from "./helpers";
 
 test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新密碼登入", async ({ page, browser }) => {
   const [email, password, next] = [newEmail(), `Aa-${randomUUID()}`, `Bb-${randomUUID()}`];
@@ -43,7 +43,8 @@ test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新�
   await page.getByRole("button", { name: "寄出重設密碼信" }).click();
   await expect(page.getByText("我們會寄出重設密碼的信")).toBeVisible();
   const other = await (await browser.newContext()).newPage();
-  await other.goto(await mailLink(email, /重設/));
+  // 忘記密碼的信被人加上活動代號也不理，不會跑去重新取名字
+  await other.goto(`${await mailLink(email, /重設/)}&make=skin-quiz-1`);
   await other.getByRole("button", { name: "繼續設定新密碼" }).click();
   await other.waitForURL("**/reset-password");
   await other.getByLabel("新密碼").fill(next);
@@ -66,6 +67,64 @@ test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新�
   await page.goto(verify);
   await page.getByRole("button", { name: "完成驗證" }).click();
   await expect(page.getByText("這個連結已經失效或用過了")).toBeVisible();
+});
+
+for (const where of ["同一個瀏覽器", "換一個瀏覽器"]) {
+  test(`首頁選好的活動，註冊後就是一份一樣的草稿（${where}打開驗證信）`, async ({ page, browser }) => {
+    const email = newEmail();
+    const password = `Aa-${randomUUID()}`;
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /^你是做什麼的/ }).click();
+    await page.getByRole("button", { name: "做保養品的", exact: true }).click();
+    await page.getByRole("button", { name: /^送什麼/ }).click();
+    await page.getByRole("button", { name: "試用包折扣碼", exact: true }).click();
+    await page.getByRole("main").getByRole("link", { name: "免費做這個活動" }).click();
+    await page.waitForURL("**/signup?make=skin-quiz-1");
+    await expect(page.getByText("會幫你存成草稿")).toBeVisible();
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("密碼").fill(password);
+    await page.getByRole("button", { name: "建立帳號" }).click();
+    await expect(page.getByText(`請到 ${email} 收信`)).toBeVisible();
+
+    const same = where === "同一個瀏覽器";
+    const next = same ? page : await (await browser.newContext()).newPage();
+    await next.goto(await mailLink(email, /驗證/));
+    await next.getByRole("button", { name: "完成驗證" }).click();
+    if (!same) {
+      await next.waitForURL("**/reset-password?make=skin-quiz-1");
+      await next.getByLabel("新密碼").fill(password);
+      await next.getByLabel("再輸入一次").fill(password);
+      await next.getByRole("button", { name: "設定新密碼" }).click();
+    }
+    await next.waitForURL("**/onboarding?make=skin-quiz-1");
+    await next.getByLabel("品牌或帳號名稱").fill("小安的店");
+    await next.getByRole("button", { name: "開始使用" }).click();
+    await next.waitForURL(/\/app\/pages\/[0-9a-f-]{36}$/);
+    const saved = await sql((db) => db.query("select title, status, content from public.activity_pages where id = $1", [next.url().split("/").pop()]));
+    const { title, status, content } = saved.rows[0];
+    expect({ title, status, theme: content.theme, organizer: content.organizer, gift: content.giftName, tags: content.results.map((r: { tag: string }) => r.tag) }).toEqual({ title: "你的肌膚今天想要什麼", status: "draft", theme: "berry", organizer: "小安的店", gift: "試用包折扣碼", tags: ["乾肌", "油肌"] });
+  });
+}
+
+test("登入後才從首頁選活動：有工作區的直接接著做，還沒取名字的取完就是那份抽獎草稿", async ({ page, context }) => {
+  const choose = async () => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /^想辦什麼/ }).click();
+    await page.getByRole("button", { name: "一場抽獎", exact: true }).click();
+    await page.getByRole("main").getByRole("link", { name: "免費做這個活動" }).click();
+  };
+  await signInAs(context, await newUser());
+  await choose();
+  await page.waitForURL("**/onboarding?make=coffee-draw-0");
+  await page.getByLabel("品牌或帳號名稱").fill("小安的店");
+  await page.getByRole("button", { name: "開始使用" }).click();
+  await page.waitForURL(/\/app\/pages\/[0-9a-f-]{36}$/);
+  const saved = await sql((db) => db.query("select title, ends_at > now() as open, content from public.activity_pages where id = $1", [page.url().split("/").pop()]));
+  expect(saved.rows[0]).toMatchObject({ title: "抽 3 位送三包濾掛", open: true, content: { kind: "draw", winners: 3, organizer: "小安的店" } });
+
+  await choose();
+  await page.waitForURL("**/app/pages/new?make=coffee-draw-0");
+  await expect(page.getByRole("button", { name: "送什麼：三包濾掛" })).toBeVisible();
 });
 
 test("別人先用你的信箱註冊，你完成驗證時要自己設定密碼", async ({ page, browser }) => {

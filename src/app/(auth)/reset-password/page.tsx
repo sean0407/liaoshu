@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ResetPasswordForm } from "@/components/auth-form";
+import { pickCode, readPick } from "@/content/starters";
 import { getSession } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "設定新密碼", robots: { index: false } };
 
 /** 只有剛從信件連結登入的人才看得到表單（已經用密碼登入的人也要從「忘記密碼」申請） */
-async function ResetPasswordGate() {
+async function ResetPasswordGate({ searchParams }: Pick<PageProps<"/reset-password">, "searchParams">) {
   const user = await getSession();
   if (!user?.canReset) {
     return (
@@ -23,20 +24,21 @@ async function ResetPasswordGate() {
       </div>
     );
   }
+  const pick = readPick((await searchParams).make);
   return (
     <>
       <p className="muted mb-4 text-[0.9rem]">替 {user.email} 設定新密碼。</p>
-      <ResetPasswordForm />
+      <ResetPasswordForm make={pick ? pickCode(pick) : undefined} />
     </>
   );
 }
 
-export default function ResetPasswordPage() {
+export default function ResetPasswordPage({ searchParams }: PageProps<"/reset-password">) {
   return (
     <>
       <h1 className="section-title mb-4 text-lg">設定新密碼</h1>
       <Suspense fallback={<p className="faint">載入中…</p>}>
-        <ResetPasswordGate />
+        <ResetPasswordGate searchParams={searchParams} />
       </Suspense>
     </>
   );

@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import { pickCode, type Pick3 } from "@/content/starters";
 import { t } from "@/i18n/app";
 import { appUrl } from "./app-url";
 import type { Db } from "./db/client";
@@ -51,7 +52,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 type LinkKind = "email" | "recovery";
 
 /** 驗證碼放在網址 # 後面，不會送到伺服器，也就不會留在主機的請求紀錄裡 */
-const linkUrl = (kind: LinkKind, token: string) => `${appUrl()}/auth/confirm#type=${kind}&token=${token}`;
+const linkUrl = (kind: LinkKind, token: string, pick?: Pick3 | null) => `${appUrl()}/auth/confirm#type=${kind}&token=${token}${pick ? `&make=${pickCode(pick)}` : ""}`;
 
 function check(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}：${error.message}`);
@@ -80,8 +81,8 @@ async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string,
   return over === null ? "ok" : over === "email" ? "quiet" : "busy";
 }
 
-/** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。source 是從哪一類來源來的，只用來統計。 */
-export async function signUp(input: { email: string; password: string; browser: string; source?: Source }, deps: AccountDeps): Promise<"sent" | "busy"> {
+/** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。source 是從哪一類來源來的，只用來統計。pick 是首頁選好的活動，放在信裡的連結上，換一個瀏覽器打開也接得下去。 */
+export async function signUp(input: { email: string; password: string; browser: string; source?: Source; pick?: Pick3 | null }, deps: AccountDeps): Promise<"sent" | "busy"> {
   const quota = await mailQuota(deps, "email", input.email, true);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
@@ -93,13 +94,13 @@ export async function signUp(input: { email: string; password: string; browser: 
     p_source: input.source,
   });
   check(error, "無法註冊");
-  const mail: AccountMail = data === "exists" ? { kind: "exists", link: `${appUrl()}/login` } : { kind: "email", link: linkUrl("email", token) };
+  const mail: AccountMail = data === "exists" ? { kind: "exists", link: `${appUrl()}/login` } : { kind: "email", link: linkUrl("email", token, input.pick) };
   await deps.send(accountMail(input.email, mail));
   return "sent";
 }
 
 /** 重寄驗證信（email）或申請重設密碼（recovery） */
-export async function requestLink(kind: LinkKind, input: { email: string; browser?: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
+export async function requestLink(kind: LinkKind, input: { email: string; browser?: string; pick?: Pick3 | null }, deps: AccountDeps): Promise<"sent" | "busy"> {
   const quota = await mailQuota(deps, kind, input.email);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
@@ -112,7 +113,7 @@ export async function requestLink(kind: LinkKind, input: { email: string; browse
   check(error, "無法產生信件連結");
   // 有帳號才會寄信，所以寄不出去時也回一樣的結果，免得從成功或失敗看出這個信箱有沒有註冊。
   if (data) {
-    await deps.send(accountMail(input.email, { kind, link: linkUrl(kind, token) })).catch((err: unknown) => {
+    await deps.send(accountMail(input.email, { kind, link: linkUrl(kind, token, input.pick) })).catch((err: unknown) => {
       console.error(`[accounts] ${kind} 信沒有寄出：`, err instanceof Error ? err.message : err);
     });
   }

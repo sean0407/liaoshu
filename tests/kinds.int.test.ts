@@ -5,6 +5,7 @@ import { t } from "@/i18n/app";
 import type { Json } from "@/lib/database.types";
 import { deadlineText } from "@/lib/pages/deadline";
 import type { PageDraft } from "@/components/pages/page-editor";
+import { starterPage } from "@/content/starters";
 import { sample, switchKind } from "@/lib/pages/draft";
 import { confirmEntry, getPublicPage, submitEntry } from "@/lib/pages/entries";
 import { loadDraws, winnerContact } from "@/lib/pages/lists";
@@ -70,6 +71,12 @@ describe("內容格式", () => {
   const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", lineChannelId: "", searchListed: false, ...sample("claim", organizer) });
 
   it("換玩法：沒改過就換成新範例，改過就保留寫好的字並補上缺的部分", () => {
+    // 抽獎自動帶的 7 天截止，換成別的玩法就拿掉；從首頁那句話做的草稿也整份換掉
+    const raffle = starterPage({ who: "skin", kind: "draw", gift: "旅行保養組" }, "小安");
+    const claim = switchKind({ ...newDraft("小安"), title: raffle.title, content: raffle.content, endsAt: "2026-12-30T23:59" }, "claim");
+    expect(claim).toMatchObject({ endsAt: "", title: "換季保養清單，送給你", content: { kind: "claim", rules: "", giftName: "換季保養清單" } });
+    expect(switchKind(claim, "draw").endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T23:59$/);
+
     const fresh = switchKind(newDraft("小安"), "quiz");
     expect(fresh.title).toBe(t.editor.samples.quiz.title);
     expect(switchKind(fresh, "claim")).toEqual(newDraft("小安"));

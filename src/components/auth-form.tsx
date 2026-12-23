@@ -29,14 +29,15 @@ async function signUpWithProof(prev: ActionState, formData: FormData): Promise<A
   return signUpAction(prev, formData);
 }
 
-export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
+/** make：首頁選好的活動代號，一路帶到建立草稿 */
+export function CredentialsForm({ mode, make }: { mode: "login" | "signup"; make?: string }) {
   const [state, action] = useActionState(mode === "login" ? signInAction : signUpWithProof, initial);
   // 註冊成功、等待驗證信：改成顯示說明與重寄按鈕
   if (mode === "signup" && state.ok && state.pendingEmail) {
     return (
       <div className="space-y-4">
         <ActionMessage state={state} />
-        <ResendVerification email={state.pendingEmail} />
+        <ResendVerification email={state.pendingEmail} make={make} />
         <p className="muted text-center text-[0.9rem]">
           驗證完成後就可以
           <Link href="/login" className="font-medium text-jade-deep underline underline-offset-2">
@@ -49,6 +50,7 @@ export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
   }
   const form = (
     <form action={action} className="space-y-4" onFocus={mode === "signup" ? () => prepareProof("signup") : undefined}>
+      <MakeField make={make} />
       <div>
         <label className="label" htmlFor="email">
           Email
@@ -134,10 +136,13 @@ export function TwoStepForm() {
   );
 }
 
-export function WorkspaceForm() {
+const MakeField = ({ make }: { make?: string }) => (make ? <input type="hidden" name="make" value={make} /> : null);
+
+export function WorkspaceForm({ make }: { make?: string }) {
   const [state, action] = useActionState(createWorkspaceAction, initial);
   return (
     <form action={action} className="space-y-4">
+      <MakeField make={make} />
       <div>
         <label className="label" htmlFor="name">
           品牌或帳號名稱
@@ -152,13 +157,13 @@ export function WorkspaceForm() {
 }
 
 /** 重寄驗證信（不能放在別的表單裡面） */
-export function ResendVerification({ email }: { email: string }) {
+export function ResendVerification({ email, make }: { email: string; make?: string }) {
   // 寄完後可以再寄一次：換 key 讓表單重新開始。
   const [round, setRound] = useState(0);
-  return <ResendVerificationRound key={round} email={email} onAgain={() => setRound((r) => r + 1)} />;
+  return <ResendVerificationRound key={round} email={email} make={make} onAgain={() => setRound((r) => r + 1)} />;
 }
 
-function ResendVerificationRound({ email, onAgain }: { email: string; onAgain: () => void }) {
+function ResendVerificationRound({ email, make, onAgain }: { email: string; make?: string; onAgain: () => void }) {
   const [state, action] = useActionState(resendVerificationAction, initial);
   if (state.ok) {
     return (
@@ -173,6 +178,7 @@ function ResendVerificationRound({ email, onAgain }: { email: string; onAgain: (
   return (
     <form action={action} className="subpanel px-3 py-3 text-[0.9rem]">
       <input type="hidden" name="email" value={email} />
+      <MakeField make={make} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="muted">沒收到驗證信？</span>
         <SubmitButton className="btn">重寄驗證信</SubmitButton>
@@ -229,10 +235,11 @@ function ForgotPasswordRound({ onAgain }: { onAgain: () => void }) {
   );
 }
 
-export function ResetPasswordForm() {
+export function ResetPasswordForm({ make }: { make?: string }) {
   const [state, action] = useActionState(updatePasswordAction, initial);
   return (
     <form action={action} className="space-y-4">
+      <MakeField make={make} />
       <div>
         <label className="label" htmlFor="password">
           新密碼
@@ -270,7 +277,7 @@ export function ResetPasswordForm() {
   );
 }
 
-type LinkParams = { type: string; token: string } | null;
+type LinkParams = { type: string; token: string; make?: string } | null;
 
 const LINK_TYPES = new Set(["email", "recovery"]);
 /** 只改網址 # 後面不會重新載入頁面，所以要聽 hashchange */
@@ -287,7 +294,7 @@ function parseLinkParams(hash: string | null): LinkParams | undefined {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const type = params.get("type") ?? "";
   const token = params.get("token") ?? "";
-  return LINK_TYPES.has(type) && token.length > 0 && token.length <= 200 ? { type, token } : null;
+  return LINK_TYPES.has(type) && token.length > 0 && token.length <= 200 ? { type, token, make: params.get("make") ?? undefined } : null;
 }
 
 /** 驗證信、重設密碼信的落地頁：按下按鈕才驗證連結 */
@@ -321,13 +328,14 @@ export function ConfirmLink() {
   );
 }
 
-function ConfirmLinkForm({ type, token }: { type: string; token: string }) {
+function ConfirmLinkForm({ type, token, make }: { type: string; token: string; make?: string }) {
   const [state, action] = useActionState(confirmLinkAction, initial);
   const recovery = type === "recovery";
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="token" value={token} />
+      <MakeField make={make} />
       <ActionMessage state={state} />
       {state.error && !state.retryable ? (
         <p className="muted text-center text-[0.9rem]">

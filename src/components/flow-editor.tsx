@@ -2,41 +2,29 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { deleteFlowAction, saveFlowAction } from "@/app/actions/flows";
-import {
-  FLOW_LIMITS,
-  flowDefinitionSchema,
-  flowWarnings,
-  nodeTargets,
-  type FlowButton,
-  type FlowDefinition,
-  type FlowNode,
-  type MessageNode,
-} from "@/lib/flow/types";
+import { FLOW_LIMITS, flowDefinitionSchema, flowWarnings, hasChoices, type CollectNode, type FlowDefinition, type FlowNode, type MessageNode } from "@/lib/flow/types";
+import { insertStep, pathTo, removeStep, targetOf, unreachable, walk, withTarget, type Chosen, type Way } from "@/lib/flow/walk";
+import { BubbleText } from "./chat-edit";
+import { Slot } from "./slot";
 import { TagInput } from "./tag-input";
 
-// 流程編輯器：把流程攤成一張「步驟清單」，由上往下編輯。第 1 步就是流程的起點。
-// 每個步驟用下拉選單指定「接下來」要到哪一步，分支（按鈕、條件）也是一樣的做法。
-
-const NEW = "__new";
-const END = "";
+// 私訊流程編輯器：對話本身就是編輯器。點粉絲會點的按鈕，下面就接到那條路；每兩則中間的「＋」可以插進新的一步。
 
 const TYPE_LABEL: Record<FlowNode["type"], string> = {
-  message: "傳送訊息",
-  collect: "收集資料",
-  condition: "條件判斷",
+  message: "傳一則訊息",
+  collect: "問 Email、手機或答案",
+  condition: "看條件走不同路",
   tag: "貼標籤",
-  handoff: "轉真人客服",
+  handoff: "交給真人",
 };
-
-const TYPE_HELP: Record<FlowNode["type"], string> = {
-  message: "傳一則文字訊息，可以加按鈕或快速回覆。",
-  collect: "請粉絲輸入 Email、手機或其他答案，存進私訊名單。",
-  condition: "依粉絲的狀態走不同的路，例如是否已追蹤。",
-  tag: "幫粉絲貼上或拿掉標籤，方便之後篩選與匯出。",
-  handoff: "停止自動回覆，把對話放進收件匣等真人處理。",
+const FIELD: Record<CollectNode["field"], { label: string; answer: string }> = {
+  email: { label: "Email", answer: "amy@example.com" },
+  phone: { label: "手機號碼", answer: "0912-345-678" },
+  text: { label: "其他答案", answer: "粉絲的答案" },
 };
+const CHECK = { is_follower: "已追蹤帳號", has_tag: "有標籤", has_email: "留過 Email", has_phone: "留過手機" } as const;
 
 const newId = () => `n_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -84,63 +72,6 @@ function summary(node: FlowNode): string {
   }
 }
 
-/** 刪掉一個步驟後，把指向它的連線清掉（必填目標的按鈕整顆拿掉） */
-function detach(node: FlowNode, removedId: string): FlowNode {
-  switch (node.type) {
-    case "message":
-      return {
-        ...node,
-        next: node.next === removedId ? null : node.next,
-        buttons: node.buttons.filter((b) => b.type !== "postback" || b.next !== removedId),
-        quickReplies: node.quickReplies.filter((q) => q.next !== removedId),
-      };
-    case "collect":
-    case "tag":
-      return { ...node, next: node.next === removedId ? null : node.next };
-    case "condition":
-      return { ...node, yes: node.yes === removedId ? null : node.yes, no: node.no === removedId ? null : node.no };
-    case "handoff":
-      return node;
-  }
-}
-
-/** 「接下來」下拉選單 */
-function TargetSelect({
-  nodes,
-  id,
-  label,
-  value,
-  nodeId,
-  required,
-  onPick,
-}: {
-  nodes: FlowNode[];
-    id: string;
-    label: string;
-    value: string | null;
-    nodeId: string;
-    required?: boolean;
-    onPick: (value: string) => void;
-}) {
-  return (
-    <div className="min-w-0">
-      <label className="label" htmlFor={id}>
-        {label}
-      </label>
-      <select id={id} className="field" value={value ?? END} onChange={(e) => onPick(e.target.value)}>
-        {required ? null : <option value={END}>到這裡結束</option>}
-        {nodes.map((n, i) => (
-          <option key={n.id} value={n.id}>
-            第 {i + 1} 步・{TYPE_LABEL[n.type]}：{summary(n)}
-            {n.id === nodeId ? "（這一步）" : ""}
-          </option>
-        ))}
-        <option value={NEW}>新增一個訊息步驟</option>
-      </select>
-    </div>
-  );
-}
-
 export function FlowEditor({
   flowId,
   initialName,
@@ -161,11 +92,12 @@ export function FlowEditor({
 
   const definition: FlowDefinition = useMemo(() => ({ start: nodes[0]?.id ?? null, nodes }), [nodes]);
   const warnings = useMemo(() => flowWarnings(definition), [definition]);
-  const referenced = useMemo(() => {
-    const set = new Set<string>();
-    for (const n of nodes) for (const t of nodeTargets(n)) if (t) set.add(t);
-    return set;
-  }, [nodes]);
+  /** 目前走的是哪一條路 */
+  const [chosen, setChosen] = useState<Chosen>({});
+  const steps = walk(nodes, chosen);
+  const lost = useMemo(() => unreachable(nodes), [nodes]);
+  const list = useRef<HTMLOListElement>(null);
+  const numberOf = (id: string) => nodes.findIndex((n) => n.id === id) + 1;
 
   const change = (next: FlowNode[]) => {
     setNodes(next);
@@ -174,41 +106,50 @@ export function FlowEditor({
   };
   const update = (id: string, patch: (node: FlowNode) => FlowNode) => change(nodes.map((n) => (n.id === id ? patch(n) : n)));
 
-  /** 目標選單選了「新增步驟」時：在目前步驟後面插入一個新的訊息步驟，並回傳它的代號 */
-  const resolveTarget = (value: string, afterId: string, apply: (target: string | null, list: FlowNode[]) => FlowNode[]) => {
-    if (value !== NEW) {
-      change(apply(value === END ? null : value, nodes));
-      return;
-    }
-    if (nodes.length >= FLOW_LIMITS.nodes) {
-      setFeedback({ tone: "error", text: `一個流程最多 ${FLOW_LIMITS.nodes} 個步驟。` });
-      return;
-    }
-    const created = blankNode("message");
-    const index = nodes.findIndex((n) => n.id === afterId);
-    const list = [...nodes.slice(0, index + 1), created, ...nodes.slice(index + 1)];
-    change(apply(created.id, list));
-  };
+  const go = (id: string, way: Way) => setChosen((now) => ({ ...now, [id]: way }));
 
-  const addNode = (type: FlowNode["type"]) => {
-    if (nodes.length >= FLOW_LIMITS.nodes) {
-      setFeedback({ tone: "error", text: `一個流程最多 ${FLOW_LIMITS.nodes} 個步驟。` });
-      return;
-    }
-    change([...nodes, blankNode(type)]);
+  /** 新的一步放在這條路上，並把焦點帶過去 */
+  const add = (after: { id: string; way: Way } | null, type: FlowNode["type"], base = nodes) => {
+    if (base.length >= FLOW_LIMITS.nodes) return setFeedback({ tone: "error", text: `一個流程最多 ${FLOW_LIMITS.nodes} 個步驟。` });
+    const created = blankNode(type);
+    change(insertStep(base, after, created));
+    if (after) go(after.id, after.way);
+    requestAnimationFrame(() => show(created.id));
   };
-
-  const move = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= nodes.length) return;
-    const list = [...nodes];
-    [list[index], list[target]] = [list[target], list[index]];
-    change(list);
+  const show = (id: string) => {
+    const step = list.current?.querySelector<HTMLElement>(`[data-step="${id}"]`);
+    step?.scrollIntoView({ block: "center" });
+    step?.querySelector<HTMLElement>("textarea, input, button")?.focus({ preventScroll: true });
   };
 
   const remove = (id: string) => {
-    if (referenced.has(id) && !window.confirm("有其他步驟會接到這一步。刪除後那些連線會一起移除，確定要刪除嗎？")) return;
-    change(nodes.filter((n) => n.id !== id).map((n) => detach(n, id)));
+    const at = steps.findIndex((s) => s.node.id === id);
+    const near = steps[at + 1]?.node.id ?? steps[at - 1]?.node.id;
+    change(removeStep(nodes, id));
+    if (near) requestAnimationFrame(() => show(near));
+  };
+
+  /** 接到哪裡：插進新的一步、跳到寫好的某一步，或到這裡結束 */
+  const picker = (label: string, id: string, way: Way, shown: string) => {
+    const node = nodes.find((n) => n.id === id)!;
+    const target = targetOf(node, way);
+    return (
+      <Slot
+        label={label}
+        value={target ?? "end"}
+        text={shown}
+        options={[
+          ...(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => ({ value: `new:${type}`, label: `＋ ${TYPE_LABEL[type]}` })),
+          ...nodes.filter((n) => n.id !== id).map((n) => ({ value: n.id, label: `接到第 ${numberOf(n.id)} 步：${summary(n)}` })),
+          ...(way[0] === "b" || way[0] === "q" ? [] : [{ value: "end", label: "到這裡結束" }]),
+        ]}
+        onPick={(value) => {
+          if (value.startsWith("new:")) return add({ id, way }, value.slice(4) as FlowNode["type"]);
+          update(id, (n) => withTarget(n, way, value === "end" ? null : value));
+          go(id, way);
+        }}
+      />
+    );
   };
 
   const save = () => {
@@ -217,6 +158,12 @@ export function FlowEditor({
       const issue = parsed.error.issues[0];
       const index = issue.path[0] === "nodes" && typeof issue.path[1] === "number" ? issue.path[1] : null;
       setFeedback({ tone: "error", text: index !== null ? `第 ${index + 1} 步：${issue.message}` : issue.message });
+      const id = index !== null && nodes[index].id;
+      const path = id && pathTo(nodes, id);
+      if (id && path) {
+        setChosen((now) => ({ ...now, ...path }));
+        requestAnimationFrame(() => show(id));
+      }
       return;
     }
     startTransition(async () => {
@@ -239,404 +186,194 @@ export function FlowEditor({
     });
   };
 
-  const renderMessage = (node: MessageNode) => {
-    const setButtons = (buttons: FlowButton[]) => update(node.id, (n) => (n.type === "message" ? { ...n, buttons } : n));
-    const setReplies = (quickReplies: MessageNode["quickReplies"]) =>
-      update(node.id, (n) => (n.type === "message" ? { ...n, quickReplies } : n));
-    const firstOther = nodes.find((n) => n.id !== node.id)?.id ?? null;
+  const patch = <T extends FlowNode>(node: T, next: Partial<T>) => update(node.id, (n) => ({ ...n, ...next }) as FlowNode);
 
+  /** 一個選項：文字直接改，旁邊決定點了去哪裡，按「走這裡」下面就接到那條路 */
+  const choice = (node: MessageNode, way: Way | null, current: Way | null, name: string, title: string, onTitle: (title: string) => void, onRemove: () => void, extra: ReactNode) => (
+    <div key={name} className="flow-choice" data-on={way !== null && way === current ? "" : undefined}>
+      <div className="flex items-center gap-1">
+        <input aria-label={`${name}的文字`} className="flow-title" maxLength={FLOW_LIMITS.title} value={title} placeholder={`${name}的文字`} onChange={(e) => onTitle(e.target.value)} />
+        <button type="button" className="canvas-remove" aria-label={`移除${name}`} onClick={onRemove}>
+          ×
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {extra}
+        {way ? (
+          <button type="button" className="flow-go" aria-pressed={way === current} aria-label={`走這裡：${title || name}`} onClick={() => go(node.id, way)}>
+            走這裡
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const renderMessage = (node: MessageNode, current: Way | null) => {
+    const setButton = (index: number, button: MessageNode["buttons"][number]) => patch(node, { buttons: node.buttons.map((b, i) => (i === index ? button : b)) });
     return (
       <>
-        <div>
-          <label className="label" htmlFor={`${node.id}-text`}>
-            訊息內容
-          </label>
-          <textarea
-            id={`${node.id}-text`}
-            className="field"
-            rows={3}
-            maxLength={FLOW_LIMITS.text}
-            value={node.text}
-            placeholder="例如：嗨 {{name}}！謝謝你的留言，連結在這裡："
-            onChange={(e) => update(node.id, (n) => (n.type === "message" ? { ...n, text: e.target.value } : n))}
-          />
-          <p className="hint">
-            可以用 {"{{name}}"} 帶入粉絲名稱。{node.text.length}／{FLOW_LIMITS.text} 字
-            {node.buttons.length > 0 && node.text.length > 80 ? "。有按鈕的訊息超過 80 字時，Instagram 上按鈕可能改用文字選項顯示。" : ""}
-          </p>
-        </div>
-
-        <fieldset>
-          <legend className="label">按鈕（最多 {FLOW_LIMITS.buttons} 個）</legend>
-          <div className="space-y-2">
-            {node.buttons.map((button, index) => (
-              <div key={index} className="subpanel grid gap-2 p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-end">
-                <div>
-                  <label className="label" htmlFor={`${node.id}-b${index}-title`}>
-                    按鈕文字
-                  </label>
-                  <input
-                    id={`${node.id}-b${index}-title`}
-                    className="field"
-                    maxLength={FLOW_LIMITS.title}
-                    value={button.title}
-                    onChange={(e) => setButtons(node.buttons.map((b, i) => (i === index ? { ...b, title: e.target.value } : b)))}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor={`${node.id}-b${index}-type`}>
-                    點了之後
-                  </label>
-                  <select
-                    id={`${node.id}-b${index}-type`}
-                    className="field"
-                    value={button.type}
-                    onChange={(e) => {
-                      if (e.target.value === button.type) return;
-                      if (e.target.value === "url") {
-                        setButtons(node.buttons.map((b, i) => (i === index ? { type: "url", title: b.title, url: "https://" } : b)));
-                      } else {
-                        resolveTarget(firstOther ?? NEW, node.id, (target, list) =>
-                          list.map((n) =>
-                            n.id === node.id && n.type === "message" && target
-                              ? { ...n, buttons: n.buttons.map((b, i) => (i === index ? { type: "postback", title: b.title, next: target } : b)) }
-                              : n,
-                          ),
-                        );
-                      }
-                    }}
-                  >
-                    <option value="url">開啟網址</option>
-                    <option value="postback">繼續下一步</option>
-                  </select>
-                </div>
-                {button.type === "url" ? (
-                  <div className="min-w-0">
-                    <label className="label" htmlFor={`${node.id}-b${index}-url`}>
-                      網址
-                    </label>
-                    <input
-                      id={`${node.id}-b${index}-url`}
-                      className="field"
-                      type="url"
-                      inputMode="url"
-                      maxLength={500}
-                      value={button.url}
-                      placeholder="https://"
-                      onChange={(e) => setButtons(node.buttons.map((b, i) => (i === index && b.type === "url" ? { ...b, url: e.target.value } : b)))}
-                    />
-                  </div>
-                ) : (
-                  <TargetSelect
-                    nodes={nodes}
-                    id={`${node.id}-b${index}-next`}
-                    label="接到"
-                    value={button.next}
-                    nodeId={node.id}
-                    required
-                    onPick={(value) =>
-                      resolveTarget(value, node.id, (target, list) =>
-                        list.map((n) =>
-                          n.id === node.id && n.type === "message" && target
-                            ? { ...n, buttons: n.buttons.map((b, i) => (i === index && b.type === "postback" ? { ...b, next: target } : b)) }
-                            : n,
-                        ),
-                      )
-                    }
-                  />
-                )}
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setButtons(node.buttons.filter((_, i) => i !== index))}>
-                  移除
-                </button>
-              </div>
-            ))}
-            {node.buttons.length < FLOW_LIMITS.buttons ? (
-              <button type="button" className="btn btn-sm" onClick={() => setButtons([...node.buttons, { type: "url", title: "", url: "https://" }])}>
-                新增按鈕
-              </button>
-            ) : null}
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend className="label">快速回覆（訊息下方的選項，最多 {FLOW_LIMITS.quickReplies} 個）</legend>
-          <div className="space-y-2">
-            {node.quickReplies.map((reply, index) => (
-              <div key={index} className="subpanel grid gap-2 p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] sm:items-end">
-                <div>
-                  <label className="label" htmlFor={`${node.id}-q${index}-title`}>
-                    選項文字
-                  </label>
-                  <input
-                    id={`${node.id}-q${index}-title`}
-                    className="field"
-                    maxLength={FLOW_LIMITS.title}
-                    value={reply.title}
-                    onChange={(e) => setReplies(node.quickReplies.map((q, i) => (i === index ? { ...q, title: e.target.value } : q)))}
-                  />
-                </div>
-                <TargetSelect
-                    nodes={nodes}
-                  id={`${node.id}-q${index}-next`}
-                  label="接到"
-                  value={reply.next}
-                  nodeId={node.id}
-                  required
-                  onPick={(value) =>
-                    resolveTarget(value, node.id, (target, list) =>
-                      list.map((n) =>
-                        n.id === node.id && n.type === "message" && target
-                          ? { ...n, quickReplies: n.quickReplies.map((q, i) => (i === index ? { ...q, next: target } : q)) }
-                          : n,
-                      ),
-                    )
-                  }
+        <BubbleText label="訊息內容" names max={FLOW_LIMITS.text} value={node.text} placeholder="打一句話…" onChange={(text) => patch(node, { text })} />
+        {node.buttons.length > 0 && node.text.length > 80 ? <p className="chat-note">有按鈕的訊息超過 80 字時，Instagram 上按鈕可能改用文字選項顯示。</p> : null}
+        {node.buttons.map((button, index) => {
+          const way: Way = `b${index}`;
+          return choice(
+            node,
+            button.type === "postback" ? way : null,
+            current,
+            `按鈕 ${index + 1}`,
+            button.title,
+            (title) => setButton(index, { ...button, title }),
+            () => patch(node, { buttons: node.buttons.filter((_, i) => i !== index) }),
+            button.type === "url" ? (
+              <>
+                <input
+                  aria-label={`按鈕 ${index + 1} 的網址`}
+                  type="url"
+                  inputMode="url"
+                  className="field min-w-0 flex-1 basis-40"
+                  maxLength={500}
+                  placeholder="https://"
+                  value={button.url}
+                  onChange={(e) => setButton(index, { ...button, url: e.target.value })}
                 />
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setReplies(node.quickReplies.filter((_, i) => i !== index))}>
-                  移除
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => add({ id: node.id, way }, "message", nodes.map((n) => (n.id === node.id ? { ...node, buttons: node.buttons.map((b, i) => (i === index ? { type: "postback", title: b.title, next: node.id } : b)) } : n)))}>
+                  改成接著聊
                 </button>
-              </div>
-            ))}
-            {node.quickReplies.length < FLOW_LIMITS.quickReplies ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() =>
-                  resolveTarget(firstOther ?? NEW, node.id, (target, list) =>
-                    list.map((n) =>
-                      n.id === node.id && n.type === "message" && target ? { ...n, quickReplies: [...n.quickReplies, { title: "", next: target }] } : n,
-                    ),
-                  )
-                }
-              >
-                新增快速回覆
-              </button>
-            ) : null}
-          </div>
-        </fieldset>
-
-        <TargetSelect
-                    nodes={nodes}
-          id={`${node.id}-next`}
-          label={node.buttons.some((b) => b.type === "postback") || node.quickReplies.length > 0 ? "粉絲沒點選項、直接回文字時" : "送出後接著"}
-          value={node.next}
-          nodeId={node.id}
-          onPick={(value) =>
-            resolveTarget(value, node.id, (target, list) => list.map((n) => (n.id === node.id && n.type === "message" ? { ...n, next: target } : n)))
-          }
-        />
+              </>
+            ) : (
+              <>
+                <span className="canvas-chip">{picker(`按鈕 ${index + 1} 點了之後`, node.id, way, `第 ${numberOf(button.next)} 步`)}</span>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setButton(index, { type: "url", title: button.title, url: "https://" })}>
+                  改成開網址
+                </button>
+              </>
+            ),
+          );
+        })}
+        {node.quickReplies.map((reply, index) =>
+          choice(
+            node,
+            `q${index}`,
+            current,
+            `快速回覆 ${index + 1}`,
+            reply.title,
+            (title) => patch(node, { quickReplies: node.quickReplies.map((q, i) => (i === index ? { ...q, title } : q)) }),
+            () => patch(node, { quickReplies: node.quickReplies.filter((_, i) => i !== index) }),
+            <span className="canvas-chip">{picker(`快速回覆 ${index + 1} 點了之後`, node.id, `q${index}`, `第 ${numberOf(reply.next)} 步`)}</span>,
+          ),
+        )}
+        <div className="flex flex-wrap justify-end gap-x-1">
+          {node.buttons.length < FLOW_LIMITS.buttons ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => patch(node, { buttons: [...node.buttons, { type: "url", title: "", url: "https://" }] })}>
+              ＋ 按鈕
+            </button>
+          ) : null}
+          {node.quickReplies.length < FLOW_LIMITS.quickReplies ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => add({ id: node.id, way: `q${node.quickReplies.length}` }, "message", nodes.map((n) => (n.id === node.id ? { ...node, quickReplies: [...node.quickReplies, { title: "", next: node.id }] } : n)))}
+            >
+              ＋ 快速回覆
+            </button>
+          ) : null}
+          {hasChoices(node) ? (
+            <button type="button" className="flow-go" aria-pressed={current === "next"} onClick={() => go(node.id, "next")}>
+              粉絲自己打字
+            </button>
+          ) : null}
+        </div>
       </>
     );
   };
 
-  const renderBody = (node: FlowNode) => {
+  const renderBody = (node: FlowNode, current: Way | null) => {
     switch (node.type) {
       case "message":
-        return renderMessage(node);
+        return renderMessage(node, current);
       case "collect":
         return (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label" htmlFor={`${node.id}-field`}>
-                  要收集的資料
-                </label>
-                <select
-                  id={`${node.id}-field`}
-                  className="field"
+            <BubbleText label="怎麼問粉絲" names max={FLOW_LIMITS.text} value={node.prompt} placeholder="怎麼問粉絲…" onChange={(prompt) => patch(node, { prompt })} />
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+              <span className="chat-note">存成</span>
+              <span className="canvas-chip">
+                <Slot
+                  label="要收集的資料"
                   value={node.field}
-                  onChange={(e) =>
-                    update(node.id, (n) => (n.type === "collect" ? { ...n, field: e.target.value as typeof n.field } : n))
-                  }
-                >
-                  <option value="email">Email</option>
-                  <option value="phone">手機號碼</option>
-                  <option value="text">其他文字答案</option>
-                </select>
-              </div>
+                  text={FIELD[node.field].label}
+                  options={(Object.keys(FIELD) as CollectNode["field"][]).map((field) => ({ value: field, label: FIELD[field].label }))}
+                  onPick={(field) => patch(node, { field: field as CollectNode["field"] })}
+                />
+              </span>
               {node.field === "text" ? (
-                <div>
-                  <label className="label" htmlFor={`${node.id}-save`}>
-                    存到粉絲的哪個欄位
-                  </label>
-                  <input
-                    id={`${node.id}-save`}
-                    className="field"
-                    maxLength={30}
-                    value={node.saveAs}
-                    placeholder="例如：尺寸"
-                    onChange={(e) => update(node.id, (n) => (n.type === "collect" ? { ...n, saveAs: e.target.value } : n))}
-                  />
-                </div>
+                <input aria-label="存到粉絲的哪個欄位" className="field !w-36" maxLength={30} value={node.saveAs} placeholder="欄位，例如尺寸" onChange={(e) => patch(node, { saveAs: e.target.value })} />
               ) : null}
             </div>
-            <div>
-              <label className="label" htmlFor={`${node.id}-prompt`}>
-                怎麼問粉絲
-              </label>
-              <textarea
-                id={`${node.id}-prompt`}
-                className="field"
-                rows={2}
-                maxLength={FLOW_LIMITS.text}
-                value={node.prompt}
-                onChange={(e) => update(node.id, (n) => (n.type === "collect" ? { ...n, prompt: e.target.value } : n))}
-              />
-            </div>
-            {node.field !== "text" ? (
-              <div>
-                <label className="label" htmlFor={`${node.id}-retry`}>
-                  格式不對時怎麼說
-                </label>
-                <textarea
-                  id={`${node.id}-retry`}
-                  className="field"
-                  rows={2}
-                  maxLength={FLOW_LIMITS.text}
-                  value={node.retry}
-                  onChange={(e) => update(node.id, (n) => (n.type === "collect" ? { ...n, retry: e.target.value } : n))}
-                />
-                <p className="hint">連續 3 次格式不對就會結束這個流程。</p>
-              </div>
-            ) : null}
-            <TargetSelect
-                    nodes={nodes}
-              id={`${node.id}-next`}
-              label="收到答案後接著"
-              value={node.next}
-              nodeId={node.id}
-              onPick={(value) =>
-                resolveTarget(value, node.id, (target, list) => list.map((n) => (n.id === node.id && n.type === "collect" ? { ...n, next: target } : n)))
-              }
-            />
+            {node.field === "text" ? null : (
+              <>
+                <p className="chat-note">格式不對時這樣說，連續 3 次就結束</p>
+                <BubbleText label="格式不對時怎麼說" tone="comment" max={FLOW_LIMITS.text} value={node.retry} onChange={(retry) => patch(node, { retry })} />
+              </>
+            )}
           </>
         );
       case "condition":
         return (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label" htmlFor={`${node.id}-kind`}>
-                  判斷什麼
-                </label>
-                <select
-                  id={`${node.id}-kind`}
-                  className="field"
+          <div className="flow-aside">
+            <p className="flex flex-wrap items-center gap-2">
+              粉絲
+              <span className="canvas-chip">
+                <Slot
+                  label="判斷什麼"
                   value={node.check.kind}
-                  onChange={(e) => {
-                    const kind = e.target.value;
-                    update(node.id, (n) =>
-                      n.type === "condition"
-                        ? { ...n, check: kind === "has_tag" ? { kind, tag: "" } : ({ kind } as typeof n.check) }
-                        : n,
-                    );
-                  }}
-                >
-                  <option value="is_follower">粉絲是否已追蹤帳號</option>
-                  <option value="has_tag">粉絲有沒有某個標籤</option>
-                  <option value="has_email">粉絲是否已留 Email</option>
-                  <option value="has_phone">粉絲是否已留手機</option>
-                </select>
-              </div>
-              {node.check.kind === "has_tag" ? (
-                <div>
-                  <label className="label" htmlFor={`${node.id}-tag`}>
-                    標籤名稱
-                  </label>
-                  <input
-                    id={`${node.id}-tag`}
-                    className="field"
-                    maxLength={FLOW_LIMITS.tag}
-                    value={node.check.tag}
-                    onChange={(e) =>
-                      update(node.id, (n) => (n.type === "condition" ? { ...n, check: { kind: "has_tag", tag: e.target.value } } : n))
-                    }
-                  />
-                </div>
-              ) : null}
+                  text={CHECK[node.check.kind]}
+                  options={Object.entries(CHECK).map(([value, label]) => ({ value, label }))}
+                  onPick={(kind) => patch(node, { check: kind === "has_tag" ? { kind, tag: "" } : ({ kind } as typeof node.check) })}
+                />
+              </span>
+              {node.check.kind === "has_tag" ? <input aria-label="標籤名稱" className="field !w-36" maxLength={FLOW_LIMITS.tag} value={node.check.tag} placeholder="標籤名稱" onChange={(e) => patch(node, { check: { kind: "has_tag", tag: e.target.value } })} /> : null}
+              嗎？
+            </p>
+            <div className="flex gap-2">
+              {(["yes", "no"] as const).map((way) => (
+                <button key={way} type="button" className="flow-go" aria-pressed={current === way} onClick={() => go(node.id, way)}>
+                  {way === "yes" ? "是" : "否"}
+                </button>
+              ))}
             </div>
-            {node.check.kind === "is_follower" ? (
-              <p className="hint">
-                Instagram 要粉絲傳過訊息或點過按鈕後才查得到追蹤狀態，所以這一步請放在按鈕之後。Facebook 粉專沒有追蹤狀態可查，一律視為「是」。
-              </p>
-            ) : null}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <TargetSelect
-                    nodes={nodes}
-                id={`${node.id}-yes`}
-                label="是，接著"
-                value={node.yes}
-                nodeId={node.id}
-                onPick={(value) =>
-                  resolveTarget(value, node.id, (target, list) => list.map((n) => (n.id === node.id && n.type === "condition" ? { ...n, yes: target } : n)))
-                }
-              />
-              <TargetSelect
-                    nodes={nodes}
-                id={`${node.id}-no`}
-                label="否，接著"
-                value={node.no}
-                nodeId={node.id}
-                onPick={(value) =>
-                  resolveTarget(value, node.id, (target, list) => list.map((n) => (n.id === node.id && n.type === "condition" ? { ...n, no: target } : n)))
-                }
-              />
-            </div>
-          </>
+            {node.check.kind === "is_follower" ? <p className="chat-note">Instagram 要粉絲傳過訊息或點過按鈕才查得到，請放在按鈕之後。Facebook 粉專查不到，一律當作「是」。</p> : null}
+          </div>
         );
       case "tag":
         return (
-          <>
-            <TagInput
-              label="貼上標籤"
-              value={node.add}
-              max={10}
-              maxLength={FLOW_LIMITS.tag}
-              placeholder="輸入後按 Enter，例如 已領取"
-              onChange={(add) => update(node.id, (n) => (n.type === "tag" ? { ...n, add } : n))}
-            />
-            <TagInput
-              label="拿掉標籤"
-              value={node.remove}
-              max={10}
-              maxLength={FLOW_LIMITS.tag}
-              onChange={(removeTags) => update(node.id, (n) => (n.type === "tag" ? { ...n, remove: removeTags } : n))}
-            />
-            <TargetSelect
-                    nodes={nodes}
-              id={`${node.id}-next`}
-              label="接著"
-              value={node.next}
-              nodeId={node.id}
-              onPick={(value) =>
-                resolveTarget(value, node.id, (target, list) => list.map((n) => (n.id === node.id && n.type === "tag" ? { ...n, next: target } : n)))
-              }
-            />
-          </>
+          <div className="flow-aside">
+            <TagInput label="貼上標籤" value={node.add} max={10} maxLength={FLOW_LIMITS.tag} placeholder="例如 已領取" onChange={(next) => patch(node, { add: next })} />
+            <TagInput label="拿掉標籤" value={node.remove} max={10} maxLength={FLOW_LIMITS.tag} onChange={(next) => patch(node, { remove: next })} />
+          </div>
         );
       case "handoff":
         return (
-          <div>
-            <label className="label" htmlFor={`${node.id}-text`}>
-              先跟粉絲說什麼（可留空）
-            </label>
-            <textarea
-              id={`${node.id}-text`}
-              className="field"
-              rows={2}
-              maxLength={FLOW_LIMITS.text}
-              value={node.text}
-              onChange={(e) => update(node.id, (n) => (n.type === "handoff" ? { ...n, text: e.target.value } : n))}
-            />
-            <p className="hint">之後這位粉絲的訊息不會再自動回覆，會出現在收件匣的「等真人回覆」。</p>
-          </div>
+          <>
+            <BubbleText label="先跟粉絲說什麼（可留空）" max={FLOW_LIMITS.text} value={node.text} placeholder="不說話，直接交給真人" onChange={(text) => patch(node, { text })} />
+            <p className="chat-note">之後不再自動回覆，會出現在收件匣的「等真人回覆」。</p>
+          </>
         );
     }
   };
 
+  /** 粉絲走這條路時說了什麼 */
+  const said = (node: FlowNode, way: Way | null): string | null => {
+    if (node.type === "collect") return FIELD[node.field].answer;
+    if (node.type !== "message" || !way || !hasChoices(node)) return null;
+    if (way === "next") return "（自己打的字）";
+    const item = way[0] === "b" ? node.buttons[Number(way.slice(1))] : node.quickReplies[Number(way.slice(1))];
+    return item.title || "（還沒寫字的選項）";
+  };
+
   return (
     <div>
-      <div className="mb-6 max-w-md">
+      <div className="mb-5 max-w-[30rem]">
         <label className="label" htmlFor="flow-name">
           流程名稱
         </label>
@@ -653,86 +390,90 @@ export function FlowEditor({
       </div>
 
       {warnings.length > 0 ? (
-        <div className="notice notice-warn mb-5">
-          <ul className="list-disc space-y-1 pl-5">
+        <div className="notice notice-warn mb-5 max-w-[30rem]">
+          <ul className="space-y-1">
             {warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>
+          {lost.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {lost.map((node) => (
+                <button key={node.id} type="button" className="btn btn-sm" aria-label={`移除沒接到的第 ${numberOf(node.id)} 步`} onClick={() => change(removeStep(nodes, node.id))}>
+                  移除「{summary(node)}」
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {nodes.length === 0 ? (
-        <p className="panel muted px-5 py-8 text-center">這個流程還沒有任何步驟。從下面選一種步驟開始。</p>
-      ) : (
-        <ol className="space-y-4">
-          {nodes.map((node, index) => (
-            <li key={node.id} className="panel p-4 sm:p-5">
-              <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="bg-ink flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[0.84rem] font-medium text-white" aria-hidden="true">
-                  {index + 1}
-                </span>
-                <h2 className="section-title">
-                  <span className="sr-only">第 {index + 1} 步：</span>
-                  {TYPE_LABEL[node.type]}
-                </h2>
-                {index === 0 ? <span className="status status-on">流程從這裡開始</span> : null}
-                {index > 0 && !referenced.has(node.id) ? <span className="status status-warn">沒有步驟接到這裡</span> : null}
-                <span className="ml-auto flex items-center gap-1">
-                  <button type="button" className="btn btn-sm btn-ghost" disabled={index === 0} onClick={() => move(index, -1)}>
-                    上移
+      <ol ref={list} className="chat-edit" aria-label="對話">
+        {nodes.length === 0 ? (
+          <li className="flex flex-wrap gap-2">
+            {(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => (
+              <button key={type} type="button" className="btn" onClick={() => add(null, type)}>
+                ＋ {TYPE_LABEL[type]}
+              </button>
+            ))}
+          </li>
+        ) : (
+          <li className="flow-link">
+            <Slot
+              label="最前面加一步"
+              value=""
+              text="＋"
+              options={(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => ({ value: type, label: `＋ ${TYPE_LABEL[type]}` }))}
+              onPick={(type) => add(null, type as FlowNode["type"])}
+            />
+          </li>
+        )}
+        {steps.map(({ node, way, target }, index) => {
+          const fan = said(node, way);
+          const number = numberOf(node.id);
+          const last = index === steps.length - 1;
+          return (
+            <li key={node.id} data-step={node.id} className="space-y-[1.1rem]">
+              <div className="chat-turn" role="group" aria-label={`第 ${number} 步：${TYPE_LABEL[node.type]}`}>
+                <div className="flex w-full items-center justify-between">
+                  <span className="chat-note">第 {number} 步</span>
+                  <button type="button" className="canvas-remove" aria-label={`刪除第 ${number} 步`} onClick={() => remove(node.id)}>
+                    ×
                   </button>
-                  <button type="button" className="btn btn-sm btn-ghost" disabled={index === nodes.length - 1} onClick={() => move(index, 1)}>
-                    下移
-                  </button>
-                  <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(node.id)}>
-                    刪除
-                  </button>
-                </span>
+                </div>
+                {renderBody(node, way)}
               </div>
-              <div className="space-y-4">{renderBody(node)}</div>
+              {fan ? (
+                <div className="chat-turn" data-from="fan">
+                  <div className="bubble bubble-in">{fan}</div>
+                </div>
+              ) : null}
+              {way ? (
+                <div className="flow-link">{picker(`第 ${number} 步之後`, node.id, way, !last ? "＋" : target ? `回到第 ${numberOf(target)} 步` : "＋ 接下來")}</div>
+              ) : null}
             </li>
-          ))}
-        </ol>
-      )}
+          );
+        })}
+      </ol>
 
-      <section className="mt-6">
-        <h2 className="label">新增步驟</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {(Object.keys(TYPE_LABEL) as FlowNode["type"][]).map((type) => (
-            <button
-              key={type}
-              type="button"
-              className="choice"
-              onClick={() => addNode(type)}
-            >
-              <span className="block font-medium">{TYPE_LABEL[type]}</span>
-              <span className="muted block text-[0.84rem]">{TYPE_HELP[type]}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <div className="save-bar !justify-start">
+      <div className="save-bar">
         {feedback ? (
           <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
             {feedback.text}
           </p>
         ) : null}
+        {dirty ? <span className="muted text-[0.86rem]">還沒儲存</span> : null}
+        <Link href="/app/simulator" className="btn">
+          試跑
+        </Link>
         <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
           {pending ? "處理中…" : "儲存流程"}
         </button>
-        {dirty ? <span className="muted text-[0.86rem]">有尚未儲存的變更</span> : null}
-        <Link href="/app/simulator" className="btn">
-          到模擬測試試跑
-        </Link>
       </div>
-      <p className="faint text-[0.84rem]">
-        {usedBy.campaigns + usedBy.dmRules === 0
-          ? "目前沒有活動或私訊規則使用這個流程。"
-          : `目前有 ${usedBy.campaigns} 組留言回覆、${usedBy.dmRules} 個私訊規則使用這個流程，儲存後立即生效。`}
+      <p className="faint mt-3 text-[0.84rem]">
+        {usedBy.campaigns + usedBy.dmRules === 0 ? "還沒有留言回覆或私訊規則用到它。" : `有 ${usedBy.campaigns} 組留言回覆、${usedBy.dmRules} 條私訊規則在用，儲存後馬上生效。`}
       </p>
-      <button type="button" className="btn btn-danger" disabled={pending} onClick={removeFlow}>
+      <button type="button" className="btn btn-ghost btn-sm btn-danger mt-2" disabled={pending} onClick={removeFlow}>
         刪除流程
       </button>
     </div>

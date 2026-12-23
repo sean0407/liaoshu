@@ -1,4 +1,5 @@
-import { tagArrayLiteral } from "../contact-list";
+import { t } from "@/i18n/app";
+import { contactName, tagArrayLiteral } from "../contact-list";
 import type { Db } from "../db/client";
 
 // 後台的活動列表與粉絲名單查詢。用登入者自己的連線，受 RLS 限制。
@@ -95,6 +96,32 @@ export async function listFans(db: Db, workspaceId: string, { page, ...filters }
   }
   if (error) throw new Error(`無法讀取粉絲名單：${error.message}`);
   return { rows: data, total: count ?? 0 };
+}
+
+export type FreshFan = { id: string; name: string; tags: string[]; pageId: string | null; source: string | null; title: string | null; contactId: string | null };
+
+/** 這段時間新加入、現在還能聯絡的粉絲，新的在前 */
+export async function freshFans(db: Db, workspaceId: string, since: string, limit: number): Promise<FreshFan[]> {
+  const { data, error } = await db
+    .from("people")
+    .select("id, display_name, tags, source, source_page_id, contact_points!inner (kind, value), contacts (id, username, display_name, external_user_id), page:activity_pages (title)")
+    .eq("workspace_id", workspaceId)
+    .gte("first_reachable_at", since)
+    .not("contact_points.verified_at", "is", null)
+    .is("contact_points.opted_out_at", null)
+    .order("first_reachable_at", { ascending: false })
+    .order("id")
+    .limit(limit);
+  if (error) throw new Error(`無法讀取新粉絲：${error.message}`);
+  return data.map(({ contact_points, contacts, page, ...fan }) => ({
+    id: fan.id,
+    name: fan.display_name || contact_points.find((c) => c.kind === "email")?.value || (contacts[0] ? contactName(contacts[0]) : t.inbox.someone),
+    tags: fan.tags,
+    pageId: fan.source_page_id,
+    source: fan.source_page_id ? null : fan.source,
+    title: page?.title ?? null,
+    contactId: contacts[0]?.id ?? null,
+  }));
 }
 
 /** 粉絲身上有的標籤，給篩選用。看最近更新的 1,000 位。 */

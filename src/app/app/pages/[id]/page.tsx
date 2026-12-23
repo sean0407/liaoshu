@@ -16,13 +16,8 @@ import { officialUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: t.editor.editTitle };
 
-/** 上線過的抽獎活動才有開獎區 */
-async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: { id: string; slug: string; ends_at: string | null }; winners: number }) {
-  const ctx = await requireContext();
-  const data = await loadDraws(ctx.db, workspaceId, row.id).catch((err: Error) => {
-    console.error("[pages]", err.message);
-    return null;
-  });
+/** 上線過的抽獎活動才有開獎區。data：null 是讀不到 */
+function Draw({ data, row, winners }: { data: Awaited<ReturnType<typeof loadDraws>> | null; row: { id: string; slug: string; ends_at: string | null }; winners: number }) {
   if (!data) {
     return (
       <p role="alert" className="notice notice-error mb-6">
@@ -47,7 +42,16 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
   }
   if (!row) notFound();
   const content = pageContentSchema.parse(row.content);
-  const { data: line } = await ctx.db.from("channels").select("id, name, status").eq("workspace_id", ctx.workspace.id).eq("platform", "line").eq("mode", "live").order("created_at");
+  const raffle = content.kind === "draw" && row.status !== "draft";
+  const [{ data: line }, draws] = await Promise.all([
+    ctx.db.from("channels").select("id, name, status").eq("workspace_id", ctx.workspace.id).eq("platform", "line").eq("mode", "live").order("created_at"),
+    raffle
+      ? loadDraws(ctx.db, ctx.workspace.id, row.id).catch((err: Error) => {
+          console.error("[pages]", err.message);
+          return null;
+        })
+      : null,
+  ]);
   return (
     <>
       <header className="mb-6">
@@ -61,11 +65,12 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
           {t.editor.blocked}
         </p>
       ) : null}
-      {content.kind === "draw" && row.status !== "draft" ? <Draw workspaceId={ctx.workspace.id} row={row} winners={content.winners} /> : null}
+      {raffle ? <Draw data={draws} row={row} winners={content.winners} /> : null}
       <PageEditor
         key={row.id}
         fresh={done === "made"}
         blocked={row.blocked_at !== null}
+        drawn={(draws?.draws.length ?? 0) > 0}
         initial={{
           id: row.id,
           status: row.status as "draft" | "live" | "paused",

@@ -22,11 +22,17 @@ for (const [name, width] of [["320", 320], ["375", 375], ["desktop", 1200]] as c
 
     // 選「先擬草稿」
     await page.goto("/app/dm", { waitUntil: "networkidle" });
-    await page.getByRole("radio", { name: /先擬草稿/ }).first().check();
-    await page.getByRole("textbox", { name: /商家資料/ }).first().fill("每天 10:00 開門");
-    await page.getByRole("button", { name: /儲存/ }).last().click();
+    await page.getByRole("radio", { name: /先擬草稿/ }).check();
+    await page.getByRole("textbox", { name: "商家資料" }).fill("每天 10:00 開門");
+    await page.getByRole("button", { name: /^儲存 AI 設定/ }).click();
     await expect(page.getByText(/已儲存|已更新/).first()).toBeVisible();
     await shot("settings");
+
+    // 問一句試試看：說要找真人時不用 AI 也知道結果
+    await page.getByLabel("扮粉絲問一句").fill("我要找真人客服");
+    await page.getByRole("button", { name: "問", exact: true }).click();
+    await expect(page.getByText(/會告訴粉絲已經通知真人/)).toBeVisible();
+    await shot("try");
 
     const ask = (text: string, user: string) =>
       sql(async (db) => {
@@ -68,6 +74,7 @@ for (const [name, width] of [["320", 320], ["375", 375], ["desktop", 1200]] as c
 
     // 確認過的回答看得到、刪得掉
     await page.goto("/app/dm", { waitUntil: "networkidle" });
+    await page.getByText("你確認過的 1 則回答").click();
     await expect(page.getByText("我們每天早上 10 點開門，歡迎來玩！")).toBeVisible();
     await shot("learned");
     page.on("dialog", (dialog) => dialog.accept());

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { tryAiAction } from "@/app/actions/ai";
 import { fromTemplateAction, makePageAction, rewriteTextAction } from "@/app/actions/page-ai";
 import { savePageAction, setPageStatusAction } from "@/app/actions/pages";
 import { t } from "@/i18n/app";
@@ -331,6 +332,15 @@ describe("範本填空", () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it("清單裡的身分配自己寫的禮物：內容是那個身分的，禮物連結也存進去；抽獎不存連結", async () => {
+    const url = "https://example.test/gift";
+    const quiz = await load((await fromTemplateAction({ who: "skin", kind: "quiz", topic: "", gift: "自製小卡", giftUrl: url })).id!);
+    expect(quiz).toMatchObject({ title: "你的肌膚今天想要什麼", content: { giftName: "自製小卡", giftUrl: url, theme: "berry" } });
+    const draw = await load((await fromTemplateAction({ who: "fit", kind: "draw", topic: "", gift: "彈力帶組", giftUrl: url })).id!);
+    expect(draw.content).toMatchObject({ giftUrl: "", winners: 3 });
+    expect(draw.ends_at).toBeTruthy();
+  });
+
   it("兩格都空就用範例；最長的字也不會超過限制", () => {
     for (const kind of PAGE_KINDS) {
       expect(fillTemplate(kind, { topic: " ", gift: "" }, "小安").content).toEqual(sample(kind, "小安").content);
@@ -382,5 +392,52 @@ describe("點哪句改哪句", () => {
     for (const key of ["giftUrl", "questions.7.prompt", "kind"]) expect((await rewriteTextAction({ key, ask: "改", page })).error).toBe(t.editor.askErrors.failed);
     expect((await rewriteTextAction({ key: "title", ask: "  ", page })).error).toBe(t.editor.askErrors.empty);
     expect(fake.requests).toHaveLength(calls);
+  });
+});
+
+describe("扮粉絲問一句", () => {
+  const knowledge = "運費：滿 1,000 元免運，未滿收 80 元";
+  const reply = (patch: object) => () => ({ json: { topic: "general", sources: [knowledge], complete: true, wants_human: false, reply: "滿 1,000 元就免運喔！", ...patch } });
+  const channelOf = (who: Tenant) => sql(async (db) => (await db.query<{ id: string }>("insert into public.channels (workspace_id, platform, mode, external_id, name) values ($1, 'instagram', 'simulated', 'sim_' || gen_random_uuid(), '試問') returning id", [who.workspaceId])).rows[0].id);
+  const ask = (channelId: string, question = "滿多少免運？", patch = {}) => tryAiAction({ channelId, question, persona: "", knowledge, handoff: [], ...patch });
+
+  it("用還沒存的商家資料回答，並用和真的私訊同一套標準說會不會自動送出", async () => {
+    const id = await channelOf(a);
+    answer = reply({});
+    expect(await ask(id)).toEqual({ answer: "滿 1,000 元就免運喔！", verdict: "auto" });
+    expect(JSON.stringify(fake.requests[0])).toContain("未滿收 80 元");
+    answer = reply({ reply: "滿 500 元就免運喔！" });
+    expect(await ask(id)).toMatchObject({ verdict: "unsure" });
+    answer = reply({});
+    expect(await ask(id, "我想退款，滿多少免運？")).toMatchObject({ verdict: "sensitive" });
+    answer = reply({ topic: "closing", reply: "" });
+    expect(await ask(id, "謝謝")).toEqual({ answer: "", verdict: "closing" });
+    // 沒有真的寫進設定，也沒有留下對話
+    const { data } = await admin.from("channels").select("ai_knowledge, messages (id)").eq("id", id).single();
+    expect(data).toEqual({ ai_knowledge: "", messages: [] });
+  });
+
+  it("找真人與轉真人關鍵字不用問 AI；別人的帳號問不了", async () => {
+    const id = await channelOf(a);
+    expect(await ask(id, "我要找真人客服")).toEqual({ answer: "", verdict: "human" });
+    expect(await ask(id, "想問團購", { handoff: ["團購"] })).toEqual({ answer: "", verdict: "human" });
+    expect(await ask(await channelOf(b))).toEqual({ error: t.ai.try.failed });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("算在每月試問次數裡，不佔方案額度；用完、沒開通、AI 忙線都說得清楚，忙線不扣次數", async () => {
+    const id = await channelOf(a);
+    const used = async () => (await getMonthlyUsage(admin, a.workspaceId)) as { aiLive: number; aiSimulated: number };
+    const before = await used();
+    answer = reply({});
+    await ask(id);
+    expect(await used()).toEqual({ ...before, aiSimulated: before.aiSimulated + 1 });
+    answer = () => ({ status: 529 }) as never;
+    expect(await ask(id)).toEqual({ error: t.ai.try.failed });
+    expect(await used()).toEqual({ ...before, aiSimulated: before.aiSimulated + 1 });
+    await sql((db) => db.query("update public.usage_counters set count = 50 where workspace_id = $1 and kind = 'ai_simulated' and month = $2", [a.workspaceId, month.value]));
+    expect(await ask(id)).toEqual({ error: t.ai.try.usedUp(50) });
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect(await ask(id)).toEqual({ error: t.ai.try.off });
   });
 });

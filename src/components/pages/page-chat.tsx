@@ -16,7 +16,7 @@ import { useReady } from "@/lib/use-ready";
 // 粉絲看到的活動頁：整頁就是一段對話。主辦人在左邊說話，粉絲的回答在右邊。
 // 編輯器的預覽用同一個元件，差別只在不會真的送出。
 
-export type PreviewGift = { thanks: string; giftUrl: string };
+export type PreviewGift = { thanks: string; giftUrl: string; /** 示範時走到最後一步 */ onDone?: (picks: number[]) => void };
 
 export function FanShell({
   theme,
@@ -198,6 +198,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
     setError(null);
     if (preview) {
       setSentTo(email || text.emailPlaceholder);
+      preview.onDone?.(answered);
       return;
     }
     startTransition(async () => {
@@ -211,7 +212,11 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
 
   function openLine() {
     setError(null);
-    if (preview) return setInvite("preview");
+    if (preview) {
+      setInvite("preview");
+      preview.onDone?.(answered);
+      return;
+    }
     startTransition(async () => {
       const result = await takeProof(scope)
         .then((proof) => startLineEntryAction({ slug: page.slug, revision: page.revision, picks: answered, from: from?.ref, proof }))

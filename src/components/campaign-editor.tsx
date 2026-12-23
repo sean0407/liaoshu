@@ -3,7 +3,7 @@
 import { DEFAULT_REPLY, promisesDm } from "@/lib/reply-promise";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { deleteCampaignAction, saveCampaignAction, setCampaignStatusAction, type CampaignInput } from "@/app/actions/campaigns";
 import { fillVariables } from "@/lib/flow/runner";
 import type { FlowDefinition } from "@/lib/flow/types";
@@ -11,9 +11,11 @@ import type { PageLocale } from "@/lib/pages/types";
 import { fanText } from "@/i18n/fan";
 import { platformLabel } from "./page";
 import { PostPicker } from "./post-picker";
+import { BubbleText } from "./chat-edit";
+import { Slot } from "./slot";
 import { TagInput } from "./tag-input";
 
-// 留言回覆編輯器：左邊照「有人留言 → 公開回覆 → 私訊」的順序設定，右邊即時預覽粉絲會看到的對話。
+// 留言回覆編輯器：一段對話就是編輯器。有人留言、公開回覆、私訊，都在粉絲會看到的位置直接改。
 
 export type EditorChannel = { id: string; name: string; platform: string; mode: string };
 export type EditorPage = { id: string; title: string; locale: PageLocale; open: boolean };
@@ -41,10 +43,10 @@ export type CampaignDraft = {
 };
 
 const MATCH_LABEL: Record<CampaignDraft["matchMode"], string> = {
-  contains_any: "留言包含任一個關鍵字",
-  contains_all: "留言包含全部關鍵字",
-  exact: "留言和關鍵字完全相同",
-  any: "任何留言都觸發",
+  contains_any: "含有任一個字",
+  contains_all: "每個字都有",
+  exact: "剛好只留這個字",
+  any: "留什麼都可以",
 };
 
 /** ISO 時間 ↔ datetime-local 欄位用的本地時間字串 */
@@ -55,19 +57,6 @@ function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 const fromLocalInput = (value: string): string | null => (value ? new Date(value).toISOString() : null);
-
-function Step({ index, title, last, children }: { index: number; title: string; last?: boolean; children: ReactNode }) {
-  return (
-    <section className="relative pl-11">
-      {!last ? <span className="bg-line absolute top-9 bottom-0 left-[0.95rem] w-px" aria-hidden="true" /> : null}
-      <span className="bg-ink absolute top-0 left-0 flex h-8 w-8 items-center justify-center rounded-full text-[0.9rem] font-medium text-white" aria-hidden="true">
-        {index}
-      </span>
-      <h2 className="section-title pt-1">{title}</h2>
-      <div className="space-y-4 pt-3 pb-8">{children}</div>
-    </section>
-  );
-}
 
 export function CampaignEditor({
   initial,
@@ -125,10 +114,15 @@ export function CampaignEditor({
     return null;
   }, [flow, page, draft.dmText, dmDefault]);
 
+  /** 沒取名字就用條件當名字，之後在清單裡認得出來 */
+  const autoName = draft.matchMode === "any" ? "任何留言" : draft.keywords.length > 0 ? `留言「${draft.keywords[0]}」` : "留言回覆";
+  const reply = (index: number, value: string) => set("publicReplies", draft.publicReplies.map((r, i) => (i === index ? value : r)));
+  const defaultReply = draft.pageId || draft.flowId ? DEFAULT_REPLY.withDm : DEFAULT_REPLY.withoutDm;
+
   const toInput = (): CampaignInput => ({
     id: draft.id ?? created.current,
     channelId: draft.channelId,
-    name: draft.name,
+    name: draft.name.trim() || autoName,
     postScope: draft.postScope,
     postIds: postIdsText.split(/[\n,]/).map((s) => s.trim()).filter(Boolean),
     matchMode: draft.matchMode,
@@ -199,407 +193,249 @@ export function CampaignEditor({
     });
   };
 
-  const sampleKeyword = draft.matchMode === "any" ? null : (draft.keywords[0] ?? null);
-  const sampleReply = draft.publicReplies.find((r) => r.trim()) ?? null;
   const sampleUser = { username: "amy_lin", display_name: null };
+  const accountName = (c: EditorChannel) => `${c.name}（${platformLabel(c.platform)}${c.mode === "simulated" ? "・模擬" : ""}）`;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:gap-12">
       <div className="min-w-0">
-        <div className="mb-7 grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="campaign-name">
-              名稱（只有你看得到）
-            </label>
-            <input
-              id="campaign-name"
-              className="field"
-              value={draft.name}
-              maxLength={120}
-              placeholder="例如：雙 12 團購 +1"
-              onChange={(e) => set("name", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="campaign-channel">
-              社群帳號
-            </label>
-            <select id="campaign-channel" className="field" value={draft.channelId} onChange={(e) => {
-                set("channelId", e.target.value);
-                // 貼文 ID 是那個帳號的，換帳號就對不上了
-                setPostIdsText("");
-              }}>
-              {channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}（{platformLabel(c.platform)}
-                  {c.mode === "simulated" ? "・模擬" : ""}）
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <Step index={1} title="有人在貼文留言">
-          <fieldset>
-            <legend className="label">哪些貼文</legend>
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {(["all", "specific"] as const).map((scope) => (
-                <label key={scope} className="flex items-center gap-2">
-                  <input type="radio" name="post-scope" checked={draft.postScope === scope} onChange={() => set("postScope", scope)} />
-                  {scope === "all" ? "這個帳號的全部貼文" : "指定貼文"}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {draft.postScope === "specific" ? (
+        <p className="sentence-sm">
+          在
+          <Slot
+            label="社群帳號"
+            value={draft.channelId}
+            text={channel ? channel.name : "選一個帳號"}
+            options={channels.map((c) => ({ value: c.id, label: accountName(c) }))}
+            onPick={(value) => {
+              if (value === draft.channelId) return;
+              set("channelId", value);
+              // 貼文 ID 是那個帳號的，換帳號就對不上了
+              setPostIdsText("");
+            }}
+          />
+          的
+          <Slot
+            label="哪些貼文"
+            value={draft.postScope}
+            text={draft.postScope === "all" ? "全部貼文" : "指定貼文"}
+            options={[
+              { value: "all", label: "全部貼文" },
+              { value: "specific", label: "指定貼文" },
+            ]}
+            onPick={(value) => set("postScope", value as CampaignDraft["postScope"])}
+          />
+          留言，
+          <Slot
+            label="觸發條件"
+            value={draft.matchMode}
+            text={MATCH_LABEL[draft.matchMode]}
+            options={(Object.keys(MATCH_LABEL) as CampaignDraft["matchMode"][]).map((mode) => ({ value: mode, label: MATCH_LABEL[mode] }))}
+            onPick={(value) => set("matchMode", value as CampaignDraft["matchMode"])}
+          />
+          就回。
+        </p>
+        {draft.postScope === "specific" ? (
+          <div className="mt-4">
             <PostPicker channelId={draft.channelId} value={postIdsText} onChange={setPostIdsText} />
-          ) : null}
-
-          <div>
-            <label className="label" htmlFor="match-mode">
-              觸發條件
-            </label>
-            <select
-              id="match-mode"
-              className="field"
-              value={draft.matchMode}
-              onChange={(e) => set("matchMode", e.target.value as CampaignDraft["matchMode"])}
-            >
-              {(Object.keys(MATCH_LABEL) as CampaignDraft["matchMode"][]).map((mode) => (
-                <option key={mode} value={mode}>
-                  {MATCH_LABEL[mode]}
-                </option>
-              ))}
-            </select>
           </div>
-          {draft.matchMode !== "any" ? (
-            <TagInput
-              label="關鍵字"
-              variant="keyword"
-              value={draft.keywords}
-              onChange={(v) => set("keywords", v)}
-              placeholder="輸入後按 Enter，例如 +1"
-              hint="不分大小寫與全形半形，「＋１」「+1」視為相同。"
-            />
-          ) : null}
+        ) : null}
 
-          <details className="disclosure">
-            <summary>進階條件</summary>
-            <div className="space-y-4 pt-1">
-              <TagInput
-                label="排除關鍵字"
-                value={draft.excludeKeywords}
-                onChange={(v) => set("excludeKeywords", v)}
-                placeholder="留言含有這些字就不觸發，例如 取消"
-              />
-              <div>
-                <label className="label" htmlFor="min-mentions">
-                  至少標註幾位朋友
-                </label>
-                <select
-                  id="min-mentions"
-                  className="field max-w-[12rem]"
-                  value={draft.minMentions}
-                  onChange={(e) => set("minMentions", Number(e.target.value))}
-                >
-                  {[0, 1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
-                      {n === 0 ? "不限制" : `${n} 位`}
-                    </option>
-                  ))}
-                </select>
-                {draft.minMentions > 0 ? <p className="hint">Facebook 不允許把「標註朋友」當成抽獎的參加條件，Instagram 也不允許鼓勵大家標註沒有出現在照片裡的人。</p> : null}
+        <div className="chat-edit mt-5">
+          <div className="chat-turn" data-from="fan">
+            <p className="chat-note">粉絲留言</p>
+            {draft.matchMode === "any" ? (
+              <div className="bubble bubble-comment">看起來好棒！</div>
+            ) : (
+              <div className="bubble bubble-comment w-[85%]">
+                <TagInput bare label="關鍵字" variant="keyword" value={draft.keywords} onChange={(v) => set("keywords", v)} placeholder="打關鍵字，例如 +1" />
               </div>
-              <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-1" checked={draft.oncePerUser} onChange={(e) => set("oncePerUser", e.target.checked)} />
-                <span>
-                  同一個人在同一篇貼文只觸發一次
-                  <span className="muted block text-[0.84rem]">關掉後，同一個人每留一則言都會再收到一次回覆。</span>
-                </span>
-              </label>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <label className="label" htmlFor="starts-at">
-                    開始時間
-                  </label>
-                  <input
-                    id="starts-at"
-                    type="datetime-local"
-                    className="field"
-                    value={toLocalInput(draft.startsAt)}
-                    onChange={(e) => set("startsAt", fromLocalInput(e.target.value))}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label className="label" htmlFor="ends-at">
-                    結束時間
-                  </label>
-                  <input
-                    id="ends-at"
-                    type="datetime-local"
-                    className="field"
-                    value={toLocalInput(draft.endsAt)}
-                    onChange={(e) => set("endsAt", fromLocalInput(e.target.value))}
-                  />
-                </div>
-              </div>
-              <p className="hint">時間留空代表啟用後一直有效。</p>
-            </div>
-          </details>
-        </Step>
+            )}
+          </div>
 
-        <Step index={2} title="公開回覆這則留言">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={draft.publicReplyEnabled} onChange={(e) => set("publicReplyEnabled", e.target.checked)} />
-            在留言底下公開回覆
-          </label>
-          {draft.publicReplyEnabled ? (
-            <div className="space-y-2">
-              {draft.publicReplies.map((reply, index) => (
-                <div key={index} className="flex items-start gap-2">
-                  <label className="sr-only" htmlFor={`reply-${index}`}>
-                    公開回覆 {index + 1}
-                  </label>
-                  <textarea
-                    id={`reply-${index}`}
-                    className="field"
-                    rows={2}
-                    maxLength={300}
-                    value={reply}
-                    placeholder={draft.pageId || draft.flowId ? `例如：${DEFAULT_REPLY.withDm}` : `例如：${DEFAULT_REPLY.withoutDm}`}
-                    onChange={(e) => set("publicReplies", draft.publicReplies.map((r, i) => (i === index ? e.target.value : r)))}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    aria-label={`移除公開回覆 ${index + 1}`}
-                    onClick={() => set("publicReplies", draft.publicReplies.filter((_, i) => i !== index))}
-                  >
-                    移除
+          <div className="chat-turn">
+            {draft.publicReplyEnabled ? (
+              <>
+                <p className="chat-note">公開回覆{draft.publicReplies.length > 1 ? `，${draft.publicReplies.length} 句隨機挑一句` : ""}</p>
+                {draft.publicReplies.map((value, index) => (
+                  <div key={index} className="flex w-full items-start justify-end gap-1">
+                    {draft.publicReplies.length > 1 ? (
+                      <button type="button" className="canvas-remove" aria-label={`移除公開回覆 ${index + 1}`} onClick={() => set("publicReplies", draft.publicReplies.filter((_, i) => i !== index))}>
+                        ×
+                      </button>
+                    ) : null}
+                    <BubbleText label={`公開回覆 ${index + 1}`} tone="comment" names max={300} value={value} placeholder={defaultReply} onChange={(v) => reply(index, v)} />
+                  </div>
+                ))}
+                <div className="flex flex-wrap justify-end gap-x-1">
+                  {draft.publicReplies.length < 10 ? (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => set("publicReplies", [...draft.publicReplies, ""])}>
+                      ＋ 換句話說
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => set("publicReplyEnabled", false)}>
+                    不公開回覆
                   </button>
                 </div>
-              ))}
-              {draft.publicReplies.length < 10 ? (
-                <button type="button" className="btn btn-sm" onClick={() => set("publicReplies", [...draft.publicReplies, ""])}>
-                  新增一則回覆
-                </button>
-              ) : null}
-              <p className="hint">
-                多寫幾則，每次會隨機挑一則，看起來比較自然。可以用 {"{{name}}"} 帶入粉絲名稱。
-              </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="chat-empty"
+                onClick={() => setDraft((d) => ({ ...d, publicReplyEnabled: true, publicReplies: d.publicReplies.length > 0 ? d.publicReplies : [defaultReply] }))}
+              >
+                ＋ 公開回覆這則留言
+              </button>
+            )}
+          </div>
+
+          <div className="chat-turn">
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+              <span className="chat-note">私訊</span>
+              <span className="canvas-chip">
+                <Slot
+                  label="私訊送什麼"
+                  value={draft.pageId ?? draft.flowId ?? ""}
+                  text={page ? page.title : flow ? flow.name : "不送私訊"}
+                  options={[
+                    ...pages.map((p) => ({ value: p.id, label: `活動：${p.title}${p.open ? "" : "（沒有上線）"}` })),
+                    ...flows.map((f) => ({ value: f.id, label: `流程：${f.name}` })),
+                    { value: "", label: "不送私訊" },
+                  ]}
+                  onPick={(value) => sendDm({ pageId: pages.some((p) => p.id === value) ? value : null, flowId: flows.some((f) => f.id === value) ? value : null })}
+                />
+              </span>
             </div>
-          ) : null}
-        </Step>
-
-        <Step index={3} title="私訊給留言的人" last>
-          <fieldset className="space-y-2">
-            <legend className="sr-only">私訊內容</legend>
-            <label className="flex items-start gap-2">
-              <input
-                type="radio"
-                name="dm-kind"
-                className="mt-1"
-                checked={Boolean(draft.pageId)}
-                disabled={pages.length === 0}
-                onChange={() => sendDm({ pageId: (pages.find((p) => p.open) ?? pages[0]).id, flowId: null })}
-              />
-              <span>
-                活動頁
-                <span className="muted block text-[0.84rem]">粉絲點開、留下信箱後會進到粉絲名單，並和這個帳號接在一起。</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                type="radio"
-                name="dm-kind"
-                className="mt-1"
-                checked={Boolean(draft.flowId)}
-                disabled={flows.length === 0}
-                onChange={() => sendDm({ flowId: flows[0].id, pageId: null })}
-              />
-              <span>
-                私訊流程
-                <span className="muted block text-[0.84rem]">在私訊裡用按鈕一步一步互動。</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input type="radio" name="dm-kind" className="mt-1" checked={!draft.pageId && !draft.flowId} onChange={() => sendDm({ flowId: null, pageId: null })} />
-              不送私訊
-            </label>
-          </fieldset>
-          {falsePromise ? <p className="notice notice-warn">第 2 步的回覆說已經私訊了，但這裡沒有設定私訊，粉絲會收不到。選一種私訊，或改掉那句回覆。</p> : null}
-          {pages.length === 0 || flows.length === 0 ? (
-            <p className="hint">
-              {pages.length === 0 ? (
-                <Link href="/app/pages/new" className="font-medium text-jade-deep underline underline-offset-2">
-                  還沒有活動，先做一個
+            {page ? (
+              <>
+                <BubbleText label="私訊文字" names max={500} value={draft.dmText} placeholder={dmDefault} onChange={(v) => set("dmText", v)} />
+                <Link href={`/app/pages/${page.id}`} className="bubble-button !w-[85%]" title="編輯這個活動">
+                  {fanText(page.locale).dm.button}
                 </Link>
-              ) : null}
-              {pages.length === 0 && flows.length === 0 ? "　" : null}
-              {flows.length === 0 ? (
-                <Link href="/app/flows" className="font-medium text-jade-deep underline underline-offset-2">
-                  還沒有私訊流程，先建立一個
-                </Link>
-              ) : null}
-            </p>
-          ) : null}
-
-          {draft.pageId ? (
-            <>
-              <div>
-                <label className="label" htmlFor="page">
-                  哪個活動
-                </label>
-                <select id="page" className="field" value={draft.pageId} onChange={(e) => set("pageId", e.target.value)}>
-                  {pages.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title}
-                      {p.open ? "" : "（沒有上線）"}
-                    </option>
-                  ))}
-                </select>
-                {page && !page.open ? <p className="notice notice-warn mt-2">這個活動沒有上線或已經截止。活動沒開的時候，留言不會回覆。</p> : null}
-                <p className="hint">
-                  <Link href={`/app/pages/${draft.pageId}`} className="font-medium text-jade-deep underline underline-offset-2">
-                    編輯這個活動
+              </>
+            ) : null}
+            {flow && firstMessage ? (
+              <>
+                <div className="bubble bubble-out">{fillVariables(firstMessage.text, sampleUser) || firstMessage.text}</div>
+                {[...firstMessage.buttons, ...firstMessage.chips].map((title, i) => (
+                  <span key={i} className="bubble-button !w-[85%]">
+                    {title}
+                  </span>
+                ))}
+              </>
+            ) : null}
+            {flow ? (
+              <Link href={`/app/flows/${flow.id}`} className="py-2 font-medium text-jade-deep underline underline-offset-2">
+                {firstMessage ? "編輯這個流程" : "這個流程還沒有第一則訊息，去寫"}
+              </Link>
+            ) : null}
+            {!page && !flow && (pages.length === 0 || flows.length === 0) ? (
+              <p className="flex flex-wrap justify-end gap-x-4">
+                {pages.length === 0 ? (
+                  <Link href="/app/pages/new" className="py-2 font-medium text-jade-deep underline underline-offset-2">
+                    先做一個活動來送
                   </Link>
-                </p>
-              </div>
-              <div>
-                <label className="label" htmlFor="dm-text">
-                  私訊文字
-                </label>
-                <textarea id="dm-text" className="field" rows={3} maxLength={500} value={draft.dmText} placeholder={dmDefault} onChange={(e) => set("dmText", e.target.value)} />
-                <p className="hint">留空就用上面的預設文字。活動的連結會自動附在後面。</p>
-              </div>
-            </>
-          ) : null}
+                ) : null}
+                {flows.length === 0 ? (
+                  <Link href="/app/flows" className="py-2 font-medium text-jade-deep underline underline-offset-2">
+                    先寫一段私訊流程
+                  </Link>
+                ) : null}
+              </p>
+            ) : null}
+          </div>
+          {flow ? <p className="chat-note">平台規定留言後只能先送一則私訊，粉絲點按鈕或回話才會接下去。</p> : null}
+          {falsePromise ? <p className="notice notice-warn">公開回覆說已經私訊了，但這裡沒有設定私訊，粉絲會收不到。選一個要送的，或改掉那句回覆。</p> : null}
+          {page && !page.open ? <p className="notice notice-warn">這個活動沒有上線或已經截止。活動沒開的時候，留言不會回覆。</p> : null}
+        </div>
+      </div>
 
-          {draft.flowId ? (
+      <div className="min-w-0 max-w-md space-y-5 lg:pt-2">
+        <div>
+          <label className="label" htmlFor="campaign-name">
+            名稱（只有你看得到）
+          </label>
+          <input id="campaign-name" className="field" value={draft.name} maxLength={120} placeholder={autoName} onChange={(e) => set("name", e.target.value)} />
+        </div>
+        <details className="more">
+          <summary>更多條件</summary>
+          <div className="mt-4 space-y-4">
+            <TagInput label="有這些字就不回" value={draft.excludeKeywords} onChange={(v) => set("excludeKeywords", v)} placeholder="例如 取消" />
             <div>
-              <label className="label" htmlFor="flow">
-                哪個流程
+              <label className="label" htmlFor="min-mentions">
+                至少標註幾位朋友
               </label>
-              <select id="flow" className="field" value={draft.flowId} onChange={(e) => set("flowId", e.target.value)}>
-                {flows.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
+              <select id="min-mentions" className="field max-w-[12rem]" value={draft.minMentions} onChange={(e) => set("minMentions", Number(e.target.value))}>
+                {[0, 1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? "不限制" : `${n} 位`}
                   </option>
                 ))}
               </select>
-              <p className="hint">
-                平台規定留言後只能先送一則私訊，粉絲點按鈕或回覆後才會繼續後面的步驟。
-                {flow ? (
-                  <>
-                    {" "}
-                    <Link href={`/app/flows/${flow.id}`} className="font-medium text-jade-deep underline underline-offset-2">
-                      編輯這個流程
-                    </Link>
-                  </>
-                ) : null}
-              </p>
+              {draft.minMentions > 0 ? <p className="hint">Facebook 不允許把「標註朋友」當成抽獎的參加條件，Instagram 也不允許鼓勵大家標註沒有出現在照片裡的人。</p> : null}
             </div>
-          ) : null}
-        </Step>
-
-        <div className="save-bar !justify-start">
-          {feedback ? (
-            <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
-              {feedback.text}
-            </p>
-          ) : null}
-          {draft.status === "active" ? (
-            <>
-              <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(false)}>
-                {pending ? "處理中…" : "儲存變更"}
-              </button>
-              <button type="button" className="btn" disabled={pending} onClick={pause}>
-                暫停
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(true)}>
-                {pending ? "處理中…" : "儲存並啟用"}
-              </button>
-              <button type="button" className="btn" disabled={pending} onClick={() => save(false)}>
-                只儲存，先不啟用
-              </button>
-            </>
-          )}
-        </div>
-        {draft.id ? (
-          <button type="button" className="btn btn-ghost btn-sm btn-danger mt-6" disabled={pending} onClick={remove}>
-            刪除這組回覆
-          </button>
-        ) : null}
-      </div>
-
-      <aside className="lg:sticky lg:top-8 lg:self-start">
-        <p className="label">粉絲會看到的樣子</p>
-        <div className="panel space-y-3 p-4">
-          <p className="faint text-[0.78rem]">
-            {channel ? `${channel.name}・${platformLabel(channel.platform)}` : "尚未選擇帳號"}
-            {draft.postScope === "specific" ? "・指定貼文" : "・全部貼文"}
-          </p>
-          <div className="flex flex-col items-start">
-            <p className="faint mb-0.5 text-[0.76rem]">amy_lin 留言</p>
-            <div className="bubble bubble-comment">
-              {sampleKeyword ? (
-                <>
-                  <span className="keyword">{sampleKeyword}</span> 想要！
-                </>
-              ) : (
-                "看起來好棒！"
-              )}
+            <label className="flex items-start gap-2 py-2">
+              <input type="checkbox" className="mt-1" checked={draft.oncePerUser} onChange={(e) => set("oncePerUser", e.target.checked)} />
+              <span>同一個人在同一篇貼文只回一次</span>
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <label className="label" htmlFor="starts-at">
+                  開始時間（可不填）
+                </label>
+                <input id="starts-at" type="datetime-local" className="field" value={toLocalInput(draft.startsAt)} onChange={(e) => set("startsAt", fromLocalInput(e.target.value))} />
+              </div>
+              <div className="min-w-0">
+                <label className="label" htmlFor="ends-at">
+                  結束時間（可不填）
+                </label>
+                <input id="ends-at" type="datetime-local" className="field" value={toLocalInput(draft.endsAt)} onChange={(e) => set("endsAt", fromLocalInput(e.target.value))} />
+              </div>
             </div>
+            {draft.id ? (
+              <button type="button" className="btn btn-ghost btn-sm btn-danger" disabled={pending} onClick={remove}>
+                刪除這組回覆
+              </button>
+            ) : null}
           </div>
-          {draft.publicReplyEnabled && sampleReply ? (
-            <div className="flex flex-col items-end">
-              <p className="faint mb-0.5 text-[0.76rem]">公開回覆留言</p>
-              <div className="bubble bubble-comment">{fillVariables(sampleReply, sampleUser) || sampleReply}</div>
-            </div>
-          ) : null}
-          {firstMessage ? (
-            <div className="flex flex-col items-end">
-              <p className="faint mb-0.5 text-[0.76rem]">私訊</p>
-              <div className="bubble bubble-out">{fillVariables(firstMessage.text, sampleUser) || firstMessage.text}</div>
-              {firstMessage.buttons.length > 0 ? (
-                <div className="mt-1.5 w-[min(85%,14rem)] space-y-1.5">
-                  {firstMessage.buttons.map((title, i) => (
-                    <span key={i} className="bubble-button">
-                      {title}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {firstMessage.chips.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
-                  {firstMessage.chips.map((title, i) => (
-                    <span key={i} className="bubble-chip">
-                      {title}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <p className="muted text-[0.86rem]">{draft.flowId ? "這個流程還沒有第一則訊息。" : "沒有設定私訊。"}</p>
-          )}
-        </div>
+        </details>
         {typeof hits === "number" ? (
-          <p className="muted mt-3 text-[0.88rem]">
+          <p className="muted">
             已經回覆 <strong className="text-ink">{hits.toLocaleString("zh-TW")}</strong> 則留言。
           </p>
         ) : null}
-        <p className="muted mt-2 text-[0.84rem]">
-          想看完整的互動，啟用後到
-          <Link href="/app/simulator" className="font-medium text-jade-deep underline underline-offset-2">
-            模擬測試
+        {draft.status === "active" ? (
+          <Link href="/app/simulator" className="inline-block py-2 font-medium text-jade-deep underline underline-offset-2">
+            扮演粉絲留言試試看
           </Link>
-          扮演粉絲留言。
-        </p>
-      </aside>
+        ) : null}
+      </div>
+
+      <div className="save-bar !mt-0 lg:col-span-2">
+        {feedback ? (
+          <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
+            {feedback.text}
+          </p>
+        ) : null}
+        {draft.status === "active" ? (
+          <>
+            <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(false)}>
+              {pending ? "處理中…" : "儲存變更"}
+            </button>
+            <button type="button" className="btn" disabled={pending} onClick={pause}>
+              暫停
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(true)}>
+              {pending ? "處理中…" : "儲存並啟用"}
+            </button>
+            <button type="button" className="btn" disabled={pending} onClick={() => save(false)}>
+              只儲存，先不啟用
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

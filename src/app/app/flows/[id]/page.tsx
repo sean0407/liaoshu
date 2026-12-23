@@ -29,9 +29,6 @@ async function Content({ params }: { params: PageProps<"/app/flows/[id]">["param
           回到私訊流程
         </Link>
         <h1 className="page-title mt-1">編輯私訊流程</h1>
-        <p className="muted mt-1 max-w-2xl text-[0.93rem]">
-          由上往下安排每一步。粉絲會從第 1 步開始，每一步用「接著」決定下一步要去哪裡。
-        </p>
       </header>
       <FlowEditor
         flowId={flow.id}

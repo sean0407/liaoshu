@@ -7,11 +7,11 @@ import { deletePageAction, savePageAction, setPageStatusAction } from "@/app/act
 import type { ActionState } from "@/app/actions/types";
 import { t } from "@/i18n/app";
 import { switchKind } from "@/lib/pages/draft";
-import { findBlanks, findText, setText } from "@/lib/pages/texts";
+import { findBlanks, findText, listTexts, setText } from "@/lib/pages/texts";
 import { MAX_QUESTIONS, PAGE_KINDS, PAGE_LIMITS, PAGE_LOCALES, PAGE_THEMES, tidyContent, toPublicPage, type PageContent, type PageKind, type PageLocale } from "@/lib/pages/types";
 import { ActionMessage } from "../form-bits";
 import { CopyLink } from "./copy-link";
-import { PageCanvas } from "./page-canvas";
+import { PageCanvas, stepOf, type Step } from "./page-canvas";
 import { PageChat } from "./page-chat";
 import { TextSheet } from "./text-sheet";
 
@@ -53,26 +53,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return (
-    <fieldset className="panel min-w-0 p-4 sm:p-5">
-      <legend className="sr-only">{title}</legend>
-      <p aria-hidden="true" className="section-title">
-        {title}
-      </p>
-      {hint ? <p className="hint">{hint}</p> : null}
-      <div className="mt-3 space-y-4">{children}</div>
-    </fieldset>
-  );
-}
-
-/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽。blocked：被平台停用，不能再上線。searchOpen：整站開放搜尋引擎收錄了沒 */
-export function PageEditor({ initial, lineChannels = [], fresh = false, blocked = false, searchOpen = true }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean; blocked?: boolean; searchOpen?: boolean }) {
+/** fresh：剛從「做一個活動」建立好，先說明怎麼改。blocked：被平台停用，不能再上線。searchOpen：整站開放搜尋引擎收錄了沒。drawn：已經開獎，名額與截止時間不能再改 */
+export function PageEditor({ initial, lineChannels = [], fresh = false, blocked = false, drawn = false, searchOpen = true }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean; blocked?: boolean; drawn?: boolean; searchOpen?: boolean }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [tab, setTab] = useState<"edit" | "preview">(fresh ? "preview" : "edit");
+  const [chosenStep, setStep] = useState<Step>("open");
   const [play, setPlay] = useState(false);
+  const [opened, setOpened] = useState(false);
   /** 正在修改哪一段文字 */
   const [editing, setEditing] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -84,6 +72,8 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
   const edits = useRef(0);
   const { content } = draft;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  /** 開獎後先看結果，活動內容收起來；改到一半的不收 */
+  const folded = drawn && !opened && !dirty;
 
   // 有還沒儲存的修改時，關掉分頁前先提醒。
   useEffect(() => {
@@ -108,28 +98,12 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
     setState({});
     setDraft((d) => ({ ...d, content: { ...d.content, ...patch } }));
   };
-  const setQuestion = (index: number, patch: Partial<PageContent["questions"][number]>) =>
-    setContent({ questions: content.questions.map((q, i) => (i === index ? { ...q, ...patch } : q)) });
   const setKind = (kind: PageKind) => {
     if (kind === content.kind) return;
     edits.current += 1;
     setState({});
     setDraft((d) => switchKind(d, kind));
   };
-  const setResult = (index: number, patch: Partial<PageContent["results"][number]>) =>
-    setContent({ results: content.results.map((r, i) => (i === index ? { ...r, ...patch } : r)) });
-  /** 移除一種結果，後面的往前補；原本指向它的選項改指第一種 */
-  const removeResult = (index: number) =>
-    setContent({
-      results: content.results.filter((_, i) => i !== index),
-      questions: content.questions.map((q) => ({
-        ...q,
-        options: q.options.map((o) => ({ ...o, result: o.result === index ? 0 : o.result > index ? o.result - 1 : o.result })),
-      })),
-    });
-  const setOption = (qi: number, oi: number, patch: Partial<PageContent["questions"][number]["options"][number]>) =>
-    setQuestion(qi, { options: content.questions[qi].options.map((o, i) => (i === oi ? { ...o, ...patch } : o)) });
-
   function save(publish: boolean) {
     if (publish && blanks.length > 0) return setState({ ok: false, error: text.blanksLeft(blanks.map((b) => b.what).join("、")) });
     const version = edits.current;
@@ -148,7 +122,15 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
           searchListed: draft.searchListed,
           endsAt: draft.endsAt ? `${draft.endsAt}:00+08:00` : null,
         });
-        if (result.error) return setState(result);
+        if (result.error) {
+          // 一次只看得到一段，沒填的那格要直接帶到眼前
+          const empty = listTexts(draft).find((item) => !item.value.trim() && item.key !== "giftUrl");
+          if (empty) {
+            setPlay(false);
+            setStep(stepOf(empty.key));
+          }
+          return setState(result);
+        }
         let next: ActionState = result;
         let status = draft.status;
         if (publish) {
@@ -205,6 +187,26 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
   /** 話裡提到按鈕或連結，卻沒有放連結，粉絲會找不到禮物 */
   const missingLink = !draw && !content.giftUrl && /按鈕|連結|button|link/i.test(content.thanks);
 
+  const steps: { step: Step; name: string; label: string }[] = [
+    { step: "open", name: text.sectionOpen, label: text.sectionOpen },
+    ...content.questions.map((_, i) => ({ step: i, name: `${i + 1}`, label: text.question(i + 1) })),
+    ...(quiz ? [{ step: "results" as const, name: text.stepResults, label: text.sectionResults }] : []),
+    { step: "gift", name: draw ? text.stepDraw : text.stepGift, label: draw ? text.stepDraw : text.stepGift },
+  ];
+  // 換玩法或刪掉題目後，原本那一段可能已經不在
+  const step = steps.some((s) => s.step === chosenStep) ? chosenStep : "open";
+  const edit = (key: string) => {
+    setOpened(true);
+    setPlay(false);
+    setStep(stepOf(key));
+    setEditing(key);
+  };
+  const addQuestion = () => {
+    setPlay(false);
+    setStep(content.questions.length);
+    setContent({ questions: [...content.questions, { prompt: "", options: [0, 1].map((n) => ({ label: "", tag: "", result: quiz ? n : 0 })) }] });
+  };
+
   const endsAtField = (
     <Field label={draw ? text.drawEndsAt : text.endsAt} hint={draw ? text.drawEndsAtHint : text.endsAtHint}>
       {(id, hint) => <input id={id} aria-describedby={hint} type="datetime-local" className="field" value={draft.endsAt} onChange={(e) => set({ endsAt: e.target.value })} />}
@@ -236,14 +238,14 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
           <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {blanks.map((blank, i) => (
               <li key={i}>
-                <button type="button" className="cursor-pointer text-left underline underline-offset-2 [overflow-wrap:anywhere]" onClick={() => setEditing(blank.key)}>
+                <button type="button" className="cursor-pointer text-left underline underline-offset-2 [overflow-wrap:anywhere]" onClick={() => edit(blank.key)}>
                   {text.blank(blank.what, blank.label)}
                 </button>
               </li>
             ))}
             {missingLink ? (
               <li>
-                <button type="button" className="cursor-pointer text-left underline underline-offset-2" onClick={() => setEditing("giftUrl")}>
+                <button type="button" className="cursor-pointer text-left underline underline-offset-2" onClick={() => edit("giftUrl")}>
                   {text.missingLink}
                 </button>
               </li>
@@ -252,293 +254,162 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
         </div>
       ) : null}
 
-      <div role="group" aria-label={`${text.tabEdit}／${text.tabPreview}`} className="segment mb-4 lg:hidden">
-        {(["edit", "preview"] as const).map((key) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
-            {key === "edit" ? text.tabEdit : text.tabPreview}
-          </button>
-        ))}
-      </div>
+      {folded ? (
+        <button type="button" className="btn" onClick={() => setOpened(true)}>
+          {text.openContent}
+        </button>
+      ) : null}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,23.5rem)_minmax(0,24rem)] lg:gap-14" hidden={folded}>
+        {/* 手機放在表單外面：試玩時粉絲的「寄給我」也是一張表單，包在一起會變成儲存活動 */}
+        <div className="min-w-0">
+          <div role="group" aria-label={text.steps} className="canvas-steps">
+            {steps.map((s) => (
+              <button key={s.step} type="button" className="canvas-step" aria-label={s.label} aria-pressed={!play && step === s.step} onClick={() => (setPlay(false), setStep(s.step))}>
+                {s.name}
+              </button>
+            ))}
+            {content.questions.length < MAX_QUESTIONS[content.kind] ? (
+              <button type="button" className="canvas-step" aria-label={text.addQuestion} title={text.addQuestion} onClick={addQuestion}>
+                ＋
+              </button>
+            ) : null}
+            <button type="button" className="canvas-step ml-auto" onClick={() => (setRound((n) => n + 1), setPlay(!play))}>
+              {play ? text.keepEditing : text.canvasPlay}
+            </button>
+          </div>
+          <div className="phone mt-3">
+            <div className="phone-screen" data-fan-scroll data-open={play ? undefined : ""}>
+              {play ? (
+                <PageChat key={`${round}:${preview.line}:${draft.locale}:${content.kind}`} page={preview} preview={{ thanks: content.thanks, giftUrl: draw ? "" : content.giftUrl }} />
+              ) : (
+                <PageCanvas page={draft} step={step} onEdit={edit} onChange={setContent} />
+              )}
+            </div>
+          </div>
+          {play ? (
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <p className="hint !mt-0">{text.previewNote}</p>
+              <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setRound((n) => n + 1)}>
+                {text.restart}
+              </button>
+            </div>
+          ) : null}
+          {!play && typeof step === "number" ? (
+            <button type="button" className="btn btn-ghost btn-sm btn-danger mt-2" onClick={(event) => {
+                const steps = event.currentTarget.parentElement?.querySelector(".canvas-steps");
+                requestAnimationFrame(() => steps?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus({ preventScroll: true }));
+                setStep(step > 0 ? step - 1 : "open");
+                setContent({ questions: content.questions.filter((_, i) => i !== step) });
+              }}>
+              {text.removeQuestion}
+            </button>
+          ) : null}
+        </div>
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23.5rem]">
         <form
           id={formId}
-          className={`min-w-0 space-y-4 ${tab === "edit" ? "" : "hidden lg:block"}`}
+          className="min-w-0 space-y-5 lg:pt-2"
           onSubmit={(event) => {
             event.preventDefault();
             save(false);
           }}
         >
-          <Section title={text.kind} hint={draft.status === "draft" ? undefined : text.kindLocked}>
-            <div className="kind-list">
-              {PAGE_KINDS.map((kind) => (
-                <label key={kind} className="kind">
-                  <input type="radio" name={`${formId}-kind`} className="sr-only" checked={content.kind === kind} disabled={draft.status !== "draft"} onChange={() => setKind(kind)} />
-                  <span className="font-bold">{t.pages.kinds[kind]}</span>
-                  <span className="hint !mt-0">{text.kindHints[kind]}</span>
-                </label>
-              ))}
-            </div>
-          </Section>
-
-          <Section title={text.sectionOpen}>
-            <Field label={text.title} hint={text.titleHint}>
-              {(id, hint) => (
-                <input id={id} aria-describedby={hint} className="field" maxLength={PAGE_LIMITS.title} value={draft.title} onChange={(e) => set({ title: e.target.value })} />
-              )}
-            </Field>
-            <Field label={text.organizer} hint={text.organizerHint}>
-              {(id, hint) => (
-                <input id={id} aria-describedby={hint} className="field" maxLength={PAGE_LIMITS.organizer} value={content.organizer} onChange={(e) => setContent({ organizer: e.target.value })} />
-              )}
-            </Field>
-            <Field label={text.intro}>
-              {(id) => (
-                <textarea id={id} rows={3} className="field" maxLength={PAGE_LIMITS.text} value={content.intro} onChange={(e) => setContent({ intro: e.target.value })} />
-              )}
-            </Field>
-          </Section>
-
-          <Section title={text.sectionAsk} hint={quiz ? text.quizAskHint : text.askHint}>
-            {content.questions.map((question, qi) => (
-              <div key={qi} className={qi > 0 ? "border-line-soft border-t pt-4" : ""}>
-                <Field label={text.question(qi + 1)}>
-                  {(id) => (
-                    <input id={id} className="field" maxLength={PAGE_LIMITS.text} value={question.prompt} onChange={(e) => setQuestion(qi, { prompt: e.target.value })} />
-                  )}
-                </Field>
-                <div className="option-grid mt-3">
-                  <span className="hint !mt-0">{text.optionLabelHead}</span>
-                  <span className="hint !mt-0">{quiz ? text.optionResultHead : text.optionTagHead}</span>
-                  <span />
-                  {question.options.map((option, oi) => (
-                    <div key={oi} className="contents">
-                      <input aria-label={text.option(oi + 1)} className="field" maxLength={PAGE_LIMITS.option} value={option.label} onChange={(e) => setOption(qi, oi, { label: e.target.value })} />
-                      {quiz ? (
-                        <select aria-label={text.optionResult(oi + 1)} className="field" value={option.result} onChange={(e) => setOption(qi, oi, { result: Number(e.target.value) })}>
-                          {content.results.map((result, ri) => (
-                            <option key={ri} value={ri}>
-                              {result.title || text.result(ri + 1)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input aria-label={text.optionTag(oi + 1)} className="field" maxLength={PAGE_LIMITS.tag} value={option.tag} onChange={(e) => setOption(qi, oi, { tag: e.target.value })} />
-                      )}
-                      <button
-                        type="button"
-                        aria-label={text.removeOption(oi + 1)}
-                        title={text.removeOption(oi + 1)}
-                        className="btn btn-ghost btn-icon"
-                        disabled={question.options.length <= 2}
-                        onClick={() => setQuestion(qi, { options: question.options.filter((_, i) => i !== oi) })}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {question.options.length < PAGE_LIMITS.options ? (
-                    <button type="button" className="btn btn-sm" onClick={() => setQuestion(qi, { options: [...question.options, { label: "", tag: "", result: 0 }] })}>
-                      {text.addOption}
-                    </button>
-                  ) : null}
-                  <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={() => setContent({ questions: content.questions.filter((_, i) => i !== qi) })}>
-                    {text.removeQuestion}
+          {/* 上線過就不能換玩法 */}
+          {draft.status === "draft" ? (
+            <div role="group" aria-label={text.kind}>
+              <p className="label">{text.kind}</p>
+              <div className="segment !grid-cols-3">
+                {PAGE_KINDS.map((kind) => (
+                  <button key={kind} type="button" aria-pressed={content.kind === kind} onClick={() => setKind(kind)}>
+                    {t.pages.kinds[kind]}
                   </button>
-                </div>
-              </div>
-            ))}
-            {content.questions.length < MAX_QUESTIONS[content.kind] ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={() =>
-                  setContent({
-                    questions: [
-                      ...content.questions,
-                      {
-                        prompt: "",
-                        options: [
-                          { label: "", tag: "", result: 0 },
-                          { label: "", tag: "", result: quiz ? 1 : 0 },
-                        ],
-                      },
-                    ],
-                  })
-                }
-              >
-                {text.addQuestion}
-              </button>
-            ) : null}
-          </Section>
-
-          {quiz ? (
-            <Section title={text.sectionResults} hint={text.resultsHint}>
-              {content.results.map((result, ri) => (
-                <div key={ri} role="group" aria-label={text.result(ri + 1)} className={`space-y-3 ${ri > 0 ? "border-line-soft border-t pt-4" : ""}`}>
-                  <Field label={text.resultTitle(ri + 1)}>
-                    {(id) => <input id={id} className="field" maxLength={PAGE_LIMITS.resultTitle} value={result.title} onChange={(e) => setResult(ri, { title: e.target.value })} />}
-                  </Field>
-                  <Field label={text.resultBody(ri + 1)}>
-                    {(id) => <textarea id={id} rows={2} className="field" maxLength={PAGE_LIMITS.text} value={result.body} onChange={(e) => setResult(ri, { body: e.target.value })} />}
-                  </Field>
-                  <Field label={text.resultTag(ri + 1)}>
-                    {(id) => <input id={id} className="field" maxLength={PAGE_LIMITS.tag} value={result.tag} onChange={(e) => setResult(ri, { tag: e.target.value })} />}
-                  </Field>
-                  {content.results.length > 2 ? (
-                    <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={() => removeResult(ri)}>
-                      {text.removeResult(ri + 1)}
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-              {content.results.length < PAGE_LIMITS.results ? (
-                <button type="button" className="btn" onClick={() => setContent({ results: [...content.results, { title: "", body: "", tag: "" }] })}>
-                  {text.addResult}
-                </button>
-              ) : null}
-            </Section>
-          ) : null}
-
-          <Section title={draw ? text.sectionDraw : text.sectionGift}>
-            <Field label={draw ? text.prize : text.giftName}>
-              {(id) => (
-                <input id={id} className="field" maxLength={PAGE_LIMITS.gift} value={content.giftName} onChange={(e) => setContent({ giftName: e.target.value })} />
-              )}
-            </Field>
-            {draw ? (
-              <>
-                <Field label={text.winners}>
-                  {(id) => (
-                    <input
-                      id={id}
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={PAGE_LIMITS.winners}
-                      className="field max-w-32"
-                      value={Number.isNaN(content.winners) ? "" : content.winners}
-                      onChange={(e) => setContent({ winners: e.target.valueAsNumber })}
-                    />
-                  )}
-                </Field>
-                {endsAtField}
-                <Field label={text.rules} hint={text.rulesHint}>
-                  {(id, hint) => (
-                    <textarea id={id} aria-describedby={hint} rows={6} className="field" maxLength={PAGE_LIMITS.rules} value={content.rules} onChange={(e) => setContent({ rules: e.target.value })} />
-                  )}
-                </Field>
-              </>
-            ) : (
-              <Field label={text.giftUrl} hint={text.giftUrlHint}>
-                {(id, hint) => (
-                  <input id={id} aria-describedby={hint} inputMode="url" placeholder="https://" className="field" maxLength={500} value={content.giftUrl} onChange={(e) => setContent({ giftUrl: e.target.value })} />
-                )}
-              </Field>
-            )}
-            <Field label={draw ? text.drawThanks : text.thanks} hint={draw ? undefined : text.thanksHint}>
-              {(id, hint) => (
-                <textarea id={id} aria-describedby={hint} rows={3} className="field" maxLength={PAGE_LIMITS.text} value={content.thanks} onChange={(e) => setContent({ thanks: e.target.value })} />
-              )}
-            </Field>
-          </Section>
-
-          <Section title={text.sectionWay} hint={text.wayHint}>
-            {lineChannels.length > 0 ? (
-              <Field label={text.way} hint={draft.lineChannelId ? text.wayLineHint : undefined}>
-                {(id) => (
-                  <select id={id} className="field" value={draft.lineChannelId} onChange={(e) => set({ lineChannelId: e.target.value })}>
-                    <option value="">{text.wayEmail}</option>
-                    {lineChannels.map((channel) => (
-                      <option key={channel.id} value={channel.id}>
-                        {text.wayLine(channel.name)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-            ) : (
-              <p>
-                {text.wayNoLine}{" "}
-                <Link href="/app/channels/line" className="text-jade-deep underline underline-offset-2">
-                  {t.line.connect}
-                </Link>
-              </p>
-            )}
-            {chosenLine && !chosenLine.ready ? <p className="notice notice-warn">{text.wayNotReady(chosenLine.name)}</p> : null}
-          </Section>
-
-          <Section title={text.sectionMore}>
-            <fieldset>
-              <legend className="label">{text.theme}</legend>
-              <div className="flex flex-wrap gap-2">
-                {PAGE_THEMES.map((theme) => (
-                  <label key={theme} className="fan-swatch" data-theme={theme}>
-                    <input type="radio" name="theme" className="sr-only" checked={content.theme === theme} onChange={() => setContent({ theme })} />
-                    <span aria-hidden="true" />
-                    {text.themes[theme]}
-                  </label>
                 ))}
               </div>
-            </fieldset>
-            <Field label={text.tags} hint={text.tagsHint}>
-              {(id, hint) => <input id={id} aria-describedby={hint} className="field" maxLength={340} value={draft.tags} onChange={(e) => set({ tags: e.target.value })} />}
-            </Field>
-            {draw ? null : endsAtField}
-            <Field label={text.locale} hint={text.localeHint}>
-              {(id, hint) => (
-                <select id={id} aria-describedby={hint} className="field" value={draft.locale} onChange={(e) => set({ locale: e.target.value as PageLocale })}>
-                  {PAGE_LOCALES.map((locale) => (
-                    <option key={locale} value={locale}>
-                      {text.locales[locale]}
+            </div>
+          ) : null}
+          <div role="group" aria-label={text.theme}>
+            <p className="label">{text.theme}</p>
+            <div className="flex flex-wrap gap-2.5">
+              {PAGE_THEMES.map((theme) => (
+                <button key={theme} type="button" className="fan-swatch" data-theme={theme} aria-label={text.themes[theme]} title={text.themes[theme]} aria-pressed={content.theme === theme} onClick={() => setContent({ theme })} />
+              ))}
+            </div>
+          </div>
+          {draw && !drawn ? (
+            <div className="flex flex-wrap gap-4 [&>:last-child]:min-w-0 [&>:last-child]:flex-1 [&>:last-child]:basis-56">
+              <Field label={text.winners}>
+                {(id) => (
+                  <input
+                    id={id}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={PAGE_LIMITS.winners}
+                    className="field !w-20"
+                    value={Number.isNaN(content.winners) ? "" : content.winners}
+                    onChange={(e) => setContent({ winners: e.target.valueAsNumber })}
+                  />
+                )}
+              </Field>
+              {endsAtField}
+            </div>
+          ) : null}
+          {lineChannels.length > 0 ? (
+            <Field label={text.way}>
+              {(id) => (
+                <select id={id} className="field" value={draft.lineChannelId} onChange={(e) => set({ lineChannelId: e.target.value })}>
+                  <option value="">{text.wayEmail}</option>
+                  {lineChannels.map((channel) => (
+                    <option key={channel.id} value={channel.id}>
+                      {text.wayLine(channel.name)}
                     </option>
                   ))}
                 </select>
               )}
             </Field>
-            <div>
-              <label className="flex cursor-pointer items-start gap-2.5 py-2">
-                <input type="checkbox" className="mt-1" checked={draft.searchListed} aria-describedby={`${formId}-search`} onChange={(e) => set({ searchListed: e.target.checked })} />
-                <span>{text.searchListed}</span>
-              </label>
-              <p id={`${formId}-search`} className="hint">
-                {text.searchListedHint}
-                {searchOpen ? null : text.searchNotOpen}
-              </p>
-            </div>
-          </Section>
-        </form>
-
-        <div className={`min-w-0 ${tab === "preview" ? "" : "hidden lg:block"}`}>
-          <div className="lg:sticky lg:top-6">
-            <div role="group" aria-label={text.tabPreview} className="segment mb-3">
-              {[false, true].map((value) => (
-                <button key={String(value)} type="button" aria-pressed={play === value} onClick={() => setPlay(value)}>
-                  {value ? text.canvasPlay : text.canvasEdit}
-                </button>
-              ))}
-            </div>
-            <div className="phone">
-              <div className="phone-screen" data-fan-scroll data-open={play ? undefined : ""}>
-                {play ? (
-                <PageChat key={`${round}:${preview.line}:${draft.locale}:${content.kind}:${content.questions.map((q) => q.options.length).join()}`} page={preview} preview={{ thanks: content.thanks, giftUrl: draw ? "" : content.giftUrl }} />
-                ) : (
-                  <PageCanvas page={draft} onEdit={setEditing} />
+          ) : (
+            <p>
+              {text.wayNoLine}{" "}
+              <Link href="/app/channels/line" className="text-jade-deep underline underline-offset-2">
+                {t.line.connect}
+              </Link>
+            </p>
+          )}
+          {chosenLine && !chosenLine.ready ? <p className="notice notice-warn">{text.wayNotReady(chosenLine.name)}</p> : null}
+          <details className="more">
+            <summary>{text.sectionMore}</summary>
+            <div className="mt-4 space-y-4">
+              {draw ? null : endsAtField}
+              <Field label={text.tags} hint={text.tagsHint}>
+                {(id, hint) => <input id={id} aria-describedby={hint} className="field" maxLength={340} value={draft.tags} onChange={(e) => set({ tags: e.target.value })} />}
+              </Field>
+              <Field label={text.locale} hint={text.localeHint}>
+                {(id, hint) => (
+                  <select id={id} aria-describedby={hint} className="field" value={draft.locale} onChange={(e) => set({ locale: e.target.value as PageLocale })}>
+                    {PAGE_LOCALES.map((locale) => (
+                      <option key={locale} value={locale}>
+                        {text.locales[locale]}
+                      </option>
+                    ))}
+                  </select>
                 )}
+              </Field>
+              <div>
+                <label className="flex cursor-pointer items-start gap-2.5 py-2">
+                  <input type="checkbox" className="mt-1" checked={draft.searchListed} aria-describedby={`${formId}-search`} onChange={(e) => set({ searchListed: e.target.checked })} />
+                  <span>{text.searchListed}</span>
+                </label>
+                <p id={`${formId}-search`} className="hint">
+                  {text.searchListedHint}
+                  {searchOpen ? null : text.searchNotOpen}
+                </p>
               </div>
+              <button type="button" className="btn btn-ghost btn-sm btn-danger" disabled={pending} onClick={remove}>
+                {text.delete}
+              </button>
             </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="hint !mt-0">{play ? text.previewNote : text.canvasNote}</p>
-              {play ? (
-                <button type="button" className="btn btn-sm" onClick={() => setRound((n) => n + 1)}>
-                  {text.restart}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </div>
+          </details>
+        </form>
       </div>
 
       <div className="save-bar">
@@ -565,9 +436,6 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
         ) : null}
       </div>
 
-      <button type="button" className="btn btn-ghost btn-sm btn-danger mt-6" disabled={pending} onClick={remove}>
-        {text.delete}
-      </button>
       {editing && findText(draft, editing) ? (
         <TextSheet
           key={editing}

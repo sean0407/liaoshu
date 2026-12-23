@@ -62,14 +62,14 @@ export function accountMail(to: string, mail: AccountMail): Email {
     html: `<!doctype html>
 <html lang="zh-Hant">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-  <body style="margin:0;padding:24px 16px;background:#f3f7ee;font-family:-apple-system,'PingFang TC','Noto Sans TC',sans-serif;color:#1c2b21;">
+  <body style="margin:0;padding:24px 16px;background:#f6f4e9;font-family:-apple-system,'PingFang TC','Noto Sans TC',sans-serif;color:#14301f;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px 24px;">
       <p style="font-size:18px;font-weight:600;margin:0 0 16px;">${escapeHtml(BRAND.name)}</p>
       <p style="margin:0 0 22px;line-height:1.7;">${escapeHtml(body(to))}</p>
 ${link === null ? "" : `      <p style="margin:0 0 24px;">
-        <a href="${escapeHtml(link)}" style="display:inline-block;background:#1f7a4d;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600;">${button}</a>
+        <a href="${escapeHtml(link)}" style="display:inline-block;background:#c9430f;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:600;">${button}</a>
       </p>
-`}      <p style="margin:0;font-size:13px;line-height:1.7;color:#55655a;">${footer}</p>
+`}      <p style="margin:0;font-size:13px;line-height:1.7;color:#4a5f51;">${footer}</p>
     </div>
   </body>
 </html>`,

@@ -1,7 +1,7 @@
-import Link from "next/link";
+import { PlanSlider } from "@/components/home/plan-slider";
 import { PlanComparison } from "@/components/plan-comparison";
-import { SignUpBand, WRAP } from "@/components/site/feature-page";
-import { rich } from "@/components/site/rich-text";
+import { Faq } from "@/components/site/faq";
+import { WRAP } from "@/components/site/feature-page";
 import { SiteShell } from "@/components/site/shell";
 import { PLANS } from "@/lib/plans";
 import { publicMetadata } from "@/lib/site";
@@ -28,34 +28,24 @@ const FAQ = [
 export default function PricingPage() {
   return (
     <SiteShell>
-      <section className={`${WRAP} pt-10 pb-14 md:pt-16 md:pb-20`}>
+      <section className={`${WRAP} pt-10 pb-12 md:pt-16 md:pb-20`}>
         <h1 className="h-display text-[2.2rem] text-balance md:text-[3rem]">免費就能開始</h1>
-        <p className="mt-5 max-w-[38em] text-[1.08rem] leading-[1.8]">
-          免費方案可以同時上線 {n(free.livePages)} 個活動，每月收 {n(free.monthlyEntries)} 筆登記、寄 {n(free.monthlyEmails)} 封電子報，名單可以放 {n(free.fans)} 位粉絲。不用綁信用卡，也沒有使用期限。
-        </p>
-        <Link href="/signup" className="btn btn-primary mt-7 h-11 px-6 text-base">
-          免費註冊
-        </Link>
-        <div className="mt-12">
+        <p className="mt-4 max-w-[38em] text-[1.08rem] leading-[1.8]">不用綁信用卡，也沒有使用期限。</p>
+        <div className="panel mt-8 p-5 md:p-8">
+          <PlanSlider here />
+        </div>
+        <div className="mt-8">
           <PlanComparison />
         </div>
       </section>
-      <section className="border-line-soft border-t bg-surface" aria-labelledby="faq-title">
-        <div className={`${WRAP} py-14 md:py-20`}>
-          <h2 id="faq-title" className="h-display text-[1.75rem]">
+      <section className="bg-surface" aria-labelledby="faq-title">
+        <div className={`${WRAP} max-w-3xl py-12 md:py-20`}>
+          <h2 id="faq-title" className="h-display mb-2 text-[1.5rem]">
             關於費用
           </h2>
-          <dl className="mt-6 grid gap-x-14 gap-y-7 md:grid-cols-2">
-            {FAQ.map((item) => (
-              <div key={item.q}>
-                <dt className="font-bold">{item.q}</dt>
-                <dd className="legal muted mt-1">{rich(item.a)}</dd>
-              </div>
-            ))}
-          </dl>
+          <Faq items={FAQ} />
         </div>
       </section>
-      <SignUpBand title="先做一個活動看看" body="用不用得上，做完一個就知道了。" />
     </SiteShell>
   );
 }

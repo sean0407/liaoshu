@@ -21,7 +21,7 @@ export default async function LinePage({ searchParams }: PageProps<"/app/channel
           {t.line.back}
         </Link>
       </p>
-      <PageHeader title={t.line.title} description={t.line.description} />
+      <PageHeader title={t.line.title} />
       <LineSetupForm key={channel?.id ?? "new"} channel={channel ? { id: channel.id, name: channel.name, problem: channel.status === "connected" ? null : (channel.status_detail ?? t.line.unfinished) } : null} />
     </>
   );

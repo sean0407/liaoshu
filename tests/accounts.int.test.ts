@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAKERS } from "@/content/starters";
 import { confirmLink, hashToken, newToken, passwordProblem, purgeAccounts, readSession, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
 import type { Database } from "@/lib/database.types";
 import { connect } from "@/lib/db/client";
@@ -43,6 +44,17 @@ beforeEach(() => void (mails = []));
 afterAll(() => sql((db) => db.query("delete from accounts.users where email like 'acc-%@test.local'")));
 
 describe("註冊與驗證信箱", () => {
+  it("首頁選好的活動放在驗證信的連結上，重寄也有，驗證碼不受影響", async () => {
+    const [email, browser] = [newEmail(), newToken()];
+    const pick = { who: "skin", kind: "draw", gift: MAKERS.skin.prizes[1] } as const;
+    await signUp({ email, password: newPassword(), browser, pick }, deps());
+    await waitAMinute();
+    await requestLink("email", { email, browser, pick }, deps());
+    expect(mails).toHaveLength(2);
+    for (const mail of mails) expect(mail.text).toMatch(/&token=[\w-]{43}&make=skin-draw-1\s/);
+    expect((await confirmLink("email", tokenIn(mails[1]), browser, admin)).result).toBe("verified");
+  });
+
   it("在同一個瀏覽器完成驗證後直接登入，之後可以用密碼登入", async () => {
     const [email, password, browser] = [newEmail(), newPassword(), newToken()];
     expect(await signUp({ email, password, browser }, deps())).toBe("sent");
@@ -51,6 +63,7 @@ describe("註冊與驗證信箱", () => {
     expect(await login(email, password)).toEqual({ result: "bad" });
 
     const token = tokenIn(mails[0]);
+    expect(mails[0].text).not.toContain("make=");
     const confirmed = await confirmLink("email", token, browser, admin);
     expect(confirmed.result).toBe("verified");
     expect(await user((confirmed as { session: string }).session)).toMatchObject({ email, canReset: false });

@@ -1,4 +1,5 @@
 import type { PageDraft } from "@/components/pages/page-editor";
+import { fixGift, MAKER_IDS, starterPage } from "@/content/starters";
 import { t } from "@/i18n/app";
 import { PAGE_LIMITS, type PageContent, type PageKind } from "./types";
 
@@ -18,13 +19,21 @@ export function sample(kind: PageKind, organizer: string): Sample {
 export function switchKind(draft: PageDraft, kind: PageKind): PageDraft {
   const { content } = draft;
   const { organizer, theme } = content;
-  const before = sample(content.kind, organizer);
+  // 截止時間跟著玩法走：抽獎一定要有，先放 7 天後；換成別的就拿掉，活動才不會自己關掉
+  const endsAt = kind === "draw" ? draft.endsAt || `${taipeiDay(new Date(), 7)}T23:59` : content.kind === "draw" ? "" : draft.endsAt;
   const next = sample(kind, organizer);
-  const untouched = draft.title === before.title && JSON.stringify({ ...content, theme: "leaf" }) === JSON.stringify(sortLike(before.content, content));
-  if (untouched) return { ...draft, title: next.title, content: { ...next.content, theme } };
+  const same = (before: Sample) => draft.title === before.title && stable({ ...content, theme: "", giftUrl: "" }) === stable({ ...before.content, theme: "", giftUrl: "" });
+  if (same(sample(content.kind, organizer))) return { ...draft, endsAt, title: next.title, content: { ...next.content, theme, giftUrl: content.giftUrl } };
+  // 「我是＿，想辦＿」做出來的草稿也一樣：一個字都還沒改，就整份換成同一個身分的新玩法
+  const who = MAKER_IDS.find((id) => same(starterPage({ who: id, kind: content.kind, gift: content.giftName }, organizer)));
+  if (who) {
+    const made = starterPage(fixGift({ who, kind, gift: content.giftName }), organizer);
+    return { ...draft, endsAt, title: made.title, content: { ...made.content, theme, giftUrl: content.giftUrl } };
+  }
   const results = kind === "quiz" && content.results.length < 2 ? next.content.results : content.results;
   return {
     ...draft,
+    endsAt,
     content: {
       ...content,
       kind,
@@ -35,9 +44,9 @@ export function switchKind(draft: PageDraft, kind: PageKind): PageDraft {
   };
 }
 
-/** 照另一份的欄位順序排，才能直接比較內容 */
-function sortLike(value: PageContent, like: PageContent): PageContent {
-  return Object.fromEntries(Object.keys(like).map((key) => [key, value[key as keyof PageContent]])) as PageContent;
+/** 轉成可以比較的文字，不管欄位的先後 */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 }
 
 /** ISO 時間轉成 datetime-local 用的台灣時間 */

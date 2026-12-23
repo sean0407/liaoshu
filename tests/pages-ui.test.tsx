@@ -85,6 +85,16 @@ const PAGE: PublicPage = {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => act(async () => void fireEvent.click(button(name)));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const write = async (label: string, value: string) => {
+  fireEvent.change(document.querySelector("dialog[open] .field")!, { target: { value } });
+  expect(document.querySelector("dialog[open] label")!.textContent).toBe(label);
+  await click("換上");
+};
+/** 在手機畫面上點一句、改成新的字 */
+const rewrite = async (label: string, before: string, value: string) => {
+  await click(before ? t.editor.editText(label, before) : t.editor.empty(label));
+  await write(label, value);
+};
 function later<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
@@ -115,10 +125,10 @@ describe("編輯活動", () => {
       </Activity>
     );
     const { rerender } = render(view("visible"));
-    type("活動名稱", "寫到一半");
+    await rewrite("活動名稱", "範例活動", "寫到一半");
     await act(async () => rerender(view("hidden")));
     await act(async () => rerender(view("visible")));
-    expect(screen.getByLabelText("活動名稱")).toHaveProperty("value", "寫到一半");
+    expect(button(t.editor.editText("活動名稱", "寫到一半"))).toBeTruthy();
   });
 
   it("前一個活動的編輯頁還留著時，儲存的是眼前這一個", async () => {
@@ -131,7 +141,7 @@ describe("編輯活動", () => {
         <PageEditor initial={{ ...DRAFT, id: "b", title: "活動 B" }} />
       </>,
     );
-    fireEvent.change(screen.getAllByLabelText("活動名稱").at(-1)!, { target: { value: "活動 B2" } });
+    await rewrite("活動名稱", "活動 B", "活動 B2");
     await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "儲存" }).at(-1)!));
     expect(calls.save).toHaveBeenCalledTimes(1);
     expect(calls.save.mock.calls[0][0]).toMatchObject({ id: "b", title: "活動 B2" });
@@ -141,11 +151,12 @@ describe("編輯活動", () => {
     const answer = later<object>();
     calls.save.mockReturnValue(answer.promise);
     render(<PageEditor initial={{ ...DRAFT, id: "a", status: "live" }} />);
-    type("活動名稱", "新名稱");
+    await rewrite("活動名稱", "範例活動", "新名稱");
     await click("儲存");
-    type("禮物名稱", "後來改的禮物");
+    await click(t.editor.stepGift);
+    await rewrite("禮物名稱", "教學", "後來改的禮物");
     await answer.resolve({ ok: true, message: "已儲存，活動頁已經更新。", id: "a" });
-    expect(screen.getByLabelText("禮物名稱")).toHaveProperty("value", "後來改的禮物");
+    expect(button(t.editor.editText("禮物名稱", "後來改的禮物"))).toBeTruthy();
     expect(screen.getByText("有還沒儲存的修改")).toBeTruthy();
     expect(screen.queryByText(/已儲存/)).toBeNull();
   });
@@ -154,7 +165,8 @@ describe("編輯活動", () => {
     calls.save.mockResolvedValue({ ok: true, message: "已儲存。", id: "a" });
     calls.status.mockResolvedValue({ ok: true, message: "上線了！" });
     const { unmount } = render(<PageEditor initial={{ ...DRAFT, id: "a", status: "paused" }} />);
-    type("禮物名稱", "新禮物");
+    await click(t.editor.stepGift);
+    await rewrite("禮物名稱", "教學", "新禮物");
     await click("儲存並重新上線");
     expect(calls.save.mock.calls[0][0].content.giftName).toBe("新禮物");
     expect(calls.status).toHaveBeenCalledWith("a", "live");
@@ -170,12 +182,15 @@ describe("編輯活動", () => {
     await click("試玩");
     const phone = within(container.querySelector<HTMLElement>(".phone")!);
     await act(async () => void fireEvent.click(phone.getByRole("button", { name: "混合" })));
+    await click("問題 1");
     await click("移除選項 3");
+    expect(screen.queryByRole("button", { name: t.editor.editText("選項 3", "混合") })).toBeNull();
+    await click("試玩");
     expect(phone.getByRole("button", { name: "油" })).toBeTruthy();
     expect(container.querySelector(".phone .fan-bubble-me")).toBeNull();
   });
 
-  it("剛做好的活動先看到預覽與下一步，網址上的記號會拿掉", () => {
+  it("剛做好的活動先看到怎麼改，網址上的記號會拿掉", () => {
     const replaceState = vi.spyOn(window.history, "replaceState");
     render(<PageEditor initial={DRAFT} fresh />);
     expect(screen.getByText(t.editor.made)).toBeTruthy();
@@ -189,7 +204,7 @@ describe("編輯活動", () => {
     await click(t.editor.editText("開場白", "嗨"));
     fireEvent.change(screen.getByLabelText("開場白", { selector: "dialog *" }), { target: { value: "不要這個" } });
     await click("取消");
-    expect(screen.getByLabelText("開場白")).toHaveProperty("value", "嗨");
+    expect(button(t.editor.editText("開場白", "嗨"))).toBeTruthy();
     await click(t.editor.editText("開場白", "嗨"));
     fireEvent.change(screen.getByLabelText("開場白", { selector: "dialog *" }), { target: { value: "哈囉！" } });
     await click("換上");
@@ -245,7 +260,7 @@ describe("編輯活動", () => {
 });
 
 describe("做一個活動", () => {
-  const start = (ai = { ready: true, left: 3, limit: 10 }) => <PageStart ai={ai} limits={{ wish: 500, topic: 12, gift: 24 }} />;
+  const start = (ai = { ready: true, left: 3, limit: 10 }) => <PageStart organizer="小安" ai={ai} limits={{ wish: 500, topic: 12, gift: 24 }} />;
 
   it("一句話做好後帶到編輯頁；再回來是空白的，不會做出兩份", async () => {
     calls.make.mockResolvedValue({ id: "p1" });
@@ -260,7 +275,7 @@ describe("做一個活動", () => {
     expect(screen.getByLabelText(t.start.wish)).toHaveProperty("value", "");
   });
 
-  it("AI 做不出來時，寫好的那句話還在，範本捲到眼前並且可以用", async () => {
+  it("AI 做不出來時，寫好的那句話還在，上面那句話捲到眼前並且可以用", async () => {
     calls.make.mockResolvedValue({ error: t.start.errors.budget, fallback: true });
     calls.template.mockResolvedValue({ id: "p2" });
     render(start());
@@ -269,16 +284,36 @@ describe("做一個活動", () => {
     expect(screen.getByRole("alert").textContent).toBe(t.start.errors.budget);
     expect(screen.getByLabelText(t.start.wish)).toHaveProperty("value", "送新粉絲折扣券");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("radio", { name: /抽獎/ }));
-    type("獎品", "豆子");
+    await click("想辦什麼：一個測驗");
+    await click("一場抽獎");
+    expect(screen.getByRole("button", { name: "送什麼：三包濾掛" })).toBeTruthy();
+    await click("送什麼：三包濾掛");
+    type("自己寫一個", "豆子");
+    await click("換上");
     await click(t.start.useTemplate);
-    expect(calls.template).toHaveBeenCalledWith({ kind: "draw", topic: "", giftUrl: "", gift: "豆子" });
+    expect(calls.template).toHaveBeenCalledWith({ who: "coffee", kind: "draw", topic: "", giftUrl: "", gift: "豆子" });
     expect(calls.push).toHaveBeenCalledWith("/app/pages/p2?done=made");
   });
 
-  it("AI 沒開通或次數用完時直接給範本", () => {
+  it("自己寫身分和禮物：換玩法時自己寫的禮物留著，手機裡的活動跟著變", async () => {
+    calls.template.mockResolvedValue({ id: "p3" });
+    const { container } = render(start());
+    await click("你是做什麼的：賣咖啡的");
+    type(t.start.whoOwn, "皮件");
+    await click("換上");
+    expect(screen.getByRole("button", { name: "你是做什麼的：做皮件的" })).toBeTruthy();
+    await click(`送什麼：${t.start.gifts.quiz[0]}`);
+    type("自己寫一個", "鑰匙圈");
+    await click("換上");
+    await click("想辦什麼：一個測驗");
+    await click("一份小禮物");
+    expect(container.querySelector(".phone")!.textContent).toContain("送你「鑰匙圈」");
+    await click(t.start.useTemplate);
+    expect(calls.template).toHaveBeenCalledWith({ who: null, kind: "claim", topic: "皮件", giftUrl: "", gift: "鑰匙圈" });
+  });
+
+  it("AI 沒開通時不提 AI；次數用完時說明何時恢復，那句話照樣能用", () => {
     const { rerender } = render(start({ ready: false, left: 0, limit: 10 }));
-    expect(screen.getByText(t.start.errors.off)).toBeTruthy();
     expect(screen.queryByLabelText(t.start.wish)).toBeNull();
     rerender(start({ ready: true, left: 0, limit: 10 }));
     expect(screen.getByText(t.start.errors.quota(10))).toBeTruthy();
@@ -290,11 +325,17 @@ describe("三種玩法", () => {
   it("換成測驗後可以指定選項偏向哪種結果；移除結果時選項跟著調整", async () => {
     calls.save.mockResolvedValue({ ok: true, id: "q" });
     render(<PageEditor initial={{ ...DRAFT, ...sample("quiz", "小安") }} />);
-    fireEvent.change(screen.getAllByLabelText("選項 1 偏向的結果")[0], { target: { value: "1" } });
-    await click("加一種結果");
-    type("結果 3 的名稱", "第三派");
-    type("結果 3 的說明", "說明");
-    fireEvent.change(screen.getAllByLabelText("選項 2 偏向的結果")[1], { target: { value: "2" } });
+    await click("問題 1");
+    await click("選項 1 偏向的結果：清爽探險派");
+    await click("沉穩老派");
+    await click("測驗結果");
+    await click("＋ 加一種結果");
+    await rewrite("結果 3 的名稱", "", "第三派");
+    await rewrite("結果 3 的說明", "", "說明");
+    await click("問題 2");
+    await click("選項 2 偏向的結果：沉穩老派");
+    await click("第三派");
+    await click("測驗結果");
     await click("移除結果 1");
     await click("儲存");
     const { content } = calls.save.mock.calls[0][0];
@@ -302,10 +343,77 @@ describe("三種玩法", () => {
     expect(content.questions.map((q: { options: { result: number }[] }) => q.options.map((o) => o.result))).toEqual([[0, 0], [0, 1]]);
   });
 
+  it("試玩時把信箱送出去，不會變成儲存活動", async () => {
+    calls.save.mockResolvedValue({ ok: true, id: "a" });
+    render(<PageEditor initial={{ ...DRAFT, status: "live" }} />);
+    await rewrite("開場白", "嗨", "改到一半");
+    await click("試玩");
+    await click("油");
+    type("Email", "a@example.test");
+    fireEvent.click(document.querySelector(".phone input[type=checkbox]")!);
+    await act(async () => void fireEvent.submit(screen.getByLabelText("Email").closest("form")!));
+    expect(calls.save).not.toHaveBeenCalled();
+    expect(document.querySelector("form form")).toBeNull();
+    await click(t.editor.keepEditing);
+    expect(button(t.editor.editText("開場白", "改到一半"))).toBeTruthy();
+  });
+
+  it("有一格沒填就存檔：直接跳到那一段，那一格看得出是空的", async () => {
+    calls.save.mockResolvedValue({ ok: false, error: "請填選項文字" });
+    render(<PageEditor initial={DRAFT} />);
+    await click("問題 1");
+    await click("＋ 加一個選項");
+    await click("開場");
+    await click("儲存");
+    expect(button("問題 1").getAttribute("aria-pressed")).toBe("true");
+    expect(button(t.editor.empty("選項 4"))).toBeTruthy();
+  });
+
+  it("選項旁邊點了就能換標籤：用過的直接選，也能自己寫或不貼", async () => {
+    calls.save.mockResolvedValue({ ok: true, id: "a" });
+    render(<PageEditor initial={DRAFT} />);
+    await click("問題 1");
+    await click("選項 1 的標籤：油");
+    await click("乾");
+    await click("選項 2 的標籤：乾");
+    type(t.editor.newTag, "敏感肌");
+    await click("換上");
+    await click("選項 3 的標籤：混合");
+    await click(t.editor.clearTag);
+    await click("加一個問題");
+    expect(button("問題 2").getAttribute("aria-pressed")).toBe("true");
+    await click("移除這個問題");
+    await click("儲存");
+    expect(calls.save.mock.calls[0][0].content.questions.map((q: { options: { tag: string }[] }) => q.options.map((o) => o.tag))).toEqual([["乾", "敏感肌", ""]]);
+  });
+
   it("上線過的活動不能換玩法", () => {
     render(<PageEditor initial={{ ...DRAFT, id: "a", status: "live" }} />);
-    for (const radio of ["限時領取", "測驗", "抽獎"]) expect(screen.getByRole("radio", { name: new RegExp(radio) })).toHaveProperty("disabled", true);
-    expect(screen.getByText(t.editor.kindLocked)).toBeTruthy();
+    for (const kind of ["限時領取", "測驗", "抽獎"]) expect(screen.queryByRole("button", { name: kind })).toBeNull();
+  });
+
+  it("開獎前可以改名額與截止時間，開獎後不再顯示，儲存時照原樣送出", async () => {
+    const initial = { ...DRAFT, id: "a", status: "live" as const, endsAt: "2026-12-31T23:59", content: { ...DRAFT.content, kind: "draw" as const, winners: 3, rules: "規則" } };
+    const { rerender } = render(<PageEditor initial={initial} />);
+    expect(screen.getByLabelText(t.editor.winners)).toBeTruthy();
+    expect(screen.getByLabelText(t.editor.drawEndsAt)).toBeTruthy();
+    rerender(<PageEditor initial={initial} drawn />);
+    await click(t.editor.openContent);
+    expect(screen.queryByLabelText(t.editor.winners)).toBeNull();
+    expect(screen.queryByLabelText(t.editor.drawEndsAt)).toBeNull();
+    calls.save.mockResolvedValue({ ok: true, id: "a" });
+    await click(t.editor.themes.sea);
+    await click("儲存");
+    expect(calls.save.mock.calls[0][0]).toMatchObject({ endsAt: "2026-12-31T23:59:00+08:00", content: { winners: 3, theme: "sea" } });
+  });
+
+  it("得獎者先列 5 位，其他的摺起來，名次接著數", () => {
+    const winners = Array.from({ length: 7 }, (_, i) => ({ id: `w${i}`, position: i + 1, person: { name: `得獎${i + 1}`, email: "", lineContact: null, reachable: true } }));
+    render(<DrawPanel pageId="p" proofUrl="/p/x/draw" winners={7} endsAt={null} ended pool={0} draws={[{ id: "d", kind: "first", drawn_at: "2026-12-23T00:00:00Z", pool: 9, winner_tag: "得獎", winners }]} />);
+    const rest = screen.getByText("還有 2 位得獎者").closest("details")!;
+    expect(rest.open).toBe(false);
+    expect(rest.querySelector("ol")!.start).toBe(6);
+    expect(rest.textContent).toContain("得獎6得獎7");
   });
 
   it("粉絲答完測驗馬上看到結果，改答案後結果跟著變", async () => {
@@ -373,7 +481,8 @@ describe("換社群帳號", () => {
       minMentions: 0, publicReplyEnabled: true, publicReplies: ["好"], flowId: null, pageId: null, dmText: "", oncePerUser: true, startsAt: null, endsAt: null,
     };
     render(<CampaignEditor initial={initial} channels={[channel("a"), channel("b")]} pages={[]} flows={[]} />);
-    await act(async () => void fireEvent.change(screen.getByLabelText("社群帳號"), { target: { value: "b" } }));
+    await click("社群帳號：a");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^b（/ })));
     await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /儲存/ })[0]));
     expect(calls.saveCampaign.mock.calls.at(-1)![0]).toMatchObject({ channelId: "b", postIds: [] });
   });
@@ -441,8 +550,23 @@ describe("分頁", () => {
 describe("總覽的粉絲來源", () => {
   it("超過五個活動時，其餘每一個的名稱與人數都看得到", () => {
     const sources = Array.from({ length: 7 }, (_, i) => ({ source: null, pageId: `p${i}`, title: `活動${i}`, count: 10 - i }));
-    render(<FanHarvest summary={{ total: 49, fresh: 49, sources }} />);
-    expect(screen.getByText("其他 2 個來源")).toBeTruthy();
+    render(<FanHarvest summary={{ total: 49, fresh: 49, sources }} fans={[]} />);
+    expect(screen.getByText("其他 2 個來源，9 位")).toBeTruthy();
     for (const { title } of sources) expect(screen.getByText(title)).toBeTruthy();
+  });
+
+  it("點一顆果子看得到是誰、從哪個活動來；方向鍵可以換一顆", () => {
+    const fan = (id: string, name: string, contactId: string | null) => ({ id, name, tags: ["乾肌"], pageId: "p0", source: null, title: "秋冬抽獎", contactId });
+    render(<FanHarvest summary={{ total: 2, fresh: 2, sources: [{ pageId: "p0", source: null, title: "秋冬抽獎", count: 2 }] }} fans={[fan("a", "阿芬", "c1"), fan("b", "小美", null)]} />);
+    // 最新的那位一開始就打開
+    expect(screen.getByText("阿芬")).toBeTruthy();
+    expect(screen.getByText("乾肌")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "打開對話" }).getAttribute("href")).toBe("/app/inbox?c=c1");
+    fireEvent.keyDown(screen.getByRole("button", { name: "阿芬，秋冬抽獎" }), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "小美，秋冬抽獎" }));
+    expect(screen.getByText("小美")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "打開對話" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "阿芬，秋冬抽獎" }));
+    expect(screen.getByText("阿芬")).toBeTruthy();
   });
 });

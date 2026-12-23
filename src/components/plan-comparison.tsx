@@ -57,7 +57,7 @@ export function PlanComparison({ current }: { current?: PlanId }) {
       </div>
       <ul className="grid gap-3 md:grid-cols-2 lg:hidden">
         {plans.map((plan) => (
-          <li key={plan.id} className={`panel p-4 ${plan.id === current ? "border-jade" : ""}`}>
+          <li key={plan.id} className={`panel p-4 ${plan.id === current ? "outline-2 outline-jade" : ""}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <h3 className="section-title">
                 {plan.name}

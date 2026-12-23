@@ -43,7 +43,6 @@ async function Content() {
     <>
       <PageHeader
         title={t.nav.campaigns}
-        description="有人在貼文留下關鍵字，就公開回覆，再把活動私訊給他。"
         actions={
           channelCount > 0 ? (
             <>

@@ -1,39 +1,47 @@
 @import "tailwindcss";
 
 /*
-  視覺方向：聊熟。「熟」取果子轉熟的意思，從青到熟就是從陌生到熟識。
-  - 底色是很淡的葉綠，文字是深葉色，不用純黑。
-  - 葉綠：主要按鈕與商家說的話。
-  - 芒果黃：觸發口令與「熟了」的粉絲。
-  - 果紅：需要留意的重點，錯誤另外用磚紅。
-  - 圓角有層次：訊息泡泡最圓、面板次之、輸入框最小。
+  視覺方向：果園。「熟」取果子轉熟的意思，從青到熟就是從陌生到熟識。
+  - 深葉綠（leaf）：首頁開場與後台左側選單的底色。內容區是溫的米白，卡片白色、不畫框。
+  - 熟橘（ripe）：只給畫面上最主要的那一個按鈕。
+  - 葉綠（jade）：連結、商家說的話、開著的狀態。
+  - 芒果黃（marker）：觸發口令、選單目前的位置、「熟了」的粉絲。
+  - 莓紅（alert）：錯誤與刪除，和熟橘分得開。
+  - 標題用粗圓體；粉絲看到的活動頁另外用手寫字（--font-hand）和自己的五種配色。
+  - 圓角有層次：按鈕是整顆圓的，面板次之、輸入框最小。
 */
 
-@theme inline {
-  --color-paper: #f3f7ee;
+@theme static inline {
+  --color-paper: #f6f4e9;
   --color-surface: #ffffff;
-  --color-ink: #1c2b21;
-  --color-ink-soft: #53645a;
-  --color-ink-faint: #5f6f65;
-  --color-line: #d3decf;
-  --color-line-soft: #e5ecdf;
-  --color-jade: #1f7a4d;
-  --color-jade-deep: #155c39;
-  --color-jade-tint: #e1f1e3;
+  --color-ink: #14301f;
+  --color-ink-soft: #4a5f51;
+  --color-ink-faint: #55685b;
+  --color-line: #d6d8c4;
+  --color-line-soft: #eae9da;
+  --color-jade: #1d6b43;
+  --color-jade-deep: #14502f;
+  --color-jade-tint: #e3eed8;
+  --color-leaf: #163e2b;
+  --color-leaf-soft: #245239;
+  --color-cream: #f6f4e9;
+  --color-ripe: #c9430f;
+  --color-ripe-deep: #a63508;
   --color-marker: #ffc233;
-  --color-marker-tint: #fff1c9;
-  --color-alert: #b93a26;
-  --color-alert-tint: #fbe8e3;
+  --color-marker-tint: #fff0c4;
+  --color-alert: #ad1f3d;
+  --color-alert-tint: #fbe6ea;
 
   --font-sans: var(--font-body), "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
-  --font-display: var(--font-heading), var(--font-body), "PingFang TC", serif;
+  --font-display: var(--font-heading), var(--font-body), "PingFang TC", sans-serif;
+  --font-hand: var(--font-wenkai), var(--font-body), "PingFang TC", serif;
 
   --radius-bubble: 20px;
-  --radius-panel: 16px;
-  --radius-field: 10px;
+  --radius-panel: 24px;
+  --radius-field: 14px;
 
   /* 影子帶一點葉色，不用灰黑 */
-  --shadow-panel: 0 1px 2px rgb(28 72 44 / 5%), 0 10px 24px -18px rgb(28 72 44 / 28%);
+  --shadow-panel: 0 1px 2px rgb(20 48 31 / 7%);
 }
 
 html {
@@ -78,15 +86,15 @@ body {
 @layer components {
   .h-display {
     font-family: var(--font-display);
-    font-weight: 700;
+    font-weight: 900;
     letter-spacing: 0.01em;
-    line-height: 1.25;
+    line-height: 1.22;
   }
   .page-title {
     font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: 700;
-    line-height: 1.3;
+    font-size: 1.75rem;
+    font-weight: 900;
+    line-height: 1.25;
   }
   .section-title {
     font-size: 1rem;
@@ -126,13 +134,12 @@ body {
     line-height: 1.3;
     white-space: nowrap;
   }
-  .main-nav-item[aria-current],
-  .settings-link[aria-current] {
-    color: var(--color-jade-deep);
+  .main-nav-item[aria-current] {
+    color: var(--color-ink);
     font-weight: 700;
   }
   .main-nav-item[aria-current] svg {
-    fill: var(--color-jade-tint);
+    fill: var(--color-marker);
   }
   .main-nav-item:focus-visible {
     outline-offset: -3px;
@@ -143,9 +150,18 @@ body {
     gap: 0.35rem;
     min-height: 2.75rem;
     padding: 0 0.6rem;
-    border-radius: var(--radius-field);
-    color: var(--color-ink-soft);
+    border-radius: 999px;
+    color: var(--color-cream);
     font-size: 0.88rem;
+  }
+  .settings-link[aria-current] {
+    background: var(--color-marker);
+    color: var(--color-ink);
+    font-weight: 700;
+  }
+  /* 深色底上的焦點外框要換成亮的 */
+  .on-leaf :focus-visible {
+    outline-color: var(--color-marker);
   }
   @media (width >= 48rem) {
     .app-shell {
@@ -159,6 +175,7 @@ body {
       height: auto;
       padding: 0 0.75rem;
       border: 0;
+      background: transparent;
       overflow-y: auto;
     }
     .main-nav-item {
@@ -166,43 +183,45 @@ body {
       justify-content: flex-start;
       gap: 0.7rem;
       min-height: 2.6rem;
-      padding: 0 0.75rem;
-      border-radius: var(--radius-field);
+      padding: 0 0.9rem;
+      border-radius: 999px;
+      color: var(--color-cream);
       font-size: 0.95rem;
     }
-    .main-nav-item:hover,
-    .settings-link:hover {
-      background: var(--color-line-soft);
-      color: var(--color-ink);
+    .main-nav-item:not([aria-current]):hover,
+    .settings-link:not([aria-current]):hover {
+      background: var(--color-leaf-soft);
     }
-    .main-nav-item[aria-current],
-    .settings-link[aria-current] {
-      background: var(--color-jade-tint);
-      color: var(--color-jade-deep);
+    .main-nav-item[aria-current] {
+      background: var(--color-marker);
+    }
+    .main-nav-item[aria-current] svg {
+      fill: none;
     }
   }
   .tabs {
     display: flex;
-    gap: clamp(0.6rem, 3.5vw, 1.6rem);
-    margin-bottom: 1.5rem;
-    border-bottom: 1px solid var(--color-line);
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0 -0.35rem 1.5rem;
   }
   .tab {
     display: inline-flex;
     align-items: center;
-    min-height: 2.75rem;
-    margin-bottom: -1px;
-    border-bottom: 2.5px solid transparent;
+    min-height: 2.5rem;
+    padding: 0 clamp(0.6rem, 2.6vw, 1rem);
+    border-radius: 999px;
     color: var(--color-ink-soft);
     font-size: 0.93rem;
     white-space: nowrap;
   }
-  .tab:hover {
+  .tab:not([aria-current]):hover {
+    background: var(--color-line-soft);
     color: var(--color-ink);
   }
   .tab[aria-current] {
-    border-color: var(--color-jade);
-    color: var(--color-jade-deep);
+    background: var(--color-ink);
+    color: #fff;
     font-weight: 700;
   }
   @media (width < 23rem) {
@@ -213,7 +232,6 @@ body {
 
   .panel {
     background: var(--color-surface);
-    border: 1px solid var(--color-line);
     border-radius: var(--radius-panel);
     box-shadow: var(--shadow-panel);
   }
@@ -266,13 +284,13 @@ body {
     font-size: 0.9rem;
     white-space: nowrap;
   }
-  .pill:hover {
+  .pill:not([aria-current]):hover {
     background: var(--color-line-soft);
     color: var(--color-ink);
   }
   .pill[aria-current] {
-    background: var(--color-jade-tint);
-    color: var(--color-jade-deep);
+    background: var(--color-ink);
+    color: #fff;
     font-weight: 700;
   }
 
@@ -282,8 +300,8 @@ body {
     justify-content: center;
     gap: 0.4rem;
     min-height: 2.5rem;
-    padding: 0 1rem;
-    border-radius: var(--radius-field);
+    padding: 0 1.15rem;
+    border-radius: 999px;
     border: 1px solid var(--color-line);
     background: var(--color-surface);
     color: var(--color-ink);
@@ -304,17 +322,34 @@ body {
     cursor: not-allowed;
   }
   .btn-primary {
-    background: var(--color-jade);
-    border-color: var(--color-jade);
+    background: var(--color-ripe);
+    border-color: var(--color-ripe);
     color: #fff;
+    font-weight: 700;
   }
   .btn-primary:hover {
-    background: var(--color-jade-deep);
-    border-color: var(--color-jade-deep);
+    background: var(--color-ripe-deep);
+    border-color: var(--color-ripe-deep);
   }
   .btn-primary:active:not(:disabled) {
-    background: #0f4a2d;
-    border-color: #0f4a2d;
+    background: #8c2c06;
+    border-color: #8c2c06;
+  }
+  /* 深色底上的主要按鈕 */
+  .on-leaf .btn-primary {
+    background: var(--color-marker);
+    border-color: var(--color-marker);
+    color: var(--color-ink);
+  }
+  .on-leaf .btn-primary:hover {
+    background: #ffd36b;
+    border-color: #ffd36b;
+  }
+  .on-leaf .btn-ghost {
+    color: var(--color-cream);
+  }
+  .on-leaf .btn-ghost:hover {
+    background: var(--color-leaf-soft);
   }
   .btn-danger {
     color: var(--color-alert);
@@ -402,7 +437,7 @@ body {
   }
   .chip-button {
     padding: 0.45rem 0.85rem;
-    border-radius: 14px;
+    border-radius: 18px;
     background: var(--color-jade-tint);
     color: var(--color-jade-deep);
     font-size: 0.88rem;
@@ -422,7 +457,7 @@ body {
     padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
     overflow-y: auto;
     border: 0;
-    border-radius: 22px 22px 0 0;
+    border-radius: 28px 28px 0 0;
     background: var(--color-surface);
     color: var(--color-ink);
   }
@@ -432,7 +467,7 @@ body {
   @media (width >= 40rem) {
     .sheet {
       margin: auto;
-      border-radius: 22px;
+      border-radius: 28px;
     }
   }
 
@@ -441,7 +476,7 @@ body {
     display: inline-block;
     overflow-wrap: anywhere;
     padding: 0 0.35rem;
-    border-radius: 3px;
+    border-radius: 7px;
     background: var(--color-marker);
     color: var(--color-ink);
     font-weight: 500;
@@ -519,6 +554,207 @@ body {
     border: 1px solid var(--color-line);
     border-bottom-left-radius: 5px;
   }
+  /* 對話就是編輯器：泡泡裡直接打字，高度跟著內容走 */
+  .bubble-edit {
+    width: 85%;
+  }
+  .bubble-edit > .bubble {
+    display: grid;
+    max-width: none;
+    font-size: 1rem;
+  }
+  .bubble-edit > .bubble::after {
+    content: attr(data-text) " ";
+    visibility: hidden;
+  }
+  .bubble-edit > .bubble::after,
+  .bubble-edit textarea {
+    grid-area: 1 / 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .bubble-edit textarea {
+    padding: 0;
+    overflow: hidden;
+    resize: none;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    outline: none;
+  }
+  .bubble-edit textarea::placeholder {
+    color: inherit;
+    opacity: 0.82;
+  }
+  .bubble-edit > .bubble:focus-within {
+    outline: 3px solid var(--color-marker);
+    outline-offset: 2px;
+  }
+  /* 沒在打字時只是藏起來，位置要留著：打完字直接按下面的按鈕時，頁面縮一下，那一下就按空了 */
+  .bubble-name {
+    visibility: hidden;
+    margin-bottom: -0.7rem;
+    min-height: 2.25rem;
+    padding: 0 0.6rem;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--color-jade-deep);
+    cursor: pointer;
+  }
+  .bubble-edit:focus-within > .bubble-name {
+    visibility: visible;
+  }
+  /* 對話編輯的外框，和每一則上方的小字 */
+  .chat-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    max-width: 30rem;
+    padding: 1.1rem;
+    border-radius: var(--radius-panel, 22px);
+    background: var(--color-surface);
+  }
+  .chat-turn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+  .chat-turn[data-from="fan"] {
+    align-items: flex-start;
+  }
+  .chat-empty {
+    width: 85%;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 1.5px dashed var(--color-ink-soft);
+    border-radius: var(--radius-bubble);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .chat-empty:hover {
+    background: var(--color-line-soft);
+  }
+  .chat-note {
+    font-size: 0.86rem;
+    color: var(--color-ink-soft);
+  }
+
+  /* 點了就選的標籤 */
+  .pick-chip {
+    max-width: 100%;
+    min-height: 2.75rem;
+    padding: 0.4rem 1rem;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    font-weight: 500;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .pick-chip[aria-pressed="true"] {
+    background: var(--color-jade);
+    color: #fff;
+  }
+  /* 電子報：直接在信上寫 */
+  .letter {
+    padding: 1.1rem;
+    border: 1.5px solid var(--color-line);
+    border-radius: 20px;
+    background: var(--color-surface);
+  }
+  .letter-subject,
+  .letter-body {
+    display: block;
+    width: 100%;
+    background: transparent;
+    font-size: 1rem;
+  }
+  .letter-subject {
+    min-height: 3rem;
+    border-bottom: 1px solid var(--color-line);
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+  .letter-body {
+    margin: 0.9rem 0;
+    line-height: 1.75;
+    resize: vertical;
+    field-sizing: content;
+    min-height: 13rem;
+  }
+  .letter-button {
+    width: 100%;
+    max-width: 18rem;
+    cursor: text;
+    text-align: center;
+  }
+  input.bubble-button {
+    width: 85%;
+    max-width: none;
+    cursor: text;
+  }
+
+  /* 流程裡的選項、岔路和每一步之間的「＋」 */
+  .flow-choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    width: 85%;
+    padding: 0.45rem 0.5rem 0.5rem 0.75rem;
+    border: 1.5px solid var(--color-line);
+    border-radius: 16px;
+  }
+  .flow-choice[data-on] {
+    border-color: var(--color-jade);
+  }
+  .flow-title {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.5rem;
+    background: transparent;
+    color: var(--color-jade-deep);
+    font-size: 1rem;
+    font-weight: 500;
+  }
+  .flow-go {
+    min-height: 2.5rem;
+    padding: 0 0.9rem;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .flow-go[aria-pressed="true"] {
+    background: var(--color-jade);
+    color: #fff;
+  }
+  .flow-aside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.9rem 1rem;
+    border-radius: 16px;
+    background: var(--color-paper);
+  }
+  .flow-link {
+    display: flex;
+    justify-content: center;
+  }
+  .flow-link .slot {
+    min-width: 2.75rem;
+    min-height: 2.5rem;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    color: var(--color-ink);
+    font-size: 0.95rem;
+  }
+
   .bubble-button {
     display: block;
     width: 100%;
@@ -604,7 +840,8 @@ body {
   }
   .segment button[aria-pressed="true"] {
     background: var(--color-surface);
-    color: var(--color-jade-deep);
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgb(20 48 31 / 16%);
   }
 
   /* 編輯器裡的手機預覽 */
@@ -632,12 +869,17 @@ body {
     min-height: 100%;
   }
 
-  /* 點字修改時整段攤開，手機上才不用在小視窗裡再捲一次 */
-  @media (width < 64rem) {
-    .phone-screen[data-open] {
-      height: auto;
-      min-height: 24rem;
-    }
+  /* 點字修改時整段攤開，不用在小視窗裡再捲一次；選單也才不會被手機的邊框切掉 */
+  .phone-screen[data-open] {
+    height: auto;
+    overflow: visible;
+  }
+  .phone-screen[data-open] > .fan-page {
+    min-height: 26rem;
+    border-radius: 1.85rem;
+  }
+  .phone-screen[data-open] .fan-band {
+    border-radius: 1.85rem 1.85rem 0 0;
   }
 
   /* 後台每一頁最下面的說明與客服 */
@@ -678,89 +920,134 @@ body {
     background: var(--color-paper);
   }
 
-  /* 選項與標籤並排：窄螢幕縮小內距，讓文字多露出一些 */
-  .option-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 2.25rem;
-    align-items: center;
-    gap: 0.5rem 0.4rem;
-  }
-  @media (width < 30rem) {
-    .option-grid .field {
-      padding-inline: 0.55rem;
-    }
-  }
-
-  /* 玩法：窄螢幕一行一種，說明才不會被擠成直排 */
-  .kind-list {
-    display: grid;
-    gap: 0.5rem;
-  }
-  @media (width >= 40rem) {
-    .kind-list {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  .kind {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.7rem 0.9rem;
-    border-radius: var(--radius-field);
-    border: 1.5px solid var(--color-line);
-    cursor: pointer;
-  }
-  .kind:has(:checked) {
-    border-color: var(--color-jade);
-    background: var(--color-jade-tint);
-  }
-  .kind:has(:disabled) {
-    cursor: not-allowed;
-  }
-  .kind:has(:disabled):not(:has(:checked)) {
-    opacity: 0.5;
-  }
-  .kind:has(:focus-visible) {
-    outline: 2px solid var(--color-jade);
-    outline-offset: 2px;
-  }
-
   .fan-swatch {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2.5rem;
-    padding: 0 0.9rem 0 0.5rem;
-    border-radius: 999px;
-    border: 1.5px solid var(--color-line);
-    font-size: 0.9rem;
-    cursor: pointer;
-  }
-  .fan-swatch span {
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 4px solid var(--color-paper);
     border-radius: 50%;
     background: #1f7a4d;
+    cursor: pointer;
   }
-  .fan-swatch[data-theme="persimmon"] span {
+  .fan-swatch[data-theme="persimmon"] {
     background: #b8430f;
   }
-  .fan-swatch[data-theme="berry"] span {
+  .fan-swatch[data-theme="berry"] {
     background: #a8245a;
   }
-  .fan-swatch[data-theme="sea"] span {
+  .fan-swatch[data-theme="sea"] {
     background: #1b5f9e;
   }
-  .fan-swatch[data-theme="grape"] span {
+  .fan-swatch[data-theme="grape"] {
     background: #67429b;
   }
-  .fan-swatch:has(:checked) {
-    border-color: var(--color-ink);
-    font-weight: 500;
+  .fan-swatch[aria-pressed="true"] {
+    box-shadow: 0 0 0 3px var(--color-ink);
   }
-  .fan-swatch:has(:focus-visible) {
-    outline: 2px solid var(--color-jade);
-    outline-offset: 2px;
+
+  /* 活動編輯：手機上方的段落鈕，與手機裡的小標 */
+  .canvas-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    max-width: 23.5rem;
+    margin-inline: auto;
+  }
+  .canvas-step {
+    flex-shrink: 0;
+    min-width: 2.6rem;
+    height: 2.75rem;
+    padding: 0 0.7rem;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .canvas-step:hover {
+    background: var(--color-line);
+  }
+  .canvas-step[aria-pressed="true"] {
+    background: var(--color-ink);
+    color: #fff;
+  }
+  /* 選項文字和標籤上下排，文字再長也不會被擠成直的 */
+  .fan-option.canvas-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    padding-right: 2.75rem;
+    cursor: default;
+  }
+  .canvas-option .canvas-remove {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+  }
+  .canvas-chip {
+    --chip: #fff0c4;
+    display: inline-block;
+    max-width: 100%;
+  }
+  .canvas-chip[data-result="1"] {
+    --chip: #cfe6c0;
+  }
+  .canvas-chip[data-result="2"] {
+    --chip: #cfe2f3;
+  }
+  .canvas-chip[data-result="3"] {
+    --chip: #f3d5e0;
+  }
+  .canvas-chip .slot-box {
+    display: block;
+  }
+  .canvas-chip .slot {
+    max-width: 100%;
+    min-height: 2.25rem;
+    padding: 0.2rem 0.75rem;
+    overflow-wrap: anywhere;
+    border: 0;
+    border-radius: 18px;
+    background: var(--chip);
+    color: var(--color-ink);
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  .canvas-remove {
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    color: var(--color-ink-soft);
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+  .canvas-remove:hover {
+    background: var(--color-alert-tint);
+    color: var(--color-alert);
+  }
+  .canvas-add {
+    align-self: flex-start;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border-radius: 999px;
+    color: var(--fan);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .canvas-add:hover {
+    background: #fff;
+  }
+
+  /* 收起來的次要設定 */
+  .more > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
   }
 
   /* 首頁：一顆果子代表一位新粉絲，顏色對應來源活動 */
@@ -771,6 +1058,130 @@ body {
     height: 1.15rem;
     border-radius: 48% 52% 55% 45% / 45% 45% 55% 55%;
     background: var(--fruit);
+  }
+
+  /* 點得開的果子：手指點得到的範圍比果子大 */
+  .fruit-pick {
+    display: grid;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 0.14s ease-out;
+  }
+  .fruit-pick:hover .fruit,
+  .fruit-pick[aria-pressed="true"] .fruit {
+    transform: scale(1.35);
+  }
+  .fruit-pick[aria-pressed="true"] {
+    background: var(--color-line-soft);
+  }
+
+  /* 介紹頁的示範 */
+  .demo-crowd {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .demo-crowd li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 999px;
+    color: var(--color-ink-soft);
+  }
+  .demo-crowd [data-on] {
+    background: var(--color-line-soft);
+    color: var(--color-ink);
+  }
+  .demo-crowd [data-won] {
+    background: var(--color-marker);
+    font-weight: 700;
+  }
+  .demo-result {
+    padding: 1rem 1.2rem;
+    border: 2px solid var(--color-line);
+    border-radius: 18px;
+  }
+  .demo-result[data-on] {
+    border-color: var(--color-ripe);
+    background: var(--color-paper);
+  }
+
+  /* 一次一步的步驟圓點 */
+  .step-dot {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .step-dot[aria-current="step"] {
+    background: var(--color-marker);
+  }
+
+  /* 照著 LINE 後台畫的示意圖 */
+  .line-pic {
+    display: grid;
+    grid-template-columns: 7.6rem minmax(0, 1fr);
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-field);
+    font-size: 0.86rem;
+  }
+  .line-pic-menu {
+    display: grid;
+    align-content: start;
+    gap: 0.2rem;
+    padding: 0.7rem 0.5rem;
+    background: var(--color-line-soft);
+  }
+  .line-pic-menu span {
+    padding: 0.35rem 0.4rem;
+    border-radius: 8px;
+  }
+  .line-pic-menu [data-on] {
+    background: var(--color-marker);
+    font-weight: 700;
+  }
+  .line-pic-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 0.6rem;
+    min-height: 8.5rem;
+    padding: 0.8rem;
+  }
+  .line-pic-button {
+    justify-self: center;
+    max-width: 100%;
+    padding: 0.5rem 0.6rem;
+    border-radius: 8px;
+    background: #067a3e;
+    color: #fff;
+    font-weight: 700;
+    text-align: center;
+  }
+  .line-pic-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.2rem 0.6rem;
+  }
+  .line-pic-toggle {
+    width: 2.4rem;
+    height: 1.35rem;
+    border-radius: 999px;
+    background: radial-gradient(circle at 0.68rem 50%, #fff 0.5rem, transparent 0.53rem) #8a938d;
+  }
+  .line-pic-toggle[data-on] {
+    background: radial-gradient(circle at 1.72rem 50%, #fff 0.5rem, transparent 0.53rem) #067a3e;
   }
 
   /* 粉絲看到的活動頁。顏色由 data-theme 決定，每一種都和白字有足夠對比。 */
@@ -784,19 +1195,23 @@ body {
     font-size: 1rem;
     line-height: 1.65;
   }
-  .fan-page[data-theme="persimmon"] {
+  .fan-page[data-theme="persimmon"],
+  .kind-tile[data-theme="persimmon"] {
     --fan: #b8430f;
     --fan-tint: #fdf0e6;
   }
-  .fan-page[data-theme="berry"] {
+  .fan-page[data-theme="berry"],
+  .kind-tile[data-theme="berry"] {
     --fan: #a8245a;
     --fan-tint: #fbedf2;
   }
-  .fan-page[data-theme="sea"] {
+  .fan-page[data-theme="sea"],
+  .kind-tile[data-theme="sea"] {
     --fan: #1b5f9e;
     --fan-tint: #eaf3fa;
   }
-  .fan-page[data-theme="grape"] {
+  .fan-page[data-theme="grape"],
+  .kind-tile[data-theme="grape"] {
     --fan: #67429b;
     --fan-tint: #f3eef9;
   }
@@ -820,7 +1235,7 @@ body {
   }
   .fan-title {
     margin-top: 0.4rem;
-    font-family: var(--font-display);
+    font-family: var(--font-hand);
     font-size: 2rem;
     font-weight: 700;
     line-height: 1.3;
@@ -885,6 +1300,10 @@ body {
     background: #fff;
   }
   /* 點字修改：文字照原樣，只用虛線提示可以點 */
+  .fan-edit[data-empty] {
+    opacity: 0.7;
+    font-weight: 400;
+  }
   .fan-edit {
     display: inline;
     text-align: left;
@@ -920,7 +1339,7 @@ body {
   }
   .fan-result-title {
     margin-top: 0.15rem;
-    font-family: var(--font-display);
+    font-family: var(--font-hand);
     font-size: 1.75rem;
     font-weight: 700;
     line-height: 1.3;
@@ -1073,6 +1492,268 @@ body {
     }
   }
 
+  /* 句子裡可以點的字 */
+  .slot-box {
+    position: relative;
+    display: inline-block;
+  }
+  .slot {
+    padding: 0 0.1em;
+    border-bottom: 0.07em solid currentColor;
+    color: var(--color-ripe);
+    font: inherit;
+    line-height: 1.25;
+    cursor: pointer;
+  }
+  .on-leaf .slot {
+    color: var(--color-marker);
+  }
+  .slot:hover {
+    background: rgb(255 194 51 / 20%);
+  }
+  /* 後台「做一個活動」的那句話，和首頁同一種寫法 */
+  .sentence {
+    font-family: var(--font-display);
+    font-size: clamp(1.6rem, 8.4vw, 2.6rem);
+    font-weight: 900;
+    line-height: 1.55;
+  }
+  .sentence .slot,
+  .sentence-sm .slot {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .sentence-sm {
+    font-family: var(--font-display);
+    font-size: clamp(1.25rem, 6vw, 1.6rem);
+    font-weight: 900;
+    line-height: 1.7;
+  }
+  .slot-menu {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 0.5rem);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0.4rem;
+    border-radius: 20px;
+    background: var(--color-surface);
+    box-shadow: 0 14px 40px rgb(20 48 31 / 28%);
+    color: var(--color-ink);
+    font: 400 1rem/1.4 var(--font-sans);
+    letter-spacing: 0;
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+  .slot-menu button {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 0.9rem;
+    border-radius: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .slot-menu button:hover {
+    background: var(--color-line-soft);
+  }
+  .slot-menu button[aria-pressed="true"] {
+    background: var(--color-marker);
+    font-weight: 700;
+  }
+
+  /* 果園 */
+  .orchard {
+    position: relative;
+    isolation: isolate;
+  }
+  .orchard-branches {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    height: 300px;
+  }
+  .orchard-spot,
+  .orchard-ask {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+  }
+  .orchard-spot {
+    width: 62px;
+    margin: -4px 0 0 -31px;
+  }
+  .orchard-spot[data-off] {
+    opacity: 0.25;
+  }
+  .orchard-fruit {
+    position: relative;
+    display: block;
+    width: 100%;
+    cursor: pointer;
+    transform-origin: 50% -12px;
+    border-radius: 24px;
+  }
+  .orchard-fruit svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .orchard-skin {
+    fill: #7fae5d;
+  }
+  .orchard-name {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    translate: -50% 0;
+    white-space: nowrap;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  .orchard-got {
+    position: absolute;
+    bottom: 96%;
+    left: 50%;
+    translate: -50% 0;
+    width: max-content;
+    padding: 0.35rem 0.7rem;
+    border-radius: 14px;
+    background: #fff;
+    color: var(--color-ink);
+    font-size: 0.82rem;
+    line-height: 1.35;
+  }
+  .orchard-ask {
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 17rem;
+    padding: 1rem;
+    border-radius: 24px;
+    background: #fff;
+    box-shadow: 0 16px 44px rgb(0 0 0 / 34%);
+    color: var(--color-ink);
+    left: clamp(0.75rem, calc(var(--x) - 8.5rem), calc(100% - 17.75rem));
+  }
+  .orchard-say {
+    position: relative;
+    z-index: 2;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: 21.5rem 1.25rem 3rem;
+    pointer-events: none;
+  }
+  .orchard-say button,
+  .orchard-say a {
+    pointer-events: auto;
+  }
+  .orchard-tag {
+    min-height: 2.75rem;
+    padding: 0 1.1rem;
+    border-radius: 999px;
+    background: var(--color-cream);
+    color: var(--color-ink);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .orchard-tag[aria-pressed="true"] {
+    background: #fff;
+    box-shadow: 0 0 0 3px var(--color-leaf), 0 0 0 6px var(--color-marker);
+    font-weight: 700;
+  }
+  @media (width < 48rem) {
+    .orchard-spot,
+    .orchard-ask {
+      left: var(--mx);
+      top: var(--my);
+    }
+    .orchard-spot {
+      width: 54px;
+      margin-left: -27px;
+    }
+    .orchard-ask {
+      left: clamp(0.75rem, calc(var(--mx) - 8.5rem), calc(100% - 17.75rem));
+    }
+    .orchard-say {
+      padding: 19.5rem 1.25rem 2rem;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .orchard-spot {
+      transition: opacity 0.2s;
+    }
+    .orchard-skin {
+      transition: fill 0.5s;
+    }
+    .orchard-fruit:hover {
+      animation: sway 0.7s ease-in-out;
+    }
+    .orchard-fruit[data-ripe] svg {
+      animation: ripen 0.5s cubic-bezier(0.3, 1.7, 0.5, 1);
+    }
+    .orchard-ask,
+    .orchard-got,
+    .slot-menu {
+      animation: pop-in 0.18s ease-out both;
+    }
+  }
+
+  .range {
+    display: block;
+    width: 100%;
+    height: 2.75rem;
+    accent-color: var(--color-ripe);
+    cursor: pointer;
+  }
+
+  .faq details {
+    border-bottom: 1px solid var(--color-line);
+  }
+  .faq summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 0;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+  }
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq summary::after {
+    content: "＋" / "";
+    color: var(--color-ripe);
+  }
+  .faq details[open] summary::after {
+    content: "－" / "";
+  }
+  .faq details > :not(summary) {
+    padding-bottom: 1.1rem;
+  }
+
+  /* 各種活動的入口，用活動頁自己的五種配色 */
+  .kind-tile {
+    --fan: #1f7a4d;
+    display: flex;
+    align-items: flex-end;
+    min-height: 7rem;
+    padding: 1rem;
+    border-radius: 24px;
+    background: var(--fan);
+    color: #fff;
+    font-family: var(--font-hand);
+    font-size: clamp(1.15rem, 5.4vw, 1.4rem);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .phone-on-leaf {
+    background: #0b2418;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 35%);
+  }
+
   .skeleton {
     border-radius: var(--radius-field);
     background: var(--color-line-soft);
@@ -1137,7 +1818,7 @@ body {
     margin-bottom: 0.5rem;
     font-family: var(--font-display);
     font-size: 1.25rem;
-    font-weight: 700;
+    font-weight: 900;
     line-height: 1.4;
   }
   .legal p,
@@ -1166,6 +1847,28 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .thread-in {
     animation: thread-in 0.28s ease-out both;
+  }
+}
+
+@keyframes sway {
+  30% {
+    rotate: 9deg;
+  }
+  65% {
+    rotate: -6deg;
+  }
+}
+
+@keyframes ripen {
+  from {
+    scale: 0.8;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 

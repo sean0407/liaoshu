@@ -12,6 +12,7 @@ export function TagInput({
   max = 50,
   maxLength = 50,
   variant = "tag",
+  bare,
 }: {
   label: string;
   value: string[];
@@ -21,6 +22,8 @@ export function TagInput({
   max?: number;
   maxLength?: number;
   variant?: "keyword" | "tag";
+  /** 放在對話泡泡裡：不畫外框，名稱只給螢幕閱讀器 */
+  bare?: boolean;
 }) {
   const id = useId();
   const [draft, setDraft] = useState("");
@@ -38,8 +41,8 @@ export function TagInput({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // 注音／倉頡選字時按 Enter 不算送出
-    if (event.nativeEvent.isComposing) return;
+    // 注音／倉頡選字時按 Enter 不算送出。Safari 這時 isComposing 已經是 false，要看 keyCode 229
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
       commit(draft);
@@ -50,10 +53,10 @@ export function TagInput({
 
   return (
     <div>
-      <label className="label" htmlFor={id}>
+      <label className={bare ? "sr-only" : "label"} htmlFor={id}>
         {label}
       </label>
-      <div className="field flex flex-wrap items-center gap-1.5 focus-within:border-jade focus-within:outline-2 focus-within:outline-jade">
+      <div className={`flex flex-wrap items-center gap-1.5 ${bare ? "" : "field focus-within:border-jade focus-within:outline-2 focus-within:outline-jade"}`}>
         {value.map((item) => (
           <span key={item} className={`${variant === "keyword" ? "keyword" : "tag"} inline-flex items-center gap-1`}>
             {item}
@@ -74,7 +77,7 @@ export function TagInput({
           onKeyDown={onKeyDown}
           onBlur={() => commit(draft)}
           placeholder={value.length === 0 ? placeholder : undefined}
-          className="min-w-[8rem] flex-1 bg-transparent py-0.5 outline-none"
+          className={`min-w-[8rem] flex-1 bg-transparent py-0.5 ${bare ? "min-h-9 text-base" : "outline-none"}`}
         />
       </div>
       {hint ? <p className="hint">{hint}</p> : null}

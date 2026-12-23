@@ -9,7 +9,7 @@ import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { must } from "@/lib/db/must";
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
-import { parseFlowDefinition } from "@/lib/flow/types";
+import { parseFlowDefinition, type FlowDefinition } from "@/lib/flow/types";
 
 export const metadata: Metadata = { title: t.nav.flows };
 
@@ -63,12 +63,29 @@ async function FlowList({ searchParams }: { searchParams: PageProps<"/app/flows"
   );
 }
 
+/** 範本長什麼樣子：粉絲收到的第一則 */
+function TemplateChat({ definition }: { definition: FlowDefinition }) {
+  const first = definition.nodes.find((node) => node.id === definition.start);
+  if (first?.type !== "message") return null;
+  return (
+    <div className="mt-2 grid max-w-xs justify-items-start gap-1.5">
+      <p className="bubble bubble-in">{first.text.replace("{{name}}", "小安")}</p>
+      <p className="flex flex-wrap gap-1.5">
+        {[...first.buttons, ...first.quickReplies].map((button) => (
+          <span key={button.title} className="bubble-chip">
+            {button.title}
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
 export default function FlowsPage(props: PageProps<"/app/flows">) {
   return (
     <>
       <PageHeader
         title={t.nav.flows}
-        description="用按鈕一步一步帶粉絲往下走，可以收 Email，也可以轉給真人。"
       />
       <Suspense fallback={<PageSkeleton rows={3} />}>
         <FlowList searchParams={props.searchParams} />
@@ -82,7 +99,7 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
               <input type="hidden" name="template" value={template.id} />
               <div className="min-w-0 flex-1 basis-64">
                 <p className="font-medium">{template.name}</p>
-                <p className="muted text-[0.9rem]">{template.description}</p>
+                <TemplateChat definition={template.definition} />
               </div>
               <SubmitButton className="btn btn-sm">用這個範本</SubmitButton>
             </form>
@@ -91,7 +108,6 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
             <input type="hidden" name="template" value="" />
             <div className="min-w-0 flex-1 basis-64">
               <p className="font-medium">空白流程</p>
-              <p className="muted text-[0.9rem]">從第一步開始自己安排。</p>
             </div>
             <SubmitButton className="btn btn-sm">從空白開始</SubmitButton>
           </form>

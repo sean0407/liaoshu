@@ -5,7 +5,7 @@ import { PAGE_LIMITS, type PageContent } from "./types";
 // 預覽上點哪句改哪句、請 AI 改一段、檢查還沒填的地方，都用同一份清單。
 
 type Texts = { title: string; content: PageContent };
-export type PageText = { key: string; label: string; value: string; max: number; long?: boolean; url?: boolean };
+export type PageText = { key: string; label: string; value: string; max: number; long?: boolean; url?: boolean; /** 改這一段之前要知道的事 */ hint?: string };
 
 const text = t.editor;
 
@@ -14,10 +14,10 @@ export function listTexts({ title, content }: Texts): PageText[] {
   const { questions, results, kind } = content;
   const draw = kind === "draw";
   return [
-    { key: "organizer", label: text.organizer, value: content.organizer, max: PAGE_LIMITS.organizer },
+    { key: "organizer", label: text.organizer, value: content.organizer, max: PAGE_LIMITS.organizer, hint: text.organizerHint },
     { key: "title", label: text.title, value: title, max: PAGE_LIMITS.title },
     { key: "intro", label: text.intro, value: content.intro, max: PAGE_LIMITS.text, long: true },
-    ...(draw ? [{ key: "rules", label: text.rules, value: content.rules, max: PAGE_LIMITS.rules, long: true }] : []),
+    ...(draw ? [{ key: "rules", label: text.rules, value: content.rules, max: PAGE_LIMITS.rules, long: true, hint: text.rulesHint }] : []),
     ...questions.flatMap((question, qi) => [
       { key: `questions.${qi}.prompt`, label: text.question(qi + 1), value: question.prompt, max: PAGE_LIMITS.text, long: true },
       ...question.options.map((option, oi) => ({ key: `questions.${qi}.options.${oi}.label`, label: text.option(oi + 1), value: option.label, max: PAGE_LIMITS.option })),
@@ -29,8 +29,8 @@ export function listTexts({ title, content }: Texts): PageText[] {
         ])
       : []),
     { key: "giftName", label: draw ? text.prize : text.giftName, value: content.giftName, max: PAGE_LIMITS.gift },
-    { key: "thanks", label: draw ? text.drawThanks : text.thanks, value: content.thanks, max: PAGE_LIMITS.text, long: true },
-    ...(draw ? [] : [{ key: "giftUrl", label: text.giftUrl, value: content.giftUrl, max: 500, url: true }]),
+    { key: "thanks", label: draw ? text.drawThanks : text.thanks, value: content.thanks, max: PAGE_LIMITS.text, long: true, hint: draw ? undefined : text.thanksHint },
+    ...(draw ? [] : [{ key: "giftUrl", label: text.giftUrl, value: content.giftUrl, max: 500, url: true, hint: text.giftUrlHint }]),
   ];
 }
 

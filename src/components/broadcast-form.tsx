@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { audienceAction, sendBroadcastAction, testNewsletterAction, type Audience } from "@/app/actions/broadcasts";
+import { BubbleText } from "@/components/chat-edit";
+import { Slot } from "@/components/slot";
 import { t } from "@/i18n/app";
 import { BROADCAST_MAX, quotaLeft } from "@/lib/broadcast/types";
 
@@ -17,6 +19,7 @@ type Props = {
   mail: { replyTo: string; address: string; paused: "bounced" | "complained" | null } | null;
 };
 const MAIL = "email";
+const SHOWN_TAGS = 8;
 const EMPTY = { subject: "", body: "", button: "", buttonTitle: "", buttonUrl: "" };
 
 /** 寫一則 LINE 消息或電子報：選對象時就看得到人數和額度，確認後才送出 */
@@ -25,6 +28,7 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
   const id = useId();
   const [channelId, setChannelId] = useState(channels[0]?.id ?? MAIL);
   const [tag, setTag] = useState(initialTag);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [draft, setDraft] = useState(EMPTY);
   const [address, setAddress] = useState(mail?.address ?? "");
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
@@ -37,6 +41,7 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
   const sendId = useRef<string | null>(null);
   const sent = useRef(false);
 
+  const kinds = [...channels.map((c) => ({ value: c.id, label: text.line(c.name) })), ...(mail ? [{ value: MAIL, label: text.email }] : [])];
   const byMail = channelId === MAIL;
   const paused = byMail ? (mail?.paused ?? null) : null;
   const key = `${channelId}:${tag}:${round}`;
@@ -130,121 +135,98 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
     });
   }
 
+  const chips = tagsOpen ? tags : [...new Set([...(tag ? [tag] : []), ...tags])].slice(0, SHOWN_TAGS);
+  const buttonPicker = (shown: string) => (
+    <Slot
+      label={text.button}
+      value={draft.button}
+      text={shown}
+      options={[...pages.map((p) => ({ value: p.id, label: text.pageButton(p.title) })), { value: "custom", label: text.customButton }, { value: "", label: text.noButton }]}
+      onPick={(value) => {
+        const own = [text.buttonDefault, text.buttonDefaultLink, ""].includes(draft.buttonTitle);
+        set({ button: value, ...(own ? { buttonTitle: value === "custom" ? text.buttonDefaultLink : text.buttonDefault } : {}) });
+      }}
+    />
+  );
+  const buttonFields = draft.button ? (
+    <>
+      <input aria-label={text.buttonTitle} className={byMail ? "btn btn-primary letter-button" : "bubble-button"} maxLength={BROADCAST_MAX.button} value={draft.buttonTitle} placeholder={text.buttonTitle} onChange={(e) => set({ buttonTitle: e.target.value })} />
+      {page ? null : <input aria-label={text.buttonUrl} type="url" inputMode="url" className="field" placeholder="https://" value={draft.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} />}
+      <p className="chat-note max-w-full">{buttonPicker(page ? text.pageButton(page.title) : text.customButton)}</p>
+    </>
+  ) : (
+    <p>{buttonPicker(text.addButton)}</p>
+  );
+
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="panel min-w-0 space-y-5 p-4 sm:p-5">
-        {channels.length + (mail ? 1 : 0) > 1 ? (
-          <div>
-            <label className="label" htmlFor={`${id}-channel`}>
-              {text.kind}
-            </label>
-            <select
-              id={`${id}-channel`}
-              className="field"
+    <div className="max-w-[34rem] space-y-6">
+      <div>
+        <p className="sentence-sm">
+          用
+          {kinds.length > 1 ? (
+            <Slot
+              label={text.kind}
               value={channelId}
-              onChange={(e) => {
+              text={kinds.find((k) => k.value === channelId)!.label}
+              options={kinds}
+              onPick={(value) => {
                 sendId.current = null;
-                setChannelId(e.target.value);
+                setChannelId(value);
+              }}
+            />
+          ) : (
+            ` ${kinds[0].label} `
+          )}
+          傳給
+        </p>
+        <div role="group" aria-label={text.to} className="mt-3 flex flex-wrap gap-2">
+          {["", ...chips].map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="pick-chip"
+              aria-pressed={tag === name}
+              onClick={() => {
+                sendId.current = null;
+                setTag(name);
               }}
             >
-              {channels.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {text.line(c.name)}
-                </option>
-              ))}
-              {mail ? <option value={MAIL}>{text.email}</option> : null}
-            </select>
-          </div>
-        ) : null}
-        <div>
-          <label className="label" htmlFor={`${id}-tag`}>
-            {text.to}
-          </label>
-          <select
-            id={`${id}-tag`}
-            className="field"
-            value={tag}
-            onChange={(e) => {
-              sendId.current = null;
-              setTag(e.target.value);
-            }}
-          >
-            <option value="">{byMail ? text.everyoneEmail : text.everyone}</option>
-            {tags.map((name) => (
-              <option key={name} value={name}>
-                {text.audience(name)}
-              </option>
-            ))}
-          </select>
+              {name || (byMail ? text.everyoneEmail : text.everyone)}
+            </button>
+          ))}
+          {tags.length > chips.length ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTagsOpen(true)}>
+              {text.moreTags(tags.length - chips.length)}
+            </button>
+          ) : null}
         </div>
-        {byMail ? (
-          <div>
-            <label className="label" htmlFor={`${id}-subject`}>
-              {text.subject}
-            </label>
-            <input id={`${id}-subject`} className="field" maxLength={BROADCAST_MAX.subject} placeholder={text.subjectPlaceholder} value={draft.subject} onChange={(e) => set({ subject: e.target.value })} />
-          </div>
-        ) : null}
-        <div>
-          <label className="label" htmlFor={`${id}-body`}>
-            {text.message}
-          </label>
-          <textarea
-            id={`${id}-body`}
-            className="field"
-            rows={byMail ? 12 : 6}
-            maxLength={max}
-            placeholder={byMail ? text.emailPlaceholder : text.messagePlaceholder}
-            aria-describedby={`${id}-body-hint`}
-            value={draft.body}
-            onChange={(e) => set({ body: e.target.value })}
-          />
-          <p id={`${id}-body-hint`} className="hint">
-            {text.messageHint(draft.body.length, max)}
-          </p>
+        <div role="status" className="mt-3 min-h-12">
+          {paused ? (
+            <>
+              <p className="font-medium">{text.paused}</p>
+              <p className="muted mt-1">{text.pausedBody[paused]}</p>
+            </>
+          ) : !known ? (
+            <p className="muted">{text.counting}</p>
+          ) : "error" in known ? (
+            <p className="text-alert">{known.error}</p>
+          ) : count === 0 ? (
+            <p>{text.none}</p>
+          ) : (
+            <>
+              <p className="font-medium">{text.count(count)}</p>
+              <p className={short ? "text-alert" : "muted text-[0.9rem]"}>{quotaNote}</p>
+            </>
+          )}
         </div>
-        <div>
-          <label className="label" htmlFor={`${id}-button`}>
-            {text.button}
-          </label>
-          <select
-            id={`${id}-button`}
-            className="field"
-            value={draft.button}
-            onChange={(e) => {
-              const own = [text.buttonDefault, text.buttonDefaultLink, ""].includes(draft.buttonTitle);
-              set({ button: e.target.value, ...(own ? { buttonTitle: e.target.value === "custom" ? text.buttonDefaultLink : text.buttonDefault } : {}) });
-            }}
-          >
-            <option value="">{text.noButton}</option>
-            {pages.map((p) => (
-              <option key={p.id} value={p.id}>
-                {text.pageButton(p.title)}
-              </option>
-            ))}
-            <option value="custom">{text.customButton}</option>
-          </select>
-        </div>
-        {draft.button ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="label" htmlFor={`${id}-title`}>
-                {text.buttonTitle}
-              </label>
-              <input id={`${id}-title`} className="field" maxLength={BROADCAST_MAX.button} value={draft.buttonTitle} onChange={(e) => set({ buttonTitle: e.target.value })} />
-            </div>
-            {page ? null : (
-              <div>
-                <label className="label" htmlFor={`${id}-url`}>
-                  {text.buttonUrl}
-                </label>
-                <input id={`${id}-url`} type="url" inputMode="url" className="field" placeholder="https://" value={draft.buttonUrl} onChange={(e) => set({ buttonUrl: e.target.value })} />
-              </div>
-            )}
-          </div>
-        ) : null}
-        {byMail && mail ? (
-          <div>
+      </div>
+
+      {byMail && mail ? (
+        <div className="letter">
+          <input aria-label={text.subject} className="letter-subject" maxLength={BROADCAST_MAX.subject} placeholder={text.subjectPlaceholder} value={draft.subject} onChange={(e) => set({ subject: e.target.value })} />
+          <textarea aria-label={text.message} className="letter-body" rows={9} maxLength={max} placeholder={text.emailPlaceholder} value={draft.body} onChange={(e) => set({ body: e.target.value })} />
+          <div className="space-y-2">{buttonFields}</div>
+          <div className="border-line-soft mt-5 border-t pt-4">
             <label className="label" htmlFor={`${id}-address`}>
               {text.address}
             </label>
@@ -252,75 +234,40 @@ export function BroadcastForm({ channels, tags, pages, initialTag, mail }: Props
             <p id={`${id}-address-hint`} className="hint">
               {text.addressHint}
             </p>
-            <p className="hint mt-3 [overflow-wrap:anywhere]">
-              {text.replyTo(mail.replyTo)}
-              {text.unsubscribeNote}
+            <p className="faint mt-2 text-[0.86rem] [overflow-wrap:anywhere]">
+              <span className="underline">{text.unsubscribe}</span>　{text.replyTo(mail.replyTo)}
             </p>
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="chat-edit">
+          <div className="chat-turn">
+            <BubbleText label={text.message} max={max} value={draft.body} placeholder={text.messagePlaceholder} onChange={(body) => set({ body })} />
+            {buttonFields}
+          </div>
+        </div>
+      )}
 
-      <div className="min-w-0 space-y-4 lg:sticky lg:top-6">
-        <section className="panel p-4 sm:p-5">
-          <h2 className="section-title">{text.preview}</h2>
-          {draft.body.trim() ? (
-            byMail ? (
-              <div className="mt-3 [overflow-wrap:anywhere]">
-                {draft.subject.trim() ? <p className="font-medium">{draft.subject}</p> : null}
-                <p className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap text-[0.93rem]">{draft.body}</p>
-                {button ? <span className="btn btn-primary pointer-events-none mt-3 max-w-full">{button.title || text.buttonDefault}</span> : null}
-              </div>
-            ) : (
-            <div className="mt-3 max-w-[17rem] space-y-1.5">
-              <div className="bubble bubble-in !max-w-full">{draft.body}</div>
-              {button ? <span className="bubble-button [overflow-wrap:anywhere]">{button.title || text.buttonDefault}</span> : null}
-            </div>
-            )
-          ) : (
-            <p className="muted mt-2">{text.previewEmpty}</p>
-          )}
-          {byMail ? (
-            <>
-              <button type="button" className="btn mt-4" disabled={testing} onClick={sendTest}>
-                {testing ? text.testing : text.test}
-              </button>
-              {test ? (
-                <p role={test.ok ? "status" : "alert"} className={`mt-2 text-[0.88rem] [overflow-wrap:anywhere] ${test.ok ? "" : "text-alert"}`}>
-                  {test.message}
-                </p>
-              ) : null}
-            </>
-          ) : null}
-        </section>
-        <section className="panel p-4 sm:p-5">
-          <div role="status">
-            {paused ? (
-              <>
-                <p className="font-medium">{text.paused}</p>
-                <p className="muted mt-1">{text.pausedBody[paused]}</p>
-              </>
-            ) : !known ? (
-              <p className="muted">{text.counting}</p>
-            ) : "error" in known ? (
-              <p className="text-alert">{known.error}</p>
-            ) : count === 0 ? (
-              <p>{text.none}</p>
-            ) : (
-              <>
-                <p className="font-medium">{text.count(count)}</p>
-                <p className={short ? "text-alert mt-1" : "muted mt-1"}>{quotaNote}</p>
-              </>
-            )}
-          </div>
-          {error ? (
-            <p role="alert" className="notice notice-error mt-3">
-              {error}
-            </p>
-          ) : null}
-          <button type="button" className="btn btn-primary mt-4 w-full" disabled={pending || count === 0 || short || paused !== null} onClick={send}>
-            {pending ? text.sending : count > 0 ? text.send(count) : text.sendNone}
+      <div className="save-bar">
+        {error ? (
+          <p role="alert" className="notice notice-error basis-full">
+            {error}
+          </p>
+        ) : null}
+        {test ? (
+          <p role={test.ok ? "status" : "alert"} className={`notice basis-full [overflow-wrap:anywhere] ${test.ok ? "notice-info" : "notice-error"}`}>
+            {test.message}
+          </p>
+        ) : null}
+        <button type="button" className="btn btn-primary" disabled={pending || count === 0 || short || paused !== null} onClick={send}>
+          {pending ? text.sending : count > 0 ? text.send(count) : text.sendNone}
+        </button>
+        {byMail ? (
+          <button type="button" className="btn" disabled={testing} onClick={sendTest}>
+            {testing ? text.testing : text.test}
           </button>
-        </section>
+        ) : null}
+        {draft.body.length > max * 0.8 ? <span className="muted text-[0.86rem]">{text.messageHint(draft.body.length, max)}</span> : null}
       </div>
     </div>
   );

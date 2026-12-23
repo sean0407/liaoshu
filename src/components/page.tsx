@@ -65,5 +65,6 @@ const DATE_TIME = new Intl.DateTimeFormat("zh-TW", {
 });
 
 export function formatDateTime(iso: string | null | undefined): string {
-  return iso ? DATE_TIME.format(new Date(iso)) : "—";
+  // 日期和時間中間的空白，伺服器和各家瀏覽器用的字元不同，統一後兩邊畫出來才會一樣
+  return iso ? DATE_TIME.format(new Date(iso)).replace(/\s+/g, " ") : "—";
 }

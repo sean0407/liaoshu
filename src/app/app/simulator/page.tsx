@@ -37,7 +37,7 @@ export default function SimulatorPage({ searchParams }: PageProps<"/app/simulato
     <>
       <PageHeader
         title={t.nav.simulator}
-        description="扮演粉絲試一次。這裡的訊息不會真的送出去。"
+        description="這裡的訊息不會真的送出去。"
       />
       <Suspense fallback={<PageSkeleton />}>
         <Content searchParams={searchParams} />
