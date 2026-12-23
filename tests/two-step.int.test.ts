@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { closeAccount, confirmLink, hashToken, newToken, readSession, requestLink, setPassword, signIn, signOut } from "@/lib/accounts";
 import { decryptSecret } from "@/lib/crypto";
-import { base32, codeAt, disableTwoStep, enableTwoStep, passTwoStep, startTwoStep, stepOf, twoStepState } from "@/lib/two-step";
+import { base32, codeAt, disableTwoStep, enableTwoStep, passTwoStep, resetLoginTries, startTwoStep, stepOf, twoStepState } from "@/lib/two-step";
 import type { Email } from "@/lib/email/send";
 import { eraseAgain } from "../scripts/erase-again.mjs";
 import { admin, createUser, randomIp, removeUser, sql } from "./helpers/db";
@@ -174,6 +174,13 @@ describe("AC60：開啟與登入", () => {
     expect(await setPassword(mine, `Dd-${randomUUID()}`, admin)).toBe("ok");
     expect(await twoStepState(attacker, admin)).toBeNull();
     expect((await login(who.email)).result).toBe("bad");
+    // 換掉密碼後，別的裝置馬上登入得進來，不用等次數重新開始
+    await sql((db) => db.query("update accounts.users set password_hash = accounts.hash_password($1) where id = $2", [password, who.userId]));
+    await nextCode(who.userId);
+    const other = await secondStep(who.email);
+    expect(await passTwoStep(other, who.app(), admin)).toEqual({ result: "busy" });
+    await resetLoginTries(who.userId, admin);
+    expect((await passTwoStep(other, who.app(), admin)).result).toBe("ok");
   });
 
   it("別的裝置正在重設密碼時，被登出的裝置不能完成開啟；設定到一半的密鑰也作廢", async () => {
@@ -263,23 +270,34 @@ describe("從備份還原", () => {
     expect((await passTwoStep(await secondStep(who.email), who.codes[1], admin)).result).toBe("ok");
   });
 
-  it("備份之後開啟、關閉或換過密碼的帳號，舊密碼不能再登入，要重設密碼", async () => {
+  it("備份之後開啟、關閉過兩步驟驗證或換過密碼的帳號，舊密碼不能再登入；只換密碼時第二步照舊", async () => {
     const start = await last();
-    const [on, off, changed, same] = [await enabled(), await enabled(), await member(), await member()];
+    const [on, off, removed, changed, same] = [await enabled(), await enabled(), await enabled(), await enabled(), await member()];
+    const before = await last();
     await disableTwoStep(off.session, password, off.app(), admin);
-    await setPassword(await fromResetMail(changed.email), `Ff-${randomUUID()}`, admin);
-    const list = (await recorded(start)).filter((value) => [on, off, changed, same].some((who) => value.includes(who.userId)));
-    expect(new Set(list)).toEqual(new Set([on, off, changed].map((who) => `login:${who.userId}`)));
-    // 當成還原：回到只需要舊密碼
-    for (const who of [on, off, changed]) {
-      await sql((db) => db.query("update accounts.users set password_hash = accounts.hash_password($1) where id = $2", [password, who.userId]));
-      await sql((db) => db.query("delete from accounts.second_factors where user_id = $1", [who.userId]));
-    }
-    expect(await sql((db) => eraseAgain(db, list))).toBe(3);
+    // 手機和備用碼都不見時，管理員照 README 手動刪除
+    await sql((db) => db.query("delete from accounts.second_factors where user_id = $1", [removed.userId]));
+    const reset = await fromResetMail(changed.email);
+    expect((await passTwoStep(reset, changed.app(), admin)).result).toBe("ok");
+    expect(await setPassword(reset, `Ff-${randomUUID()}`, admin)).toBe("ok");
+    const mine = async (from: number) => (await recorded(from)).filter((value) => [on, off, removed, changed, same].some((who) => value.includes(who.userId)));
+    expect((await mine(start)).slice(0, 4)).toEqual([on, off, removed, changed].map((who) => `factor:${who.userId}`));
+    expect(await mine(before)).toEqual([`factor:${off.userId}`, `factor:${removed.userId}`, `password:${changed.userId}`]);
+
+    // 當成還原到 before 之前、changed 已經開啟之後：off 和 removed 又有兩步驟驗證，changed 回到舊密碼
+    const list = [`factor:${on.userId}`, ...(await mine(before))];
+    for (const who of [on, off, removed, changed]) await sql((db) => db.query("update accounts.users set password_hash = accounts.hash_password($1) where id = $2", [password, who.userId]));
+    expect(await sql((db) => eraseAgain(db, list))).toBe(4);
     expect(await sql((db) => eraseAgain(db, list))).toBe(0);
-    for (const who of [on, off, changed]) expect((await login(who.email)).result).toBe("bad");
+    for (const who of [on, off, removed, changed]) expect((await login(who.email)).result).toBe("bad");
     expect((await login(same.email)).result).toBe("ok");
     expect(await setPassword(await fromResetMail(on.email), password, admin)).toBe("ok");
     expect((await login(on.email)).result).toBe("ok");
+    // 只換過密碼的人，從信件進來還是要過第二步
+    await resetTries();
+    const again = await fromResetMail(changed.email);
+    expect(await setPassword(again, password, admin)).toBe("expired");
+    await nextCode(changed.userId);
+    expect(await passTwoStep(again, changed.app(), admin)).toEqual({ result: "ok", canReset: true });
   });
 });

@@ -91,7 +91,7 @@ $$ delete from accounts.users u where u.id = p_user and u.closing_at is not null
 -- 刪掉了哪些，只有隨機編號。和刪除在同一筆交易裡記下，再由網站送到資料庫以外保存（src/lib/erased.ts）。
 -- 備份只留 14 天，更早的紀錄用不到。
 -- value：account、channel、page、entry、person、contact 加編號；email 是「這一個 Email 清掉了」（contacts.email_id）；merge 是「前面的粉絲併進後面的」；
---   login 是「這個帳號換過密碼或兩步驟驗證」；code 是「這組備用碼用掉了」。
+--   password 是「這個帳號換過密碼」；factor 是「開啟或關閉過兩步驟驗證」；code 是「這組備用碼用掉了」。
 -- batch：送出時的批號，從 1 開始連續，還原時才看得出有沒有少一批。
 create table ops.erased (
   seq bigint generated always as identity primary key,

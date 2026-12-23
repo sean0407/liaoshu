@@ -33,12 +33,15 @@ for (const path of PUBLIC_PATHS) {
         // 測試網址本來就不開放收錄（AC49），這一項只有正式網域才會通過
         skipAudits: ["is-crawlable"],
       });
-      const { audits, categories } = result!.lhr;
+      const { audits, categories, finalDisplayedUrl } = result!.lhr;
+      expect(new URL(finalDisplayedUrl).pathname, "量到的要是這一頁，不是轉址後的").toBe(path);
       runs.push({
         lcp: audits["largest-contentful-paint"].numericValue!,
         cls: audits["cumulative-layout-shift"].numericValue!,
         seo: Math.round(categories.seo.score! * 100),
         score: Math.round(categories.performance.score! * 100),
+        // 哪一塊在動，超過標準時才知道要改哪裡
+        moved: ((audits["layout-shifts"]?.details as { items?: { score: number; node?: { snippet?: string } }[] } | undefined)?.items ?? []).map((item) => `${item.score.toFixed(3)} ${item.node?.snippet ?? ""}`),
         seoFailed: categories.seo.auditRefs.map(({ id }) => audits[id]).filter((audit) => audit?.score === 0).map((audit) => audit.id),
       });
     }
@@ -46,7 +49,7 @@ for (const path of PUBLIC_PATHS) {
     console.log(`${path}：主要內容 ${result.lcp} ms、位移 ${result.cls}、SEO ${result.seo}、效能 ${result.score}`);
     writeFileSync(`e2e-results/speed/${path.replaceAll("/", "-").slice(1) || "home"}.json`, JSON.stringify({ ...result, runs }, null, 2));
     expect.soft(result.lcp, "主要內容出現（毫秒）").toBeLessThanOrEqual(LIMIT.lcp);
-    expect.soft(result.cls, "版面位移").toBeLessThanOrEqual(LIMIT.cls);
+    expect.soft(result.cls, `版面位移：${runs.flatMap((r) => r.moved).join("、")}`).toBeLessThanOrEqual(LIMIT.cls);
     expect.soft(result.seo, `SEO 沒過：${runs.flatMap((r) => r.seoFailed)}`).toBe(LIMIT.seo);
   });
 }

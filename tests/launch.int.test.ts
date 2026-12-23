@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/launch/route";
 import { launchState } from "@/lib/launch";
-import { domainOf, inspect, OPTIONAL, REQUIRED } from "../scripts/launch-check.mjs";
+import { alreadyOpen, domainOf, inspect, OPTIONAL, REQUIRED } from "../scripts/launch-check.mjs";
 import { admin, createUser, removeUser, sql } from "./helpers/db";
 
 // AC62：一個指令列出正式公開前還缺什麼；有缺時不能開放收錄。
@@ -59,6 +59,16 @@ describe("從外面檢查", () => {
   it("密鑰不對時說明原因，不會當成沒有缺", async () => {
     await expect(inspect({ appUrl: "https://a.test", officialUrl: "", secret: "x", fetch: (async () => new Response("", { status: 401 })) as unknown as typeof fetch })).rejects.toThrow("401");
   });
+});
+
+it("網站壞掉、檢查不了時，看首頁有沒有「不收錄」判斷是不是已經公開；看不出來就不放行", async () => {
+  const home = (html: string, status = 200) => alreadyOpen("https://official.example", (async () => new Response(html, { status })) as unknown as typeof fetch);
+  expect(await home("<h1>聊熟</h1>")).toBe(true);
+  expect(await home('<meta name="robots" content="noindex, nofollow"/><h1>聊熟</h1>')).toBe(false);
+  expect(await home("<h1>聊熟</h1>", 500)).toBe(false);
+  expect(await home("別家的錯誤頁")).toBe(false);
+  expect(await alreadyOpen("https://official.example", (async () => Promise.reject(new Error("連不上"))) as unknown as typeof fetch)).toBe(false);
+  expect(await alreadyOpen("", fetch)).toBe(false);
 });
 
 describe("指令", () => {

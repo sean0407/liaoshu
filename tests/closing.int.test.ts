@@ -7,7 +7,7 @@ import type { InboundEvent } from "@/lib/meta/webhook";
 import { flushErased } from "@/lib/erased";
 import { changeFanData, fanLink } from "@/lib/fan-data";
 import { withSubrequests } from "@/lib/subrequests";
-import { backupTime, eraseAgain, recordedSince } from "../scripts/erase-again.mjs";
+import { backupTime, continueFrom, eraseAgain, recordedSince } from "../scripts/erase-again.mjs";
 import { admin, join, newPage, randomIp, removeTenant, sql, tenant, type Tenant } from "./helpers/db";
 import { fakeMeta, liveChannel, metaError } from "./helpers/meta";
 
@@ -215,11 +215,11 @@ describe("從備份還原後再刪一次", () => {
     const read = (last: number) => recordedSince(new Date(), last, { account: "x", token: "y" });
     const [first, second] = [{ erased: "person:a contact:b", batch: "erased-8", sampled: "1" }, { erased: "entry:c", batch: "erased-9", sampled: 1 }];
     answer([second, first, first]);
-    expect(await read(7)).toEqual(["entry:c", "person:a", "contact:b", "person:a", "contact:b"]);
+    expect(await read(7)).toEqual({ erased: ["entry:c", "person:a", "contact:b", "person:a", "contact:b"], newest: 9 });
     // 備份之前的批次有沒有讀到都沒關係；完全沒有刪除也正常
-    expect(await read(8)).toHaveLength(5);
+    expect((await read(8)).erased).toHaveLength(5);
     answer([]);
-    expect(await read(7)).toEqual([]);
+    expect(await read(7)).toEqual({ erased: [], newest: 7 });
     // 少了中間或開頭的一批、被抽樣、少了欄位
     for (const [last, rows] of [[7, [second]], [7, [first, { ...second, batch: "erased-10" }]], [7, [{ ...first, sampled: 2 }]], [7, [{ ...first, sampled: undefined }]], [7, [{ ...first, batch: undefined }]]] as const) {
       answer([...rows]);
@@ -299,6 +299,13 @@ describe("從備份還原後再刪一次", () => {
     expect(Math.max(...one.map((row) => row.items.length))).toBeLessThanOrEqual(100);
     expect(await flushErased(admin, 5)).toBe(one.length);
     expect(await flushErased(admin, 5)).toBe(0);
+
+    // 還原後接著舊的批號往下編，不會重複；不會倒退
+    const newest = one.at(-1)!.batch + 40;
+    for (const from of [newest, 1]) await sql((db) => continueFrom(db, from));
+    await sql((db) => db.query("insert into ops.erased (value) values ($1)", [many[0]]));
+    expect((await admin.rpc("erased_waiting", { p_batches: 20 })).data![0].batch).toBe(newest + 1);
+    await flushErased(admin, 5);
   });
 
   it("登入的商家自己刪活動也會記下；整個商家刪掉時只記帳號", async () => {

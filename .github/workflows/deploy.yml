@@ -4,6 +4,11 @@ name: 部署
 # 只部署已經通過 CI 的版本。設定方式見 docs/deploy.md。
 on:
   workflow_dispatch:
+    inputs:
+      emergency:
+        description: 緊急修正：網站已經公開，但壞到檢查不了時才勾選，略過上線前檢查
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,7 +45,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: 開放搜尋收錄前，必要的項目都要做到
-        if: vars.OFFICIAL_URL != ''
+        if: vars.OFFICIAL_URL != '' && !inputs.emergency
         run: node scripts/launch-check.mjs --gate
         env:
           APP_URL: ${{ vars.APP_URL }}

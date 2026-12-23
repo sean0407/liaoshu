@@ -7,7 +7,8 @@ const body = Noto_Sans_TC({
   variable: "--font-body",
   weight: ["400", "500", "700"],
   preload: false,
-  display: "swap",
+  // 和手機內建的中文字型很像：第一次來不及載入就先用內建的，不要讀到一半整頁文字重新換行
+  display: "optional",
 });
 
 const heading = LXGW_WenKai_TC({

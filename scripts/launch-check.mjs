@@ -1,6 +1,7 @@
 // 正式公開（開放搜尋收錄）前還缺什麼。
 //   APP_URL=<目前的網址> MONITOR_SECRET=… [OFFICIAL_URL=<正式網域>] npm run launch:check
 // 加上 --gate 給部署流程用：有缺就失敗，部署不會繼續。那裡的紀錄是公開的，所以只說缺幾項，不說是哪幾項。
+// 已經公開之後不擋部署；網站壞到看不出來有沒有公開時，部署流程可以勾選「緊急修正」略過。
 import { fileURLToPath } from "node:url";
 
 export const REQUIRED = {
@@ -23,7 +24,7 @@ export const OPTIONAL = {
   ai: "AI 做活動與回覆（按用量付費）",
 };
 /** 程式看不出來，要自己確認的 */
-const BY_HAND = ["條款與隱私權政策請律師看過", "用正式網域註冊一次，確認驗證信沒有進垃圾郵件匣", "還原演練做過一次（docs/deploy.md「備份」）", "開放後到 Google Search Console 驗證網域並送出 sitemap"];
+const BY_HAND = ["Cloudflare 的「AI Crawl Control」沒有封鎖 AI 搜尋的爬蟲（從外面只看得出一部分）", "條款與隱私權政策請律師看過", "用正式網域註冊一次，確認驗證信沒有進垃圾郵件匣", "還原演練做過一次（docs/deploy.md「備份」）", "開放後到 Google Search Console 驗證網域並送出 sitemap"];
 
 /** 正式網域的格式：https，而且不是測試網址。和 src/lib/site.ts 的 officialUrl 相同 */
 export function domainOf(value) {
@@ -62,11 +63,30 @@ async function readable(domain, read) {
   return home.ok && robots.ok && rules.includes("OAI-SearchBot") && !/cloudflare managed/i.test(rules);
 }
 
+/** 首頁沒有「不收錄」的標記，就是已經公開了。要認得出是自己的首頁，不能是主機的錯誤頁。 */
+export async function alreadyOpen(officialUrl, fetch = globalThis.fetch) {
+  const domain = domainOf(officialUrl);
+  if (!domain) return false;
+  try {
+    const response = await fetch(domain, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    const html = await response.text();
+    return response.ok && html.includes("聊熟") && !/<meta[^>]+noindex/i.test(html);
+  } catch {
+    return false;
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { APP_URL: appUrl, OFFICIAL_URL: officialUrl, MONITOR_SECRET: secret } = process.env;
   if (!appUrl || !secret) throw new Error("需要 APP_URL 與 MONITOR_SECRET");
-  const { open, missing, off } = await inspect({ appUrl, officialUrl, secret });
-  if (process.argv.includes("--gate")) {
+  const gate = process.argv.includes("--gate");
+  const { open, missing, off } = await inspect({ appUrl, officialUrl, secret }).catch(async (err) => {
+    // 公開之後網站出錯時，最需要的就是部署修正，不能因為檢查不了就擋住
+    if (gate && (await alreadyOpen(officialUrl))) return { open: true, missing: [], off: [] };
+    if (gate) console.error("::error::現在檢查不了網站，也看不出是否已經公開。還沒公開的話，先拿掉 OFFICIAL_URL 部署一次；已經公開、要緊急修正的話，重新執行並勾選「緊急修正」。");
+    throw err;
+  });
+  if (gate) {
     // 已經公開之後，不能因為一次備份延遲就擋住修正
     if (missing.length === 0 || open) console.log(open ? "已經開放收錄" : "必要的項目都做到了");
     else {

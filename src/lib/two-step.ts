@@ -62,12 +62,22 @@ function check(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}：${error.message}`);
 }
 
+const codeKeys = (userId: string, scope: Scope) => [limitKey("two-step", `${scope} ${userId}`), limitKey("two-step-day", `${scope} ${userId}`)];
+
+/** 換掉密碼後重新計算：之前用掉次數的人已經進不來了，不能讓本人等到明天 */
+export async function resetLoginTries(userId: string, db: Db): Promise<void> {
+  const { error } = await db.from("rate_limits").delete().in("key", [...codeKeys(userId, "login"), limitKey("two-step-wrong", userId), limitKey("two-step-warned", userId)]);
+  check(error, "無法重新計算次數");
+}
+
 /** over 是 busy（等 15 分鐘）或 busy_day（一天的次數用完） */
-const codeTries = (db: Db, userId: string, scope: Scope) =>
-  takeAll(db, [
-    { name: "busy", key: limitKey("two-step", `${scope} ${userId}`), limit: CODE_TRIES },
-    { name: "busy_day", key: limitKey("two-step-day", `${scope} ${userId}`), limit: CODE_TRIES_DAY },
+const codeTries = (db: Db, userId: string, scope: Scope) => {
+  const [short, day] = codeKeys(userId, scope);
+  return takeAll(db, [
+    { name: "busy", key: short, limit: CODE_TRIES },
+    { name: "busy_day", key: day, limit: CODE_TRIES_DAY },
   ]);
+};
 type Busy = "busy" | "busy_day";
 
 /** 這次猜錯要不要寄信提醒 */

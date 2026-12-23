@@ -8,7 +8,7 @@
 -- 回滾：drop function public.account_two_step(text), public.account_two_step_start(text, text, text), public.account_two_step_enable(text, text, bigint, text[]),
 --   public.account_two_step_pass(text, bigint, text), public.account_two_step_disable(text, text, bigint, text), public.platform_admin_state(uuid), accounts.use_second_factor(uuid, bigint, text), accounts.lock_session_user(text);
 --   account_confirm、account_session、account_set_password 用 20261202000000_accounts.sql 的版本，account_sign_in、account_close 用 20270109000000_close_account.sql 的版本建回來；
---   delete from accounts.sessions where pending; alter table accounts.sessions drop column pending; drop table accounts.recovery_codes, accounts.second_factors;
+--   delete from accounts.sessions where pending; alter table accounts.sessions drop column pending; drop table accounts.recovery_codes, accounts.second_factors; drop function ops.note_factor_removed();
 
 create table accounts.second_factors (
   user_id uuid primary key references accounts.users (id) on delete cascade,
@@ -28,6 +28,20 @@ create table accounts.recovery_codes (
   primary key (user_id, code_hash)
 );
 alter table accounts.sessions add column pending boolean not null default false;
+
+-- 關閉時記下來，從備份還原後才知道原本那一組不能再用。用 trigger，管理員手動刪除時也記得到；整個帳號刪除時不用記。
+create function ops.note_factor_removed()
+returns trigger
+language plpgsql security definer set search_path = '' as
+$$
+begin
+  insert into ops.erased (value) select 'factor:' || u.id from accounts.users u where u.id = old.user_id and u.closing_at is null;
+  return null;
+end;
+$$;
+revoke execute on function ops.note_factor_removed() from public, anonymous, authenticated;
+create trigger note_factor_removed after delete on accounts.second_factors for each row
+  when (old.enabled_at is not null) execute function ops.note_factor_removed();
 
 -- 用掉一個驗證碼（p_step）或備用碼（p_code），只有第一次會成功
 create function accounts.use_second_factor(p_user uuid, p_step bigint, p_code text)
@@ -122,7 +136,7 @@ begin
   insert into accounts.recovery_codes (user_id, code_hash) select v_user, unnest(p_codes);
   delete from accounts.sessions s where s.user_id = v_user and s.token_hash <> p_session;
   delete from accounts.links l where l.user_id = v_user;
-  insert into ops.erased (value) values ('login:' || v_user);
+  insert into ops.erased (value) values ('factor:' || v_user);
   return 'ok';
 end;
 $$;
@@ -168,7 +182,6 @@ begin
     return 'bad';
   end if;
   delete from accounts.second_factors f where f.user_id = v_user.id;
-  insert into ops.erased (value) values ('login:' || v_user.id);
   return 'ok';
 end;
 $$;
@@ -294,7 +307,7 @@ begin
   delete from accounts.links l where l.user_id = v_user.id;
   -- 別的裝置設定到一半的兩步驟驗證也作廢
   delete from accounts.second_factors f where f.user_id = v_user.id and f.enabled_at is null;
-  insert into ops.erased (value) values ('login:' || v_user.id);
+  insert into ops.erased (value) values ('password:' || v_user.id);
   return 'ok';
 end;
 $$;

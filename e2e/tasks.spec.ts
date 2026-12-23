@@ -12,22 +12,27 @@ test.beforeAll(() => mkdirSync(OUT, { recursive: true }));
 /** 只用鍵盤走到這個元件。單選題要先走到那一組，再用方向鍵選。回傳按了幾下。 */
 async function focusByKeyboard(page: Page, target: Locator): Promise<number> {
   const element = (await target.elementHandle())!;
-  for (let presses = 0; presses < 120; presses += 1) {
-    const state = await element.evaluate((el) => {
+  // 看得見的那一塊有沒有外框：藏起來的單選鈕看外層的卡片，標籤輸入框看外層的欄位
+  const look = () =>
+    element.evaluate((el) => {
       const goal = (el.matches("a, button, input, select, textarea, summary, [tabindex]") ? el : (el.closest("label")?.control ?? el.closest("a, button, summary"))) as HTMLInputElement;
       const now = document.activeElement as HTMLInputElement | null;
-      if (!goal || !now) return "away";
-      if (now === goal) {
-        // 看得出目前停在哪裡
-        const style = getComputedStyle(goal.type === "radio" ? (goal.closest("label") ?? goal) : goal);
-        const ring = (s: CSSStyleDeclaration) => (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none";
-        return ring(style) || ring(getComputedStyle(goal)) || ring(getComputedStyle(goal.closest(".field") ?? goal)) ? "here" : "invisible";
-      }
-      return goal.type === "radio" && now.type === "radio" && now.name === goal.name ? "group" : "away";
+      const box = goal.getBoundingClientRect().width <= 1 ? goal.closest("label")! : (goal.parentElement?.closest(".field") ?? goal);
+      const style = getComputedStyle(box);
+      const ring = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      const at = now === goal ? "here" : goal.type === "radio" && now?.type === "radio" && now.name === goal.name ? "group" : "away";
+      return { at, ring };
     });
-    if (state === "here") return presses;
-    expect(state, `${target} 有焦點時看不出來`).not.toBe("invisible");
-    await page.keyboard.press(state === "group" ? "ArrowDown" : "Tab");
+  // 一開始就停在這裡時先離開，才比得出差別
+  if ((await look()).at === "here") await page.keyboard.press("Tab");
+  expect((await look()).ring, `${target} 沒有焦點時不該有外框`).toBe(false);
+  for (let presses = 0; presses < 240; presses += 1) {
+    const { at, ring } = await look();
+    if (at === "here") {
+      expect(ring, `${target} 有焦點時看不出來`).toBe(true);
+      return presses;
+    }
+    await page.keyboard.press(at === "group" ? "ArrowDown" : "Tab");
   }
   throw new Error(`只用鍵盤走不到 ${target}`);
 }

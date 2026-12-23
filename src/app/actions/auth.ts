@@ -16,7 +16,7 @@ import { acceptProof } from "@/lib/proof-of-work";
 import { browserCookie, sessionCookie } from "@/lib/session-cookie";
 import { withSubrequests } from "@/lib/subrequests";
 import { isSource } from "@/lib/source";
-import { disableTwoStep, enableTwoStep, passTwoStep, startTwoStep, type Setup } from "@/lib/two-step";
+import { disableTwoStep, enableTwoStep, passTwoStep, resetLoginTries, startTwoStep, type Setup } from "@/lib/two-step";
 import { done, fail, type ActionState } from "./types";
 
 // 登入、註冊與重設密碼的表單動作。規則在 src/lib/accounts.ts。
@@ -164,6 +164,7 @@ export async function updatePasswordAction(_prev: ActionState, formData: FormDat
   }
   if (result === "same") return fail("新密碼不能和舊密碼一樣。");
   if (result === "expired") return fail("重設密碼的連結已經失效或已經用過，請重新申請一次。");
+  await resetLoginTries(user.id, adminDb()).catch((err: unknown) => logFailure("密碼已更新，但驗證碼次數沒有重新計算", err));
   redirect("/app");
 }
 
