@@ -10,7 +10,9 @@ import { InboxReplyForm, type Draft } from "@/components/inbox-reply-form";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { Thread } from "@/components/thread";
 import { requireContext } from "@/lib/auth";
+import { openPages } from "@/lib/pages/lists";
 import { contactName, isUuid, readParam } from "@/lib/contact-list";
+import { appUrl } from "@/lib/app-url";
 import { pushPublicKey } from "@/lib/push";
 import { MESSAGE_COLUMNS, toThreadMessage } from "@/lib/thread";
 
@@ -34,6 +36,7 @@ function inboxHref({ all, c }: { all?: boolean; c?: string | null }): string {
  */
 function replyRule({ last_inbound_at: lastInboundAt, is_follower, channels }: { last_inbound_at: string | null; is_follower: boolean | null; channels: { platform: string; mode: string } | null }): { rule: string; blockedReason: string | null } {
   const simulated = channels?.mode === "simulated";
+  if (channels?.platform === "threads") return { rule: t.threads.rule, blockedReason: null };
   if (channels?.platform === "line") {
     if (simulated) return { rule: "", blockedReason: null };
     const quiet = is_follower !== true && !(Date.now() - Date.parse(lastInboundAt ?? "") < 7 * WINDOW_MS);
@@ -147,7 +150,12 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
 
   const messages = messageRows.map(toThreadMessage).reverse();
   const selectedName = selected ? contactName(selected) : "";
-  const reply = selected ? replyRule(selected) : null;
+  const threads = selected?.channels?.platform === "threads";
+  // Threads：最近幾則粉絲的回覆都可以選來回；活動選上線中的
+  const targets = threads ? messages.filter((m) => m.kind === "comment").slice(-10).reverse().map(({ id, body }) => ({ id, body })) : [];
+  const pages = threads ? (await openPages(db, ctx.workspace.id)).map((p) => ({ title: p.title, url: `${appUrl()}/p/${p.slug}` })) : [];
+  const rule = selected ? replyRule(selected) : null;
+  const reply = rule && threads && targets.length === 0 ? { ...rule, blockedReason: t.threads.noTarget } : rule;
 
   return (
     <>
@@ -263,7 +271,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
                         {selected.channels.mode === "simulated" ? "（模擬）" : ""}
                       </span>
                     ) : null}
-                    {selected.needs_human ? (
+                    {threads ? null : selected.needs_human ? (
                       <span className="status status-alert">自動回覆已停止</span>
                     ) : (
                       <span className="status status-on">自動回覆中</span>
@@ -272,7 +280,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {selected.waiting_since ? <ActionButton action={markHandledAction.bind(null, selected.id)}>{t.inbox.handled}</ActionButton> : null}
-                  {selected.needs_human ? (
+                  {threads ? null : selected.needs_human ? (
                     <ActionButton action={setNeedsHumanAction.bind(null, selected.id, false)}>交還給自動回覆</ActionButton>
                   ) : (
                     <ActionButton action={setNeedsHumanAction.bind(null, selected.id, true)}>改由真人處理</ActionButton>
@@ -300,7 +308,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
               )}
 
               <div className="border-line-soft border-t px-4 py-3">
-                <InboxReplyForm key={selected.id} draft={selected.ai_drafts as Draft | null} contactId={selected.id} rule={reply.rule} blockedReason={reply.blockedReason} />
+                <InboxReplyForm key={selected.id} draft={selected.ai_drafts as Draft | null} contactId={selected.id} rule={reply.rule} blockedReason={reply.blockedReason} open={threads ? { targets, pages } : undefined} />
               </div>
             </div>
           )}

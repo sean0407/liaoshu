@@ -98,6 +98,8 @@ async function Content() {
     db
       .from("channels")
       .select("id, name, username, platform, mode, ai_enabled, ai_auto, ai_persona, ai_knowledge, ai_handoff_keywords")
+      // Threads 沒有私訊
+      .neq("platform", "threads")
       .order("created_at", { ascending: true }),
     db.from("flows").select("id, name").order("created_at", { ascending: true }),
     db

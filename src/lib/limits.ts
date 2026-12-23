@@ -19,11 +19,13 @@ export async function pageRoom(db: Db, workspaceId: string, now = new Date()): P
 /** 這個工作區現在還能不能收新的登記 */
 export async function hasEntryRoom(db: Db, workspace: { id: string; plan: string }, now = new Date()): Promise<boolean> {
   const plan = getPlan(workspace.plan);
+  if (plan.monthlyEntries === null && plan.fans === null) return true;
   const used = await pageRoom(db, workspace.id, now);
   return withinLimit(plan.monthlyEntries, used.entries) && withinLimit(plan.fans, used.fans);
 }
 
-const NOTICE_COST = 8;
+/** 認領 1 次，加上最多 3 筆、每筆寄 2 封與寫回 1 次 */
+const NOTICE_COST = 10;
 
 /** 排程用：額度用完的，每個月每一項寄一封信給擁有者 */
 export async function notifyLimits(db: Db, now = new Date()): Promise<number> {

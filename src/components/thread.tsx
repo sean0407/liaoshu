@@ -1,3 +1,4 @@
+import { t } from "@/i18n/app";
 import { sourceLabel, type ThreadButton, type ThreadMessage, type ThreadQuickReply } from "@/lib/thread";
 
 // 對話泡泡：模擬器、收件匣與活動預覽共用。
@@ -22,7 +23,7 @@ type Props = {
 
 function Meta({ message, align }: { message: ThreadMessage; align: "left" | "right" }) {
   const parts: string[] = [];
-  if (message.kind === "comment") parts.push(message.postId ? `在貼文 ${message.postId} 留言` : "留言");
+  if (message.kind === "comment") parts.push(message.permalink ? t.threads.replied : message.postId ? `在貼文 ${message.postId} 留言` : "留言");
   if (message.kind === "public_reply") parts.push("公開回覆留言");
   if (message.kind === "private_reply") parts.push("留言觸發的私訊");
   const source = message.direction === "out" && message.kind !== "public_reply" && sourceLabel(message);
@@ -93,7 +94,16 @@ export function MessageBubble({ message, onButton, onQuickReply, disabled, showT
       ) : message.error ? (
         <p className="faint mt-1 max-w-[85%] text-[0.8rem] [overflow-wrap:anywhere]">{message.error}</p>
       ) : null}
-      {showTime ? <p className="faint mt-0.5 text-[0.74rem]">{TIME.format(new Date(message.createdAt))}</p> : null}
+      {showTime ? (
+        <p className="faint mt-0.5 text-[0.74rem]">
+          {TIME.format(new Date(message.createdAt))}
+          {message.permalink ? (
+            <a href={message.permalink} target="_blank" rel="noopener noreferrer" className="ml-2 underline underline-offset-2">
+              {t.threads.open}
+            </a>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -42,6 +42,7 @@ async function tenant(): Promise<Tenant> {
   const { userId, client } = await createUser("pages");
   const ws = await client.rpc("create_workspace", { p_name: "測試" });
   if (ws.error) throw ws.error;
+  await admin.from("workspaces").update({ plan: "business" }).eq("id", ws.data);
   return { client, userId, workspaceId: ws.data };
 }
 

@@ -39,6 +39,8 @@ const MEMBER: [name: string, path: (s: Seed) => string][] = [
   ["inbox-draft-unsure", (s) => `/app/inbox?c=${s.contacts[3]}`],
   ["inbox-line", (s) => `/app/inbox?c=${s.lineContacts[0]}`],
   ["inbox-line-blocked", (s) => `/app/inbox?c=${s.lineContacts[1]}`],
+  ["inbox-threads", (s) => `/app/inbox?c=${s.threadsContact}`],
+  ["simulator-threads", (s) => `/app/simulator?channel=${s.threads}`],
   ["simulator", () => "/app/simulator"],
   ["simulator-line", (s) => `/app/simulator?channel=${s.lineReady}`],
   ["settings", () => "/app/settings"],

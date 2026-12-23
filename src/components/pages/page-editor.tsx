@@ -64,8 +64,8 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽 */
-export function PageEditor({ initial, lineChannels = [], fresh = false }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean }) {
+/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽。blocked：被平台停用，不能再上線 */
+export function PageEditor({ initial, lineChannels = [], fresh = false, blocked = false }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean; blocked?: boolean }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
@@ -532,7 +532,7 @@ export function PageEditor({ initial, lineChannels = [], fresh = false }: { init
         <div className="min-w-0 flex-1 basis-full sm:basis-40">
           {state.error || state.message ? <ActionMessage state={state} /> : dirty ? <p className="muted text-[0.88rem]">{text.unsaved}</p> : null}
         </div>
-        {draft.status !== "draft" ? (
+        {draft.status !== "draft" && !blocked ? (
           <button
             type="button"
             className="btn"
@@ -545,7 +545,7 @@ export function PageEditor({ initial, lineChannels = [], fresh = false }: { init
         <button type="submit" form={formId} className={`btn ${draft.status === "draft" ? "" : "btn-primary"}`} disabled={pending || !dirty}>
           {pending ? text.saving : text.save}
         </button>
-        {draft.status === "draft" ? (
+        {draft.status === "draft" && !blocked ? (
           <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(true)}>
             {dirty ? text.publishDraft : text.publish}
           </button>

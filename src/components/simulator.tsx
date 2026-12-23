@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/simulator";
 import { SIM_POSTS, SIM_USERS, type SimUserId } from "@/lib/sim-users";
 import type { ThreadButton, ThreadQuickReply } from "@/lib/thread";
+import { t } from "@/i18n/app";
 import { platformLabel } from "./page";
 import { MessageBubble } from "./thread";
 
@@ -35,6 +36,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
   const scroller = useRef<HTMLDivElement>(null);
 
   const channel = channels.find((c) => c.id === channelId) ?? channels[0];
+  const threads = channel.platform === "threads";
   const user = SIM_USERS.find((u) => u.id === userId) ?? SIM_USERS[0];
 
   const run = useCallback((task: () => Promise<SimThread>) => {
@@ -122,7 +124,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
               <label key={u.id} className="flex items-center gap-2">
                 <input type="radio" name="sim-user" checked={userId === u.id} onChange={() => switchTo(channelId, u.id)} />
                 {u.name}
-                {channel.platform === "line" ? null : <span className="faint text-[0.84rem]">@{u.username}</span>}
+                {channel.platform === "line" || threads ? null : <span className="faint text-[0.84rem]">@{u.username}</span>}
               </label>
             ))}
           </div>
@@ -130,7 +132,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
 
         <div className="border-line-soft space-y-2 border-t pt-4 text-[0.9rem]">
           <p className="label">這位顧客目前的狀態</p>
-          {channel.platform !== "facebook" ? (
+          {threads ? null : channel.platform !== "facebook" ? (
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -178,7 +180,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
           </button>
         </div>
 
-        {channel.platform === "line" ? null : <p className="faint text-[0.84rem]">
+        {threads ? <p className="faint text-[0.84rem]">{t.threads.simulateHint}</p> : channel.platform === "line" ? null : <p className="faint text-[0.84rem]">
           只有
           <Link href="/app/campaigns" className="underline underline-offset-2">
             啟用中的留言回覆
@@ -192,13 +194,13 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
           <p className="font-medium">
             {user.name} 與 {channel.name}
           </p>
-          {channel.platform === "line" ? null : <p className="faint text-[0.82rem]">留言與私訊依時間排在同一串，方便看前後關係。</p>}
+          {channel.platform === "line" || threads ? null : <p className="faint text-[0.82rem]">留言與私訊依時間排在同一串，方便看前後關係。</p>}
         </div>
 
         <div ref={scroller} className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
           {thread.messages.length === 0 ? (
             <p className="muted py-10 text-center">
-              還沒有任何互動。在下方用粉絲的身分{channel.platform === "line" ? "傳訊" : "留言"}（例如你設定的關鍵字），看看會收到什麼。
+              還沒有任何互動。在下方用粉絲的身分{channel.platform === "line" ? "傳訊" : "留言"}{threads ? "，看看收件匣會出現什麼。" : "（例如你設定的關鍵字），看看會收到什麼。"}
             </p>
           ) : (
             thread.messages.map((message) => (
@@ -213,6 +215,13 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
           )}
         </div>
 
+        {threads && contact && thread.messages.length > 0 ? (
+          <p className="mx-4 mb-3">
+            <Link href={`/app/inbox?c=${contact.id}`} className="font-medium underline underline-offset-2">
+              {t.threads.toInbox}
+            </Link>
+          </p>
+        ) : null}
         {contact?.draft ? (
           <div className="notice mx-4 mb-3 [overflow-wrap:anywhere]" role="status">
             <p className="font-medium">AI 擬好草稿，等你確認</p>
@@ -238,7 +247,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
         <div className="border-line-soft grid gap-4 border-t px-4 py-4 md:grid-cols-2">
           {channel.platform === "line" ? null : <form onSubmit={sendComment}>
             <label className="label" htmlFor="sim-comment">
-              在貼文底下留言
+              {threads ? t.threads.simulate : "在貼文底下留言"}
             </label>
             <div className="flex gap-2">
               <label className="sr-only" htmlFor="sim-post">
@@ -261,11 +270,11 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
               />
             </div>
             <button type="submit" className="btn btn-sm mt-2" disabled={pending || !comment.trim()}>
-              送出留言
+              {threads ? t.threads.simulateSend : "送出留言"}
             </button>
           </form>}
 
-          <form onSubmit={sendDm}>
+          {threads ? null : <form onSubmit={sendDm}>
             <label className="label" htmlFor="sim-dm">
               傳私訊給帳號
             </label>
@@ -280,7 +289,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
             <button type="submit" className="btn btn-sm mt-2" disabled={pending || !dm.trim()}>
               送出私訊
             </button>
-          </form>
+          </form>}
         </div>
       </section>
     </div>

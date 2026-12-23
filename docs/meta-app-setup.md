@@ -110,3 +110,23 @@ Instagram 和 Facebook 分開授權，商家只看得到自己要連的平台。
 - [ ] 審查通過後，把 App 切換成上線模式，做完第六步的後半。
 - [ ] 找一兩個願意試用的客戶，用他們的帳號再走一次。
 - [ ] 平台政策：不可主動傳訊給沒有互動的人；一則留言只能私訊一次，而且要在 7 天內；24 小時窗口外不能再傳。程式已經照做，行銷文案也不要承諾做得到。
+
+## Threads（選做，可以晚一點再開）
+
+Threads 只有公開回覆，官方沒有私訊。粉絲回覆貼文會進收件匣，由真人公開回覆。
+
+- [ ] 在同一個 App 加入「存取 Threads API」用途，權限選 `threads_basic`、`threads_read_replies`、`threads_manage_replies`、`threads_content_publish`。
+- [ ] 用途的設定頁：
+  - 有效的 OAuth 重新導向 URI：`https://<你的網域>/api/meta/callback`
+  - 資料刪除要求網址：`https://<你的網域>/api/meta/data-deletion`
+- [ ] 即時通知（Webhooks）：回呼網址 `https://<你的網域>/api/webhooks/threads`，驗證權杖和 `META_WEBHOOK_VERIFY_TOKEN` 相同，訂閱 `replies`。
+- [ ] 「應用程式設定 → 基本資料」裡 Threads 自己的編號與密鑰，填進 `THREADS_APP_ID`、`THREADS_APP_SECRET`。
+- [ ] 審查前先把自己的帳號加成 Threads 測試人員（應用程式角色 → 新增人員），再到 Threads 的「設定 → 網站權限」接受。
+
+要用真實帳號核對的地方（官方文件沒寫清楚）：
+
+- [ ] 通知的簽章用哪一組密鑰。程式兩組都收。
+- [ ] 通知裡 `root_post.owner_id` 和連結時拿到的帳號編號是不是同一個；不是的話收件匣不會出現，要改 `src/lib/threads/webhook.ts`。
+- [ ] 沒有進階存取權時收不收得到通知。文件說技術供應商要先取得進階存取權。
+- [ ] 授權失效時回的錯誤代碼，帳號有沒有變成「請重新連結」。
+- [ ] 附活動連結的回覆，連結點得開。

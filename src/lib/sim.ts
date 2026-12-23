@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { linePostbackData, parseLineWebhook } from "./line/webhook";
 import { parseWebhook, type InboundEvent } from "./meta/webhook";
+import { parseThreadsWebhook } from "./threads/webhook";
 
 // 模擬器：產生和平台一模一樣格式的 Webhook 內容。
 // 模擬事件會走和真實 Webhook 完全相同的解析與處理流程，差別只在最後不會真的送出去。
@@ -9,7 +10,8 @@ export type SimChannel = { platform: string; external_id: string };
 export type SimUser = { id: string; username?: string | null; name?: string | null };
 
 /** 依平台解析模擬出來的內容 */
-export const parseSimulated = (channel: SimChannel, body: unknown): InboundEvent[] => (channel.platform === "line" ? parseLineWebhook(body) : parseWebhook(body));
+export const parseSimulated = (channel: SimChannel, body: unknown): InboundEvent[] => 
+  channel.platform === "line" ? parseLineWebhook(body) : channel.platform === "threads" ? parseThreadsWebhook(body) : parseWebhook(body);
 
 function lineEnvelope(channel: SimChannel, user: SimUser, event: Record<string, unknown>) {
   return {
@@ -26,6 +28,11 @@ export function simulateComment(
   input: { postId: string; text: string; commentId?: string },
 ): Record<string, unknown> {
   const commentId = input.commentId ?? `simc_${randomUUID()}`;
+  if (channel.platform === "threads") {
+    // Threads 的事件只有帳號名稱，沒有編號
+    const root = { id: input.postId, owner_id: channel.external_id };
+    return { topic: "moderate", target_id: input.postId, values: { field: "replies", value: { id: commentId, username: user.id, text: input.text, replied_to: { id: input.postId }, root_post: root, timestamp: new Date().toISOString() } } };
+  }
   if (channel.platform === "instagram") {
     return {
       object: "instagram",

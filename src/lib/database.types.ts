@@ -1100,6 +1100,9 @@ isOneToOne: false
 "line_fan":
 { Args: { "p_at": string,"p_contact": string,"p_friend": boolean }; Returns: undefined
                            },
+"live_page_limit":
+{ Args: { "p_plan": string }; Returns: number
+                           },
 "mark_waiting":
 { Args: { "p_at": string,"p_contact": string,"p_hold_seconds"?: number,"p_reason": string }; Returns: undefined
                            },
@@ -1171,6 +1174,9 @@ isOneToOne: false
       } },
 "send_inbox_reply":
 { Args: { "p_body": string,"p_contact": string,"p_draft": string,"p_learn_question": string,"p_workspace": string }; Returns: boolean
+                           },
+"send_public_reply":
+{ Args: { "p_body": string,"p_contact": string,"p_message": string,"p_workspace": string }; Returns: string
                            },
 "set_page_blocked":
 { Args: { "p_blocked": boolean,"p_page": string }; Returns: boolean

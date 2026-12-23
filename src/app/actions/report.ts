@@ -3,11 +3,9 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { t } from "@/i18n/app";
-import { appUrl } from "@/lib/app-url";
-import { BRAND } from "@/lib/brand";
 import { clientIp } from "@/lib/client-ip";
 import { adminDb } from "@/lib/db/client";
-import { escapeHtml, mailReady, sendEmail } from "@/lib/email/send";
+import { mailAdmins } from "@/lib/email/admins";
 import { acceptProof } from "@/lib/proof-of-work";
 import { allow, ipBucket, limitKey } from "@/lib/rate-limit";
 
@@ -40,11 +38,8 @@ export async function reportPageAction(raw: z.input<typeof input>): Promise<"don
 }
 
 async function tellAdmins(slug: string, reason: string) {
-  if (!mailReady()) return;
   const db = adminDb();
-  const [page, admins] = await Promise.all([db.from("activity_pages").select("title").eq("slug", slug).single(), db.rpc("platform_admin_emails")]);
-  if (page.error ?? admins.error) throw new Error((page.error ?? admins.error)!.message);
-  const { subject, body } = t.reports.mail(page.data.title, t.reports.reasons[reason]);
-  const url = `${appUrl()}/admin`;
-  for (const to of admins.data.slice(0, 3)) await sendEmail({ to, fromName: BRAND.name, subject, text: `${body}\n\n${url}`, html: `<p>${escapeHtml(body)}</p><p><a href="${url}">${url}</a></p>` });
+  const { data, error } = await db.from("activity_pages").select("title").eq("slug", slug).single();
+  if (error) throw new Error(error.message);
+  await mailAdmins(db, t.reports.mail(data.title, t.reports.reasons[reason]));
 }

@@ -10,6 +10,7 @@ import { processPendingDeletions } from "@/lib/meta/deletion";
 import { purgePageLeftovers } from "@/lib/pages/entries";
 import { purgeExpiredRecords } from "@/lib/retention";
 import { leftUnfinished, withSubrequests } from "@/lib/subrequests";
+import { refreshThreadsTokens } from "@/lib/threads/refresh";
 import { adminDb, type Db } from "@/lib/db/client";
 
 // 排程補救：重試沒處理完的事件、補送卡在佇列的訊息、補做沒完成的資料刪除請求，並清掉過期的紀錄。
@@ -30,7 +31,7 @@ function authorized(request: Request): boolean {
 
 const PARTS = {
   // 資料刪除請求最優先
-  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts, limits: (db: Db) => notifyLimits(db) },
+  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts, limits: (db: Db) => notifyLimits(db), threadsTokens: (db: Db) => refreshThreadsTokens(db) },
   events: { events: retryPendingEvents },
   messages: { messages: deliverStale, notices: notifyWaiting },
   broadcasts: { broadcasts: sendBroadcasts, pauseNotices: retryPauseNotices },

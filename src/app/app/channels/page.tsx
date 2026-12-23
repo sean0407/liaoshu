@@ -43,7 +43,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
     .select("id, name, username, platform, mode, status, status_detail, created_at")
     .order("created_at", { ascending: true });
   const list = channels ?? [];
-  const ready = { instagram: metaConfigured("instagram"), facebook: metaConfigured("facebook") };
+  const ready = { instagram: metaConfigured("instagram"), facebook: metaConfigured("facebook"), threads: metaConfigured("threads") };
   const configured = ready.instagram || ready.facebook;
   // 授權期限只有伺服器讀得到；上面的清單已經確認是自己工作區的帳號。
   const live = list.filter((c) => c.mode === "live").map((c) => c.id);
@@ -69,6 +69,11 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
               {ready.facebook ? (
                 <a href="/api/meta/connect?platform=facebook" className="btn btn-primary">
                   連結 Facebook 粉專
+                </a>
+              ) : null}
+              {ready.threads ? (
+                <a href="/api/meta/connect?platform=threads" className="btn btn-primary">
+                  {t.threads.connect}
                 </a>
               ) : null}
             </>
@@ -117,7 +122,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
                   ) : null}
                   <ActionButton
                     action={removeChannelAction.bind(null, channel.id)}
-                    confirm={channel.platform === "line" ? t.line.removeConfirm(channel.name) : `確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
+                    confirm={channel.platform === "line" ? t.line.removeConfirm(channel.name) : channel.platform === "threads" ? t.threads.removeConfirm(channel.name) : `確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
                     className="btn btn-sm btn-danger"
                   >
                     移除

@@ -7,8 +7,9 @@ import { adminDb } from "@/lib/db/client";
 // Meta 會以表單格式 POST signed_request；我們回傳查詢網址與確認碼。
 
 export async function POST(request: Request) {
-  const secret = process.env.META_APP_SECRET;
-  if (!secret) return Response.json({ error: "not configured" }, { status: 503 });
+  // Threads 有自己的應用程式密鑰，也用同一個網址
+  const secrets = [process.env.META_APP_SECRET, process.env.THREADS_APP_SECRET].filter((s) => s !== undefined && s !== "") as string[];
+  if (secrets.length === 0) return Response.json({ error: "not configured" }, { status: 503 });
 
   let signed: string | null = null;
   try {
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   } catch {
     signed = null;
   }
-  const parsed = signed ? parseSignedRequest(signed, secret) : null;
+  const parsed = signed ? (secrets.map((secret) => parseSignedRequest(signed, secret)).find((found) => found !== null) ?? null) : null;
   if (!parsed) return Response.json({ error: "invalid signed_request" }, { status: 400 });
 
   const code = await requestDeletion(adminDb(), parsed.user_id);

@@ -60,7 +60,18 @@ for (const width of [320, 375]) {
     expect((await fan.goto(`/p/${activity.slug}`))!.status()).toBe(404);
     await owner.goto(`/app/pages/${activity.id}`);
     await expect(owner.getByText("由平台停用")).toBeVisible();
+    await expect(owner.getByRole("button", { name: "重新上線" })).toHaveCount(0);
     await shot(owner, "page-blocked");
+
+    // 處理錯了可以恢復，主辦人再自己上線
+    const stopped = admin.getByRole("listitem").filter({ hasText: `${LONG}${width}` }).filter({ has: admin.getByRole("button", { name: "恢復活動" }) });
+    await expect(stopped).toBeVisible();
+    await shot(admin, "admin-blocked");
+    await stopped.getByRole("button", { name: "恢復活動" }).click();
+    await expect(stopped).toHaveCount(0);
+    await owner.reload();
+    await owner.getByRole("button", { name: "重新上線" }).click();
+    await expect(owner.getByRole("button", { name: "暫停" })).toBeVisible();
 
     // 停用整個帳號，再恢復
     const workspace = admin.getByRole("row").filter({ hasText: `${LONG}${width}` }).first();

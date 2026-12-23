@@ -175,6 +175,12 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
     else end.current?.scrollIntoView({ block: "end", behavior: smooth });
   }, [progress, sentTo, invite, byEmail]);
 
+  // 題目只能用一次，先算好下一題，改完再送就不用等。
+  function fail(code: FanErrorCode) {
+    setError(code);
+    prepareProof(scope);
+  }
+
   function send() {
     setError(null);
     if (preview) {
@@ -186,7 +192,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
         .then((proof) => submitEntryAction({ slug: page.slug, revision: page.revision, picks: answered, email, consent, website, from: from?.ref, proof }))
         .catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) setSentTo(result.email);
-      else setError(result.error);
+      else fail(result.error);
     });
   }
 
@@ -198,7 +204,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
         .then((proof) => startLineEntryAction({ slug: page.slug, revision: page.revision, picks: answered, from: from?.ref, proof }))
         .catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) setInvite(result.invite);
-      else setError(result.error);
+      else fail(result.error);
     });
   }
 

@@ -19,6 +19,8 @@ export type ThreadMessage = {
   buttons: ThreadButton[];
   quickReplies: ThreadQuickReply[];
   postId: string | null;
+  /** Threads 上那則回覆的網址 */
+  permalink: string | null;
   createdAt: string;
 };
 
@@ -54,6 +56,7 @@ export function toThreadMessage(row: MessageRow): ThreadMessage {
     buttons: Array.isArray(payload.buttons) ? (payload.buttons as ThreadButton[]) : [],
     quickReplies: Array.isArray(payload.quick_replies) ? (payload.quick_replies as ThreadQuickReply[]) : [],
     postId: typeof payload.post_id === "string" ? payload.post_id : null,
+    permalink: typeof payload.permalink === "string" ? payload.permalink : null,
     createdAt: row.created_at,
   };
 }

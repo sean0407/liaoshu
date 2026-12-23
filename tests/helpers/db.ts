@@ -5,7 +5,7 @@ import { adminDb, userDb, type Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
 import { confirmEntry, submitEntry } from "@/lib/pages/entries";
 import { pageContentSchema, type PageContent } from "@/lib/pages/types";
-import { PLANS } from "@/lib/plans";
+import { PLANS, type PlanId } from "@/lib/plans";
 
 // 整合測試共用：本機資料庫連線、測試商家、活動與粉絲。需要先執行 npm run setup。
 
@@ -50,13 +50,14 @@ export async function removeUser(id: string | undefined) {
 
 export type Tenant = { client: Db; userId: string; email: string; workspaceId: string; ctx: unknown };
 
-export async function tenant(name = "測試"): Promise<Tenant> {
+/** 方案預設不限活動數，額度由 limits.int.test.ts 用免費版另外測 */
+export async function tenant(name = "測試", plan: PlanId = "business"): Promise<Tenant> {
   const { client, userId, email } = await createUser();
   const ws = await client.rpc("create_workspace", { p_name: name });
   if (ws.error) throw ws.error;
-  const workspace = { id: ws.data, name, plan: "free" };
-  // 後台動作用的方案給不限活動數的，額度由 limits.int.test.ts 另外測
-  return { client, userId, email, workspaceId: ws.data, ctx: { db: client, user: { id: userId, email }, workspace, role: "owner", plan: PLANS.business } };
+  await admin.from("workspaces").update({ plan }).eq("id", ws.data);
+  const workspace = { id: ws.data, name, plan };
+  return { client, userId, email, workspaceId: ws.data, ctx: { db: client, user: { id: userId, email }, workspace, role: "owner", plan: PLANS[plan] } };
 }
 
 export const removeTenant = (t: Tenant | undefined) => removeUser(t?.userId);

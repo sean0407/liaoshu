@@ -138,6 +138,12 @@ export async function seedHeavyWorkspace() {
       status_detail: "Webhook 還沒打開。到「設定 → 回應設定」打開後，再檢查一次。",
     });
     const lineReady = await insert("public.channels", { workspace_id: ws, platform: "line", mode: "simulated", external_id: `sim_${randomUUID()}`, name: "LINE 模擬帳號", username: "line_demo" });
+    // Threads：一位粉絲回了好幾則長回覆
+    const threads = await insert("public.channels", { workspace_id: ws, platform: "threads", mode: "simulated", external_id: `sim_${randomUUID()}`, name: `${LONG}Threads`, username: "liaoshu_threads_long_name" });
+    const threadsContact = await insert("public.contacts", { workspace_id: ws, channel_id: threads, external_user_id: "amy_lin_with_a_very_long_username", username: "amy_lin_with_a_very_long_username", last_inbound_at: new Date(), waiting_since: new Date(), waiting_reason: "message" });
+    for (let i = 0; i < 4; i += 1) {
+      await insert("public.messages", { workspace_id: ws, channel_id: threads, contact_id: threadsContact, direction: "in", kind: "comment", body: i % 2 ? `${LONG}？` : `這個什麼時候會補貨 ${i}`, source: "user", status: "received", external_id: `th_${randomUUID()}`, payload: JSON.stringify({ post_id: "1", permalink: "https://www.threads.com/@amy/post/x" }), created_at: new Date(Date.now() - 60_000 * (5 - i)) });
+    }
     const lineContacts: string[] = [];
     for (let i = 0; i < 6; i++) {
       const id = await insert("public.contacts", { workspace_id: ws, channel_id: line, external_user_id: `U${randomBytes(16).toString("hex")}`, display_name: i % 2 ? `LINE 粉絲${i}` : `${LONG}${i}`, last_inbound_at: new Date(Date.now() - 60_000 * (i + 1)) });
@@ -158,6 +164,6 @@ export async function seedHeavyWorkspace() {
     for (let i = 0; i < 5; i++) {
       await insert("public.page_reports", { workspace_id: ws, page_id: i < 3 ? pages.claim.id : pages.quiz.id, reason: ["scam", "fake", "other"][i % 3], detail: i % 2 ? "" : `${WORD}${LONG}。`.repeat(4), reporter: randomUUID() });
     }
-    return { userId, ws, line, lineReady, lineContacts, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
+    return { userId, ws, line, lineReady, threads, threadsContact, lineContacts, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
   });
 }

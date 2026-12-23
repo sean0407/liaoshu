@@ -28,7 +28,7 @@ let b: Tenant;
 let calls: Call[];
 let answer: (call: Call) => Response | Error;
 beforeAll(async () => {
-  [a, b] = await Promise.all([tenant("小安美妝"), tenant("別家")]);
+  [a, b] = await Promise.all([tenant("小安美妝", "free"), tenant("別家", "free")]);
 });
 afterAll(async () => {
   await removeTenant(a);

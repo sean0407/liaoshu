@@ -20,6 +20,7 @@ export function SimulatedChannelForm() {
             <option value="instagram">Instagram</option>
             <option value="facebook">Facebook 粉專</option>
             <option value="line">LINE</option>
+            <option value="threads">Threads</option>
           </select>
         </div>
         <div>

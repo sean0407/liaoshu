@@ -19,7 +19,7 @@ function Usage({ label, used, limit }: { label: string; used: number; limit: num
     <div>
       <div className="flex items-baseline justify-between gap-3 text-[0.9rem]">
         <span>{label}</span>
-        <span className={near ? "font-medium text-alert" : "muted"}>
+        <span className={`shrink-0 ${near ? "font-medium text-alert" : "muted"}`}>
           {used.toLocaleString("zh-TW")}／{limit === null ? "不限" : limit.toLocaleString("zh-TW")}
         </span>
       </div>
@@ -48,6 +48,8 @@ async function Content() {
         .from("messages")
         .select("id", { count: "exact", head: true })
         .eq("kind", "public_reply")
+        // 真人在 Threads 的回覆不算自動回覆
+        .neq("source", "agent")
         .in("status", ["sent", "simulated"])
         .gte("created_at", since),
     ),

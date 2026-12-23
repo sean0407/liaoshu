@@ -9,6 +9,7 @@ import { mailAddress } from "../email/address";
 import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
 import { hasEntryRoom } from "../limits";
+import { getPlan } from "../plans";
 import type { Db } from "../db/client";
 import { allow, ipBucket, limitKey, takeAll, type Quota } from "../rate-limit";
 import { PLATFORM_NAME } from "../platforms";
@@ -61,8 +62,11 @@ const EMAIL_DAY_LIMIT = { window: 86400, max: 12 };
 /** 單一活動每小時、單一商家每天的驗證信總數 */
 const PAGE_LIMIT = { window: 3600, max: 3000 };
 const WORKSPACE_DAY_LIMIT = { window: 86400, max: 5000 };
-/** 同一個來源每天能用掉單一商家多少封，免得一個人就把整個商家的額度用完 */
-const IP_WORKSPACE_DAY_LIMIT = { window: 86400, max: 1000 };
+/** 同一個來源每天能送出單一商家的幾筆：每月額度的一成，至少 50 筆、最多 1,000 筆。免得一個人就把整個商家的額度用完 */
+function ipWorkspaceLimit(planId: string) {
+  const { monthlyEntries } = getPlan(planId);
+  return { window: 86400, max: Math.min(1000, Math.max(50, (monthlyEntries ?? Infinity) / 10)) };
+}
 
 /** 粉絲填的信箱，整理成比對與寄送用的寫法；格式不對時回傳 null */
 export function entryEmail(input: string): string | null {
@@ -111,7 +115,7 @@ export async function checkEntry(
   const quota = await takeAll(db, [
     ...more(page),
     { name: "活動每小時", key: `page:${page.id}`, limit: PAGE_LIMIT },
-    { name: "同一來源每天", key: limitKey("ip-workspace", `${page.workspace_id}:${ipBucket(ip)}`), limit: IP_WORKSPACE_DAY_LIMIT },
+    { name: "同一來源每天", key: limitKey("ip-workspace", `${page.workspace_id}:${ipBucket(ip)}`), limit: ipWorkspaceLimit(page.workspace.plan) },
     { name: "商家每天", key: `workspace:${page.workspace_id}`, limit: WORKSPACE_DAY_LIMIT },
   ]);
   if (quota.over === "email") return error("tooMany");

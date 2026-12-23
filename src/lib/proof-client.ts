@@ -2,7 +2,7 @@ import type { Challenge } from "./proof-of-work";
 
 // 在瀏覽器解防機器人的小題目，見 proof-of-work.ts。
 
-const BATCH = 250;
+const BATCH = 32;
 /** 題目一小時有效，快過期就重算 */
 const FRESH_MS = 50 * 60_000;
 
@@ -10,11 +10,13 @@ async function solve(scope: string): Promise<{ answer: string; at: number }> {
   const at = Date.now();
   const response = await fetch(`/api/challenge?for=${encodeURIComponent(scope)}`, { cache: "no-store" });
   if (!response.ok) throw new Error("無法取得題目");
-  const { salt, target, range, signature }: Challenge = await response.json();
+  const { salt, target, range, iterations, signature }: Challenge = await response.json();
   const encoder = new TextEncoder();
   const wanted = target.match(/../g)!.map((byte) => parseInt(byte, 16));
+  const key = await crypto.subtle.importKey("raw", encoder.encode(salt), "PBKDF2", false, ["deriveBits"]);
+  const derive = (n: number) => crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: encoder.encode(String(n)), iterations }, key, 256);
   for (let from = 0; from < range; from += BATCH) {
-    const digests = await Promise.all(Array.from({ length: Math.min(BATCH, range - from) }, (_, i) => crypto.subtle.digest("SHA-256", encoder.encode(`${salt}${from + i}`))));
+    const digests = await Promise.all(Array.from({ length: Math.min(BATCH, range - from) }, (_, i) => derive(from + i)));
     const hit = digests.findIndex((digest) => {
       const bytes = new Uint8Array(digest);
       return wanted.every((byte, i) => bytes[i] === byte);

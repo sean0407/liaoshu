@@ -208,7 +208,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
   if (channel.workspaces.suspended_at) return ignored("這個帳號已經停用");
   // 帳號移除後又被別的工作區連結：之前收到的事件不是給現在這個工作區的。
   if (Date.parse(receivedAt) < Date.parse(channel.created_at)) return ignored("事件是在連結這個帳號之前收到的");
-  if (event.fromId === channel.external_id) return ignored("帳號自己的留言或訊息");
+  if (event.fromId === channel.external_id || (channel.platform === "threads" && event.fromId === channel.username)) return ignored("帳號自己的留言或訊息");
 
   const now = deps.now?.() ?? new Date();
   for (let attempt = 0; ; attempt += 1) {
@@ -469,12 +469,23 @@ async function handleComment(
     direction: "in",
     kind: "comment",
     body: event.text,
-    payload: json({ post_id: event.postId, comment_id: event.commentId, is_live: event.isLive }),
+    payload: json({ post_id: event.postId, comment_id: event.commentId, is_live: event.isLive, ...(event.permalink ? { permalink: event.permalink } : {}) }),
     source: "user",
     status: "received",
     external_id: event.commentId,
     created_at: sentAt.toISOString(),
   });
+
+  // Threads 沒有私訊，也沒有回覆期限：每則回覆都排進收件匣，由真人公開回覆。
+  if (channel.platform === "threads") {
+    if (!(Date.parse(contact.last_inbound_at ?? "") > sentAt.getTime())) {
+      const { error } = await db.from("contacts").update({ last_inbound_at: sentAt.toISOString() }).eq("id", contact.id);
+      if (error) throw new Error(`無法更新顧客資料：${error.message}`);
+    }
+    const { error } = await db.rpc("mark_waiting", { p_contact: contact.id, p_reason: "message", p_at: now.toISOString() });
+    if (error) throw new Error(`無法排進等你回覆：${error.message}`);
+    return processed(contact.id, "已排進收件匣，等你回覆");
+  }
 
   if (now.getTime() - sentAt.getTime() >= COMMENT_WINDOW_MS) return ignored("留言超過 7 天才收到，平台不允許再回覆", contact.id);
 
@@ -646,7 +657,7 @@ async function refreshProfile(
   if (channel.platform === "facebook") return { ...contact, is_follower: true };
   // LINE 會主動通知加好友與封鎖；連結之前就是好友的人沒有紀錄，能傳訊就當作是好友。
   if (channel.platform === "line") return { ...contact, is_follower: contact.is_follower ?? true };
-  if (channel.mode === "simulated") return contact;
+  if (channel.mode === "simulated" || channel.platform === "threads") return contact;
 
   let profile: Profile | null = null;
   if (deps.profile) {

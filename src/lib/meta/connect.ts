@@ -4,7 +4,7 @@ import type { Db } from "../db/client";
 import { withinLimit } from "../plans";
 import { hasRoom } from "../subrequests";
 import { exchangeCode, fetchUserId, listAccounts, subscribeAccount, type GrantedAccount } from "./oauth";
-import type { MetaPlatform } from "../platforms";
+import type { OAuthPlatform } from "../platforms";
 
 // 授權完成後，把商家選的帳號連進工作區。
 
@@ -15,10 +15,10 @@ export type ConnectResult =
 /** 連一個帳號最多用幾次對外連線：查詢、新增、再數一次、存權杖、記授權、訂閱、更新，失敗時撤回 */
 const ACCOUNT_COST = 8;
 
-export async function connectAccounts(db: Db, workspace: { id: string; channels: number | null }, platform: MetaPlatform, code: string): Promise<ConnectResult> {
+export async function connectAccounts(db: Db, workspace: { id: string; channels: number | null }, platform: OAuthPlatform, code: string): Promise<ConnectResult> {
   const user = await exchangeCode(platform, code);
   // 記下是誰授權的：他之後要求刪除資料時，才找得到要刪哪些帳號。
-  const grantedBy = user && (await fetchUserId(user.token));
+  const grantedBy = user && (await fetchUserId(platform, user.token));
   if (!user || !grantedBy) return { result: "token-failed" };
   const accounts = await listAccounts(platform, user);
   if (!accounts) return { result: "failed" };

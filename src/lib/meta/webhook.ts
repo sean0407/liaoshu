@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { MetaPlatform, Platform } from "../platforms";
+import type { MetaPlatform, OAuthPlatform, Platform } from "../platforms";
 
 // Meta Webhook：簽章驗證與事件解析。
 // 依 Meta 官方文件（Graph API v27.0）實作。Instagram 留言事件有兩種外型
@@ -7,7 +7,7 @@ import type { MetaPlatform, Platform } from "../platforms";
 
 export type CommentEvent = {
   kind: "comment";
-  platform: MetaPlatform;
+  platform: OAuthPlatform;
   channelExternalId: string;
   commentId: string;
   /** 回覆別人留言時才有 */
@@ -18,6 +18,8 @@ export type CommentEvent = {
   fromUsername: string | null;
   fromName: string | null;
   isLive: boolean;
+  /** Threads 才有：這則回覆的網址 */
+  permalink?: string | null;
   timestamp: number;
 };
 

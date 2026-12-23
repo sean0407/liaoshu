@@ -157,7 +157,7 @@ async function Content() {
 
   const number = (value: number) => value.toLocaleString("zh-TW");
 
-  const [aiSummary, pauses, reports] = await Promise.all([
+  const [aiSummary, pauses, reports, blocked] = await Promise.all([
     db.rpc("ai_usage_summary", { p_since: since }),
     db.from("email_pauses").select("workspace_id, reason, paused_at, workspaces (name)").is("released_at", null).order("paused_at"),
     db
@@ -166,6 +166,7 @@ async function Content() {
       .is("resolved_at", null)
       .order("created_at")
       .limit(200),
+    db.from("activity_pages").select("id, title, blocked_at, workspace:workspaces (name)").not("blocked_at", "is", null).order("blocked_at", { ascending: false }).limit(200),
   ]);
   const aiRows = (aiSummary.data ?? []).map((row) => {
     const totals = {
@@ -240,6 +241,25 @@ async function Content() {
           </ul>
         )}
       </section>
+
+      {blocked.data?.length ? (
+        <section className="mb-8">
+          <h2 className="section-title mb-2">{t.reports.blockedTitle}</h2>
+          <ul className="panel divide-line-soft divide-y">
+            {blocked.data.map((page) => (
+              <li key={page.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                  <p className="font-medium">{page.title}</p>
+                  <p className="muted text-[0.88rem]">
+                    {page.workspace.name}，{CREATED_AT.format(new Date(page.blocked_at!))}停用
+                  </p>
+                </div>
+                <ModerationButtons name={page.title} actions={[{ kind: "unblock", id: page.id }]} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {pauses.data?.length ? (
         <section className="mb-8">

@@ -5,8 +5,7 @@ import { z } from "zod";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { mailReady } from "@/lib/email/send";
-import { withinLimit } from "@/lib/plans";
-import { countOpenPages } from "@/lib/pages/lists";
+import type { Plan } from "@/lib/plans";
 import { findBlanks } from "@/lib/pages/texts";
 import { PAGE_LIMITS, PAGE_LOCALES, pageContentSchema } from "@/lib/pages/types";
 import { adminDb } from "@/lib/db/client";
@@ -32,8 +31,8 @@ const pageInput = z.object({
 
 export type PageInput = z.input<typeof pageInput>;
 
-/** 資料庫擋下的修改（guard_activity_page）換成看得懂的說明 */
-function guardMessage(message: string): string | null {
+/** 資料庫擋下的修改（guard_activity_page、guard_live_pages）換成看得懂的說明 */
+function guardMessage(message: string, plan: Plan): string | null {
   const reasons = {
     kind_locked: text.kindLocked,
     already_drawn: text.drawnLocked,
@@ -43,6 +42,7 @@ function guardMessage(message: string): string | null {
     draw_record_kept: text.drawKept,
     not_line_channel: text.wayGone,
     activity_pages_blocked_check: text.blocked,
+    live_pages_full: t.limits.livePages(plan.name, plan.livePages ?? 0),
   };
   return Object.entries(reasons).find(([code]) => message.includes(code))?.[1] ?? null;
 }
@@ -59,18 +59,11 @@ export async function savePageAction(input: PageInput): Promise<ActionState> {
   const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt, line_channel_id: parsed.data.lineChannelId };
   const ctx = await requireContext();
 
-  // 把已經截止的活動改成還沒截止，等於重新上線，一樣要看同時上線的上限。
-  const atLimit = (endsAt === null || Date.parse(endsAt) > Date.now()) && !withinLimit(ctx.plan.livePages, await countOpenPages(ctx.db, ctx.workspace.id, id));
-  if (atLimit) {
-    const { data: ended } = await ctx.db.from("activity_pages").select("id").eq("id", id).eq("status", "live").lte("ends_at", new Date().toISOString()).maybeSingle();
-    if (ended) return fail(t.limits.livePages(ctx.plan.name, ctx.plan.livePages!));
-  }
-
   const query = ctx.db.from("activity_pages").update(row).eq("id", id);
   // 還有沒填的地方時不能存進上線中的活動。條件和更新放在同一次操作，剛好被別的分頁上線也擋得住。
   const blanks = findBlanks({ title, content });
   const { data, error } = await (blanks.length > 0 ? query.neq("status", "live") : query).select("status");
-  if (error) return fail(guardMessage(error.message) ?? text.saveFailed);
+  if (error) return fail(guardMessage(error.message, ctx.plan) ?? text.saveFailed);
   if (data.length === 0) {
     if (blanks.length === 0) return fail(text.notFound);
     const { data: page } = await ctx.db.from("activity_pages").select("id").eq("id", id).maybeSingle();
@@ -92,7 +85,6 @@ export async function setPageStatusAction(id: string, status: "live" | "paused")
     if (blanks.length > 0) return fail(text.blanksLeft(blanks.map((b) => b.what).join("、")));
     if (page.blocked_at) return fail(text.blocked);
     checked = page.updated_at;
-    if (!withinLimit(ctx.plan.livePages, await countOpenPages(ctx.db, ctx.workspace.id, id))) return fail(t.limits.livePages(ctx.plan.name, ctx.plan.livePages!));
   }
   // 條件和更新放在同一次操作：活動剛被刪除、截止時間剛過，都不會誤報成功。
   const update = adminDb().from("activity_pages").update({ status }).eq("id", id).eq("workspace_id", ctx.workspace.id);
@@ -103,7 +95,7 @@ export async function setPageStatusAction(id: string, status: "live" | "paused")
       ? update.eq("updated_at", checked).or(`ends_at.gt.${new Date().toISOString()},and(ends_at.is.null,content->>kind.neq.draw)`)
       : update.neq("status", "draft")
   ).select("id");
-  if (error) return fail(guardMessage(error.message) ?? text.statusFailed);
+  if (error) return fail(guardMessage(error.message, ctx.plan) ?? text.statusFailed);
   if (data.length === 0) {
     const { data: page } = await ctx.db.from("activity_pages").select("ends_at, updated_at").eq("id", id).maybeSingle();
     if (!page) return fail(text.notFound);
@@ -117,7 +109,7 @@ export async function deletePageAction(id: string): Promise<ActionState> {
   if (!uuid.safeParse(id).success) return fail(text.notFound);
   const ctx = await requireContext();
   const { data, error } = await ctx.db.from("activity_pages").delete().eq("id", id).select("id");
-  if (error) return fail(guardMessage(error.message) ?? text.statusFailed);
+  if (error) return fail(guardMessage(error.message, ctx.plan) ?? text.statusFailed);
   if (data.length === 0) return fail(text.notFound);
   refresh();
   return done();

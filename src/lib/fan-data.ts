@@ -9,6 +9,7 @@ import { escapeHtml, type Email, type SendEmail } from "./email/send";
 import type { OutMessage } from "./flow/runner";
 import { entryEmail } from "./pages/entries";
 import { emailKey, type PageLocale } from "./pages/types";
+import type { Platform } from "./platforms";
 import { ipBucket, limitKey, takeAll } from "./rate-limit";
 
 // 粉絲自己查看、更正、停止聯絡與刪除資料。沒有帳號密碼：從自己的信箱或自己的對話拿到連結，就是本人。
@@ -107,7 +108,7 @@ export type FanRecord = {
   name: string | null;
   tags: string[];
   points: { kind: "email" | "line"; value: string | null; stopped: boolean }[];
-  accounts: { platform: "instagram" | "facebook" | "line"; name: string | null; email: string | null; phone: string | null; tags: string[]; fields: Record<string, unknown>; messages: number }[];
+  accounts: { platform: Platform; name: string | null; email: string | null; phone: string | null; tags: string[]; fields: Record<string, unknown>; messages: number }[];
   entries: { title: string; at: string; confirmed: boolean; answers: { question: string; answer: string }[]; consent: string }[];
   messages: { at: string; mine: boolean; body: string | null }[];
 };

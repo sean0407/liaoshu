@@ -1,10 +1,12 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import { t } from "@/i18n/app";
 import { appUrl } from "./app-url";
 import type { Db } from "./db/client";
 import { accountMail, type AccountMail } from "./email/account-mail";
+import { mailAdmins } from "./email/admins";
 import type { SendEmail } from "./email/send";
-import { ipBucket, limitKey, takeAll, type Quota } from "./rate-limit";
+import { allow, ipBucket, limitKey, takeAll, type Quota } from "./rate-limit";
 
 // 帳號：註冊、驗證信箱、登入、重設密碼。密碼比對與狀態都在資料庫（db/migrations/*_accounts.sql），
 // 這裡負責次數限制、產生亂數憑證與寄信。畫面用的動作在 src/app/actions/auth.ts。
@@ -35,8 +37,11 @@ const MAIL_IP = { window: HOUR, max: 20 };
 const MAIL_MINUTE = { window: MINUTE, max: 1 };
 const MAIL_IP_DAY = { window: DAY, max: 6 };
 const MAIL_DAY = { window: DAY, max: 30 };
-/** 全平台一小時的註冊與驗證信，換很多來源大量註冊時也擋得住 */
-const SIGN_UP_ALL = { window: HOUR, max: 200 };
+/** 同一個來源每天能註冊幾次。要遠低於全平台的上限，少數幾個來源才不能讓大家都註冊不了 */
+const SIGN_UP_IP = { window: HOUR, max: 10 };
+const SIGN_UP_IP_DAY = { window: DAY, max: 20 };
+/** 全平台一小時的註冊，換很多來源大量註冊時也擋得住。到上限時通知平台管理員 */
+const SIGN_UP_ALL = { window: HOUR, max: 500 };
 
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -51,23 +56,32 @@ function check(error: { message: string } | null, what: string) {
   if (error) throw new Error(`${what}：${error.message}`);
 }
 
-/** 可以寄信回傳 ok；來源太頻繁回傳 busy；這個信箱太頻繁回傳 quiet（畫面和成功一樣，但不寄） */
-async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string): Promise<"ok" | "busy" | "quiet"> {
+/** kind 是信的種類，signUp 代表註冊（不是重寄）。可以寄信回傳 ok；來源太頻繁回傳 busy；這個信箱太頻繁回傳 quiet（畫面和成功一樣，但不寄） */
+async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string, isSignUp = false): Promise<"ok" | "busy" | "quiet"> {
   const source = ipBucket(ip);
-  const quotas: Quota<"ip" | "email">[] = [
+  const quotas: Quota<"ip" | "email" | "all">[] = [
     { name: "ip", key: limitKey("account-mail-ip", source), limit: MAIL_IP },
     { name: "email", key: limitKey("account-mail-minute", `${kind} ${email}`), limit: MAIL_MINUTE },
     { name: "email", key: limitKey("account-mail-ip-day", `${kind} ${email} ${source}`), limit: MAIL_IP_DAY },
     { name: "email", key: limitKey("account-mail-day", `${kind} ${email}`), limit: MAIL_DAY },
-    ...(kind === "email" ? [{ name: "ip" as const, key: "account-mail-all", limit: SIGN_UP_ALL }] : []),
   ];
+  if (isSignUp) {
+    quotas.push(
+      { name: "ip", key: limitKey("sign-up-ip", source), limit: SIGN_UP_IP },
+      { name: "ip", key: limitKey("sign-up-ip-day", source), limit: SIGN_UP_IP_DAY },
+      { name: "all", key: "sign-up-all", limit: SIGN_UP_ALL },
+    );
+  }
   const { over } = await takeAll(db, quotas);
-  return over === null ? "ok" : over === "ip" ? "busy" : "quiet";
+  if (over === "all" && (await allow(db, "sign-up-alert", { window: DAY, max: 1 }))) {
+    await mailAdmins(db, t.ops.signUpFull(SIGN_UP_ALL.max)).catch((err: unknown) => console.error("[accounts] 註冊爆量的通知沒寄出去：", err instanceof Error ? err.message : err));
+  }
+  return over === null ? "ok" : over === "email" ? "quiet" : "busy";
 }
 
 /** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。 */
 export async function signUp(input: { email: string; password: string; browser: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
-  const quota = await mailQuota(deps, "email", input.email);
+  const quota = await mailQuota(deps, "email", input.email, true);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
   const { data, error } = await deps.db.rpc("account_sign_up", {

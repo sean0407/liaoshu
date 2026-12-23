@@ -1,10 +1,8 @@
 import "server-only";
 import Anthropic, { APIConnectionTimeoutError, APIError } from "@anthropic-ai/sdk";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages/messages";
-import { appUrl } from "../app-url";
-import { BRAND } from "../brand";
 import type { Db } from "../db/client";
-import { mailReady, sendEmail } from "../email/send";
+import { mailAdmins } from "../email/admins";
 import { t } from "@/i18n/app";
 import { monthKey } from "../plans";
 import { countSubrequest } from "../subrequests";
@@ -145,14 +143,8 @@ async function warnAdmins(db: Db, month: string, limit: number) {
   const text = t.ops.aiBudget(usd(limit * WARN_AT), usd(limit));
   console.error(`[ai] ${text.subject}`);
   try {
-    if (!mailReady()) return;
-    const { data, error } = await db.rpc("platform_admin_emails");
-    if (error) throw new Error(error.message);
-    const link = `${appUrl()}/admin`;
-    const mail = { fromName: BRAND.name, subject: text.subject, text: `${text.body}\n\n${link}`, html: `<p>${text.body}</p><p><a href="${link}">${link}</a></p>` };
-    const results = await Promise.allSettled(data.map((to) => sendEmail({ to, ...mail })));
     // 有一位收到就算通知過了，不重複寄給已經收到的人。
-    if (data.length > 0 && results.every((r) => r.status === "rejected")) throw new Error("每一位都沒寄成功");
+    await mailAdmins(db, text);
   } catch (err) {
     console.error("[ai] 費用通知沒寄出去：", err instanceof Error ? err.message : err);
     await db.from("ai_budget").update({ warned_at: null }).eq("month", month);

@@ -90,6 +90,8 @@ const replyInput = z.object({
   text: z.string().trim().min(1, "請輸入訊息內容").max(300, "訊息最多 300 字"),
   draftId: z.string().uuid().nullable(),
   learn: z.boolean(),
+  /** Threads：要公開回覆粉絲的哪一則 */
+  messageId: z.string().uuid().nullable(),
 });
 
 /** 不用 AI 擬的這則回覆 */
@@ -118,7 +120,7 @@ export async function markHandledAction(contactId: string): Promise<ActionState>
 
 /** 真人客服從收件匣回覆顧客 */
 export async function sendAgentReplyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const parsed = replyInput.safeParse({ contactId: formData.get("contactId"), text: formData.get("text"), draftId: formData.get("draftId"), learn: formData.get("learn") === "on" });
+  const parsed = replyInput.safeParse({ contactId: formData.get("contactId"), text: formData.get("text"), draftId: formData.get("draftId"), learn: formData.get("learn") === "on", messageId: formData.get("messageId") });
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const ctx = await requireContext();
 
@@ -128,6 +130,17 @@ export async function sendAgentReplyAction(_prev: ActionState, formData: FormDat
     .eq("id", parsed.data.contactId)
     .maybeSingle();
   if (!contact) return fail("找不到這位顧客。");
+
+  if (contact.channels?.platform === "threads") {
+    if (!parsed.data.messageId) return fail(t.threads.stale);
+    const admin = adminDb();
+    const { data: result, error } = await admin.rpc("send_public_reply", { p_workspace: ctx.workspace.id, p_contact: contact.id, p_message: parsed.data.messageId, p_body: parsed.data.text });
+    if (error) return fail("無法送出訊息，請稍後再試。");
+    if (result !== "sent") return fail(result === "busy" ? t.threads.busy : t.threads.stale);
+    const { failed } = await deliverQueued(admin, contact.id);
+    revalidatePath("/app/inbox");
+    return failed > 0 ? fail("訊息送出失敗，原因已記錄在對話裡。") : done(t.inbox.sent);
+  }
 
   // Meta 規定：只能在顧客最後一次傳訊後的 24 小時內回覆。LINE 沒有期限，但封鎖後就送不到。
   const line = contact.channels?.platform === "line";

@@ -64,6 +64,7 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
       <PageEditor
         key={row.id}
         fresh={done === "made"}
+        blocked={row.blocked_at !== null}
         initial={{
           id: row.id,
           status: row.status as "draft" | "live" | "paused",

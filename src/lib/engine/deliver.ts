@@ -8,6 +8,7 @@ import { channelActive, type MetaPlatform, type Platform } from "../platforms";
 import type { Db } from "../db/client";
 import { pageOpen, personalPageUrl } from "../pages/contact-link";
 import { hasRoom } from "../subrequests";
+import { sendThreadsReply } from "../threads/client";
 
 // 發送佇列：把 messages 裡 status = queued 的訊息送出去。
 // 模擬帳號不打 Meta API，直接標記為 simulated。
@@ -27,7 +28,7 @@ type QueuedRow = {
 
 type ChannelInfo = { id: string; platform: Platform; mode: string; externalId: string; token: string | null; line?: LineCredentials | null };
 
-function payloadOf(row: QueuedRow): { comment_id?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"]; page?: { id: string; slug: string }; reply?: { token: string; at: number } } {
+function payloadOf(row: QueuedRow): { comment_id?: string; container?: string; buttons?: OutMessage["buttons"]; quick_replies?: OutMessage["quickReplies"]; page?: { id: string; slug: string }; reply?: { token: string; at: number } } {
   return typeof row.payload === "object" && row.payload !== null ? (row.payload as Record<string, never>) : {};
 }
 
@@ -112,7 +113,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     const channel = channels.get(row.channel_id);
 
     if (!channel || !contact) {
-      await db.from("messages").update({ status: "failed", error: "社群帳號已中斷連結" }).eq("id", row.id);
+      await db.from("messages").update({ status: "failed", error: channel || !contact ? "找不到這位粉絲" : "社群帳號沒有連結，或帳號已停用" }).eq("id", row.id);
       failed += 1;
       continue;
     }
@@ -189,6 +190,17 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
         rows.push(...((more ?? []) as (QueuedRow & { created_at: string })[]).sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at)));
       }
       result = await sendLine(channel.line!, contact.external_user_id, rows.map(messageOf), { id: row.id, replyToken, push: contact.is_follower !== false });
+    } else if (channel.platform === "threads") {
+      const payload = payloadOf(row);
+      result =
+        outgoing.kind === "public_reply"
+          ? await sendThreadsReply(channel.token!, {
+              replyTo: outgoing.commentId,
+              text: outgoing.text,
+              container: payload.container,
+              save: async (container) => !(await db.from("messages").update({ payload: { ...payload, container } as never }).eq("id", row.id)).error,
+            })
+          : { ok: false, error: { message: "Threads 沒有私訊功能", code: null, status: 0, transient: false, unsure: false } };
     } else {
       result = await sendOutgoing({ platform: channel.platform as MetaPlatform, externalId: channel.externalId }, channel.token!, outgoing);
     }

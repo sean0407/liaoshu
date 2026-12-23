@@ -30,15 +30,16 @@ export async function releaseEmailAction(workspaceId: string): Promise<ActionSta
   return done("已恢復寄送。");
 }
 
-export type Moderation = "block" | "dismiss" | "suspend" | "restore";
+export type Moderation = "block" | "unblock" | "dismiss" | "suspend" | "restore";
 
 /** 處理檢舉與濫用的帳號：停用活動、停用或恢復整個工作區，或是判定沒有問題 */
 export async function moderateAction(kind: Moderation, id: string): Promise<ActionState> {
-  const parsed = z.object({ kind: z.enum(["block", "dismiss", "suspend", "restore"]), id: z.string().uuid() }).safeParse({ kind, id });
+  const parsed = z.object({ kind: z.enum(["block", "unblock", "dismiss", "suspend", "restore"]), id: z.string().uuid() }).safeParse({ kind, id });
   if (!parsed.success) return fail("資料格式不正確。");
   const { db } = await requirePlatformAdmin();
   const { error } = await {
     block: () => db.rpc("set_page_blocked", { p_page: id, p_blocked: true }),
+    unblock: () => db.rpc("set_page_blocked", { p_page: id, p_blocked: false }),
     dismiss: () => db.rpc("set_page_blocked", { p_page: id, p_blocked: false }),
     suspend: () => db.rpc("set_suspended", { p_workspace: id, p_reason: "由平台停用" }),
     // 產生的型別把參數標成必填，實際上 null 代表恢復
