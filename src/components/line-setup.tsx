@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { checkLineAction, connectLineAction } from "@/app/actions/line";
 import { t } from "@/i18n/app";
 import type { LineResult } from "@/lib/line/connect";
+import { useReady } from "@/lib/use-ready";
 
 const text = t.line;
 
@@ -12,6 +13,7 @@ type Existing = { id: string; name: string; problem: string | null };
 
 /** 連結 LINE 官方帳號：三個步驟、貼代碼、檢查結果都在同一頁 */
 export function LineSetupForm({ channel }: { channel: Existing | null }) {
+  const ready = useReady();
   const [result, setResult] = useState<LineResult | null>(null);
   const [relink, setRelink] = useState(false);
   const [pending, start] = useTransition();
@@ -122,7 +124,7 @@ export function LineSetupForm({ channel }: { channel: Existing | null }) {
                 {text.secretHint}
               </p>
             </div>
-            <button type="submit" className="btn btn-primary" disabled={pending}>
+            <button type="submit" className="btn btn-primary" disabled={pending || !ready}>
               {pending ? text.checking : text.submit}
             </button>
           </div>

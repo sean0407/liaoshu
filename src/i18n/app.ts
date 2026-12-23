@@ -112,6 +112,13 @@ export const t = {
     learnedMore: (n: number) => `還有 ${n} 則較早的回答`,
   },
   nav: { pages: "活動頁", fans: "粉絲名單", broadcasts: "發消息", inbox: "收件匣", contacts: "私訊名單" },
+  settings: {
+    name: "品牌或帳號名稱",
+    nameHint: "之後新做的活動會用這個名字。已經做好的活動，到活動裡改「主辦人」。",
+    save: "儲存",
+    saved: "改好了。",
+    failed: "沒有改成功，請再試一次。",
+  },
   home: {
     /** 分成兩段，窄螢幕只在中間換行 */
     fresh: (n: string) => [`這週多了 ${n} 位`, "可以再聯絡的粉絲"],
@@ -129,7 +136,13 @@ export const t = {
     startBody: "寫一段開場白、問一個問題、準備一份小禮物。粉絲在手機上聊完，加 LINE 或留下 Email，就會進到你的名單。",
     startCta: "做第一個活動",
     allPages: "所有活動",
-    autoReplySteps: "自動回覆留言的四個步驟",
+    stepsTitle: "開始的四步",
+    steps: {
+      activity: { label: "做一個活動並上線", hint: "用一句話說想辦什麼，或從範本填空。" },
+      fan: { label: "把活動連結放出去", hint: "貼到限動、個人簡介或貼文。有粉絲留下聯絡方式就完成。" },
+      channel: { label: "連結 LINE 或社群帳號", hint: "粉絲的訊息會進到同一個收件匣，也能用 LINE 領禮物。" },
+      autoReply: { label: "開啟留言自動回覆", hint: "粉絲在貼文留關鍵字，自動私訊活動連結給他。" },
+    },
     autoReplyMonth: "這個月的自動回覆",
     newPage: "做一個活動",
     error: "粉絲數字暫時讀不到，請重新整理。",

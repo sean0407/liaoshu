@@ -6,12 +6,14 @@ import { fanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
 import type { PageLocale } from "@/lib/pages/types";
 import { prepareProof, takeProof } from "@/lib/proof-client";
+import { useReady } from "@/lib/use-ready";
 
 type Reason = Parameters<typeof reportPageAction>[0]["reason"];
 
 export function ReportForm({ slug, locale }: { slug: string; locale: PageLocale }) {
   const text = fanText(locale).report;
   const id = useId();
+  const ready = useReady();
   const [reason, setReason] = useState<Reason | null>(null);
   const [detail, setDetail] = useState("");
   const [state, setState] = useState<"done" | "busy" | "failed" | "pick" | null>(null);
@@ -66,7 +68,7 @@ export function ReportForm({ slug, locale }: { slug: string; locale: PageLocale 
           {text[state]}
         </p>
       ) : null}
-      <button type="submit" className="fan-button" disabled={pending}>
+      <button type="submit" className="fan-button" disabled={pending || !ready}>
         {pending ? text.sending : text.send}
       </button>
       <p className="fan-soft">{text.intro(BRAND.name)}</p>

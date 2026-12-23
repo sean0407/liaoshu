@@ -13,10 +13,10 @@ export const privacy = {
   sections: ({ brand, operator, region, mailProvider }: Record<"brand" | "operator" | "region" | "mailProvider", string>): LegalSection[] => [
     {
       blocks: [
-        `${brand}（以下稱「本服務」）由 ${operator} 營運。本服務協助商家舉辦互動活動、管理粉絲名單，並自動回覆 Instagram、Facebook 粉絲專頁與 LINE 官方帳號收到的留言與訊息。這份政策說明我們蒐集哪些資料、怎麼使用、和誰分享，以及你可以怎麼要求查詢或刪除。`,
+        `${brand}（以下稱「本服務」）由 ${operator} 營運。本服務協助商家舉辦互動活動、管理粉絲名單，並回覆 Instagram、Facebook 粉絲專頁、Threads 與 LINE 官方帳號收到的留言與訊息。這份政策說明我們蒐集哪些資料、怎麼使用、和誰分享，以及你可以怎麼要求查詢或刪除。`,
         "本服務的使用者有兩種，資料的處理方式不同：",
         [
-          "**商家**：註冊本服務、連結自己的 Instagram、Facebook 粉專或 LINE 官方帳號的人。",
+          "**商家**：註冊本服務、連結自己的 Instagram、Facebook 粉專、Threads 或 LINE 官方帳號的人。",
           "**顧客**：在商家的活動頁留下資料、在貼文留言、傳訊息給商家，或加商家 LINE 好友的人。顧客的資料由商家決定如何使用，本服務是代替商家處理資料的工具。",
         ],
       ],
@@ -26,8 +26,9 @@ export const privacy = {
       blocks: [
         "商家：",
         [
-          "註冊用的 Email 與密碼（密碼經過雜湊處理，我們看不到原文）。",
+          "註冊用的 Email 與密碼（密碼經過雜湊處理，我們看不到原文），以及最近一次使用後台的時間。",
           "透過 Facebook 授權連結的粉專與 Instagram 專業帳號：帳號 ID、名稱、使用者名稱、大頭貼網址、存取權杖（加密後儲存），以及授權者在本服務的 Facebook 專屬 ID。",
+          "連結的 Threads 帳號：帳號 ID、名稱、使用者名稱、大頭貼網址、存取權杖（加密後儲存）。",
           "連結的 LINE 官方帳號：帳號 ID、名稱、大頭貼網址、Channel ID 與 Channel secret（加密後儲存）。",
           "商家在後台建立的活動、私訊流程、關鍵字規則、AI 回覆的商家資訊。",
         ],
@@ -39,7 +40,7 @@ export const privacy = {
         "顧客（透過 Meta 與 LINE 傳給商家的資料）：",
         [
           "平台提供的使用者 ID、使用者名稱或名稱，以及是否追蹤商家帳號、有沒有加 LINE 好友或封鎖。",
-          "顧客在商家貼文的留言、傳給商家的私訊、點選的按鈕。",
+          "顧客在商家貼文（含 Threads）的公開留言、傳給商家的私訊、點選的按鈕。",
           "顧客從留言後收到的私訊連結打開活動頁並驗證 Email 時，他的 Instagram 或 Facebook 帳號會和這個 Email 接成同一位粉絲。活動頁會先說明。",
           "顧客用 Email 參加後，再從自己的 LINE 傳出畫面上的代碼時，他的 LINE 帳號會和這個 Email 接成同一位粉絲。",
           "顧客在對話中主動提供的 Email、電話或其他答案。",
@@ -65,7 +66,7 @@ export const privacy = {
       blocks: [
         "為了提供服務，我們使用以下服務商處理資料，它們只能依我們的指示使用：",
         [
-          "Meta Platforms：收發 Instagram 與 Facebook 的留言和私訊。",
+          "Meta Platforms：收發 Instagram 與 Facebook 的留言和私訊，以及 Threads 的公開回覆。",
           "LINE（LY Corporation）：收發 LINE 官方帳號的訊息。",
           "Neon：資料庫。",
           "Cloudflare：網站主機。",
@@ -92,7 +93,7 @@ export const privacy = {
     },
     {
       title: "Cookie",
-      blocks: ["本服務只使用維持登入狀態與完成 Facebook 授權所需的 Cookie，不使用廣告或追蹤用的 Cookie。"],
+      blocks: ["商家使用後台時，只用維持登入狀態與完成 Facebook、Threads 授權所需的 Cookie。粉絲參加活動時，會用最長 7 天的 Cookie 記住你是從哪個帳號的私訊打開活動，以及是不是用同一個瀏覽器完成驗證，才能接回同一位粉絲。我們不使用廣告或跨網站追蹤的 Cookie。"],
     },
     {
       title: "你的權利",

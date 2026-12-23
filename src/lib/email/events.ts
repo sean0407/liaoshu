@@ -54,12 +54,15 @@ export async function handleMailEvent(db: Db, { event, to, at, broadcast, point 
   if (paused) await notifyPaused(db, paused);
 }
 
+/** 一次通知最多寄給幾位（擁有者優先），每位一次連線；要小於一次執行的連線上限，不然永遠寄不出去 */
+const MAX_NOTIFIED = 30;
+
 /** 排程用：上次沒寄成功的暫停通知再寄一次。先寄最近的，一直寄不出去的舊通知才不會把名額占滿。 */
 export async function retryPauseNotices(db: Db): Promise<number> {
   if (!mailReady()) return 0;
   const { data, error } = await db.from("email_pauses").select("workspace_id").is("released_at", null).is("notified_at", null).order("paused_at", { ascending: false }).limit(3);
   if (error) throw new Error(`無法讀取暫停中的工作區：${error.message}`);
-  for (const row of data) if (hasRoom(8)) await notifyPaused(db, row.workspace_id);
+  for (const row of data) if (hasRoom(3)) await notifyPaused(db, row.workspace_id);
   return data.length;
 }
 
@@ -73,14 +76,18 @@ async function notifyPaused(db: Db, workspaceId: string) {
     ]);
     const error = pause.error ?? owners.error ?? admins.error;
     if (error) throw new Error(error.message);
+    const toOwners = (owners.data ?? []).slice(0, MAX_NOTIFIED);
+    const toAdmins = (admins.data ?? []).slice(0, MAX_NOTIFIED - toOwners.length);
+    // 每位收件人一次連線，再加記錄一次；這次執行不夠用就留給下一次，不要寄到一半被中斷
+    if (!hasRoom(toOwners.length + toAdmins.length + 1)) return;
     const complained = pause.data!.reason === "complained";
     const mail = (text: { subject: string; body: string }, path: string) => {
       const link = `${appUrl()}${path}`;
       return { fromName: BRAND.name, subject: text.subject, text: `${text.body}\n\n${link}`, html: `<p>${escapeHtml(text.body)}</p><p><a href="${link}">${link}</a></p>` };
     };
     const results = await Promise.allSettled([
-      ...(owners.data ?? []).map((address) => sendEmail({ to: address, ...mail(t.broadcasts.pausedMail(complained), "/app/broadcasts") })),
-      ...(admins.data ?? []).map((address) => sendEmail({ to: address, ...mail(t.ops.emailPaused(pause.data!.workspaces.name, complained), "/admin") })),
+      ...toOwners.map((address) => sendEmail({ to: address, ...mail(t.broadcasts.pausedMail(complained), "/app/broadcasts") })),
+      ...toAdmins.map((address) => sendEmail({ to: address, ...mail(t.ops.emailPaused(pause.data!.workspaces.name, complained), "/admin") })),
     ]);
     for (const r of results) if (r.status === "rejected") console.error("[email] 暫停通知沒寄出去：", r.reason instanceof Error ? r.reason.message : r.reason);
     // 有一位收到就算通知過了，不重複寄給已經收到的人

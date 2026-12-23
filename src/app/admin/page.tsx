@@ -1,206 +1,157 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { searchWorkspacesAction } from "@/app/actions/admin";
 import { WorkspacePlanForm } from "@/components/admin-plan-form";
 import { ModerationButtons } from "@/components/moderation";
-import { PageHeader, PageSkeleton } from "@/components/page";
+import { EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
+import { pageInstead, Pager } from "@/components/pager";
 import { ReleaseEmail } from "@/components/release-email";
 import { t } from "@/i18n/app";
+import { aiConfigured, monthlyLimit } from "@/lib/ai/claude";
 import { estimateCostUsd } from "@/lib/ai/pricing";
 import { requirePlatformAdmin } from "@/lib/auth";
+import { readPage } from "@/lib/contact-list";
+import type { Database } from "@/lib/database.types";
 import { getPlan, monthStartIso, PLAN_ORDER, PLANS } from "@/lib/plans";
+import { adminSearchCookie } from "@/lib/session-cookie";
 
-/** 最多列出幾個工作區（新的在前） */
-const MAX_WORKSPACES = 200;
-/** 每次向資料庫要幾列；資料庫設定的上限比較小時，會自動照實際拿到的列數往下翻頁 */
-const PAGE_SIZE = 1000;
-/** 每一種計數最多讀幾列，超過就停，並在畫面上說明數字可能偏低 */
-const MAX_ROWS = 20000;
-/** 工作區超過 MAX_WORKSPACES 時，用 workspace_id 分批篩選，避免網址過長 */
-const ID_CHUNK = 100;
-
+const PER_PAGE = 30;
+const MAX_REPORTS = 200;
 const PLAN_OPTIONS = PLAN_ORDER.map((id) => ({ id, name: PLANS[id].name }));
 
-const CREATED_AT = new Intl.DateTimeFormat("zh-TW", {
-  timeZone: "Asia/Taipei",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
+const DATE = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "numeric", day: "numeric" });
 
-type PageResult<T> = { data: T[] | null; count: number | null; error: unknown };
+const number = (value: number) => value.toLocaleString("zh-TW");
+const usd = (value: number) => `US$${value.toFixed(value > 0 && value < 1 ? 4 : 2)}`;
+const micro = (value: number) => usd(value / 1_000_000);
 
-/**
- * 把一個查詢的所有列讀回來（最多 MAX_ROWS 列）：第一頁順便問總筆數，其餘各頁同時送出。
- * complete 為 false 代表有某一頁失敗，或資料超過 MAX_ROWS，彙總出來的數字可能偏低。
- */
-async function fetchAllRows<T>(
-  fetchPage: (from: number, to: number, withCount: boolean) => PromiseLike<PageResult<T>>,
-): Promise<{ rows: T[]; complete: boolean }> {
-  const first = await fetchPage(0, PAGE_SIZE - 1, true);
-  if (first.error || !first.data) return { rows: [], complete: false };
-  const rows = [...first.data];
-  const total = first.count ?? rows.length;
-  const size = rows.length;
-  if (size === 0 || size >= total) return { rows, complete: true };
+const href = (page = 1) => (page > 1 ? `/admin?page=${page}` : "/admin");
 
-  const offsets: number[] = [];
-  for (let from = size; from < Math.min(total, MAX_ROWS); from += size) offsets.push(from);
-  const rest = await Promise.all(offsets.map((from) => fetchPage(from, from + size - 1, false)));
-  let complete = total <= MAX_ROWS;
-  for (const page of rest) {
-    if (page.error || !page.data) complete = false;
-    else rows.push(...page.data);
-  }
-  return { rows, complete };
+type WorkspaceRow = Database["public"]["Functions"]["platform_workspaces"]["Returns"][number];
+
+/** 一個客戶：進度、最近使用、名單、用量，以及改方案與停用 */
+function Workspace({ w }: { w: WorkspaceRow }) {
+  const plan = getPlan(w.plan);
+  const steps = [
+    { done: w.activity, label: "活動上線" },
+    { done: w.fan, label: "有粉絲" },
+    { done: w.channel, label: "連結帳號" },
+    { done: w.auto_reply, label: "留言自動回覆" },
+  ];
+  const missing = steps.filter((s) => !s.done).map((s) => s.label);
+  const of = (used: number, limit: number | null) => (limit === null ? number(used) : `${number(used)}／${number(limit)}`);
+  const facts = [
+    { label: "設定進度", value: `${steps.length - missing.length}／${steps.length}`, note: missing.length > 0 ? `還沒：${missing.join("、")}` : "都完成了" },
+    { label: "最近使用", value: formatDateTime(w.last_used) },
+    { label: "本月新粉絲", value: number(w.new_fans), note: `可聯絡的共 ${number(w.fans)} 位` },
+    { label: "上線中的活動", value: of(w.open_pages, plan.livePages) },
+  ];
+  const usage = [
+    `活動登記 ${of(w.entries, plan.monthlyEntries)}`,
+    `留言私訊 ${of(w.triggers, plan.monthlyTriggers)}`,
+    `電子報 ${of(w.emails, plan.monthlyEmails)}`,
+    `AI 回覆 ${of(w.ai_replies, plan.monthlyAiReplies)}`,
+    `AI 費用 ${micro(w.ai_microusd)}`,
+  ];
+  return (
+    <li className="px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
+        <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{w.name}</p>
+        {w.suspended_at ? <span className="status">{t.reports.suspended}</span> : null}
+      </div>
+      <p className="muted mt-0.5 text-[0.88rem] [overflow-wrap:anywhere]">
+        {[...w.owners, `${DATE.format(new Date(w.created_at))} 加入`, plan.name].join("，")}
+      </p>
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        {facts.map((f) => (
+          <div key={f.label} className="min-w-0">
+            <dt className="muted text-[0.84rem]">{f.label}</dt>
+            <dd className="font-medium">{f.value}</dd>
+            {f.note ? <dd className="muted text-[0.84rem]">{f.note}</dd> : null}
+          </div>
+        ))}
+      </dl>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.88rem]" aria-label="本月用量">
+        {usage.map((item) => (
+          <li key={item} className="whitespace-nowrap">
+            {item}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-wrap items-start gap-x-5 gap-y-2">
+        <WorkspacePlanForm workspaceId={w.id} workspaceName={w.name} currentPlan={w.plan} plans={PLAN_OPTIONS} />
+        <ModerationButtons name={w.name} actions={[{ kind: w.suspended_at ? "restore" : "suspend", id: w.id }]} />
+      </div>
+    </li>
+  );
 }
 
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-
-async function Content() {
+async function Content({ searchParams }: { searchParams: PageProps<"/admin">["searchParams"] }) {
   // db 不受 RLS 限制，只有確認是平台管理員之後才拿得到。
-  const { db } = await requirePlatformAdmin();
+  const [{ db }, params, q] = await Promise.all([requirePlatformAdmin(), searchParams, adminSearchCookie.read()]);
+  const page = readPage(params.page);
   const since = monthStartIso();
 
-  const workspacesResult = await db
-    .from("workspaces")
-    .select("id, name, plan, created_at, suspended_at", { count: "exact" })
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: true })
-    .limit(MAX_WORKSPACES);
-
-  const header = <PageHeader title="工作區" description="所有工作區的方案與用量。目前沒有線上付款，客戶要升級或變更方案時，在這裡手動調整。" />;
-
-  if (workspacesResult.error || !workspacesResult.data) {
-    return (
-      <>
-        {header}
-        <p role="alert" className="notice notice-error">
-          工作區清單沒有載入成功。請重新整理頁面；如果還是一樣，請確認資料庫連線是否正常。
-        </p>
-      </>
-    );
-  }
-
-  const workspaces = workspacesResult.data;
-  const total = workspacesResult.count ?? workspaces.length;
-  const ids = workspaces.map((w) => w.id);
-
-  // 全部工作區都列出來時不需要篩選，一種計數一個查詢；超過上限時才用 workspace_id 分批篩選。
-  const scopes: (string[] | null)[] = ids.length === 0 ? [] : total <= workspaces.length ? [null] : chunk(ids, ID_CHUNK);
-
-  const [channelPages, campaignPages, hitPages] = await Promise.all([
-    Promise.all(
-      scopes.map((scope) =>
-        fetchAllRows((from, to, withCount) => {
-          let query = db.from("channels").select("workspace_id, mode", withCount ? { count: "exact" } : undefined);
-          if (scope) query = query.in("workspace_id", scope);
-          return query.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
-        }),
-      ),
-    ),
-    Promise.all(
-      scopes.map((scope) =>
-        fetchAllRows((from, to, withCount) => {
-          let query = db
-            .from("campaigns")
-            .select("workspace_id", withCount ? { count: "exact" } : undefined)
-            .eq("status", "active");
-          if (scope) query = query.in("workspace_id", scope);
-          return query.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
-        }),
-      ),
-    ),
-    Promise.all(
-      scopes.map((scope) =>
-        fetchAllRows((from, to, withCount) => {
-          let query = db
-            .from("campaign_hits")
-            .select("workspace_id", withCount ? { count: "exact" } : undefined)
-            .gte("created_at", since);
-          if (scope) query = query.in("workspace_id", scope);
-          return query.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
-        }),
-      ),
-    ),
-  ]);
-
-  const stats = new Map(ids.map((id) => [id, { live: 0, simulated: 0, activeCampaigns: 0, triggers: 0 }]));
-  for (const page of channelPages) {
-    for (const row of page.rows) {
-      const entry = stats.get(row.workspace_id);
-      if (!entry) continue;
-      if (row.mode === "simulated") entry.simulated += 1;
-      else entry.live += 1;
-    }
-  }
-  for (const page of campaignPages) {
-    for (const row of page.rows) {
-      const entry = stats.get(row.workspace_id);
-      if (entry) entry.activeCampaigns += 1;
-    }
-  }
-  for (const page of hitPages) {
-    for (const row of page.rows) {
-      const entry = stats.get(row.workspace_id);
-      if (entry) entry.triggers += 1;
-    }
-  }
-
-  const incomplete = [
-    channelPages.every((p) => p.complete) ? null : "社群帳號數",
-    campaignPages.every((p) => p.complete) ? null : "啟用中的活動數",
-    hitPages.every((p) => p.complete) ? null : "本月留言觸發數",
-  ].filter((label) => label !== null);
-
-  const number = (value: number) => value.toLocaleString("zh-TW");
-
-  const [aiSummary, pauses, reports, blocked] = await Promise.all([
+  const [summary, workspaces, aiSummary, pauses, reports, blocked] = await Promise.all([
+    db.rpc("platform_summary", { p_since: since }).single(),
+    db.rpc("platform_workspaces", { p_since: since, p_query: q, p_limit: PER_PAGE, p_offset: (page - 1) * PER_PAGE }),
     db.rpc("ai_usage_summary", { p_since: since }),
     db.from("email_pauses").select("workspace_id, reason, paused_at, workspaces (name)").is("released_at", null).order("paused_at"),
     db
       .from("page_reports")
-      .select("id, reason, detail, created_at, page:activity_pages (id, slug, title, blocked_at, workspace:workspaces (id, name))")
+      .select("id, reason, detail, created_at, page:activity_pages (id, slug, title, workspace:workspaces (id, name))")
       .is("resolved_at", null)
       .order("created_at")
-      .limit(200),
+      .limit(MAX_REPORTS),
     db.from("activity_pages").select("id, title, blocked_at, workspace:workspaces (name)").not("blocked_at", "is", null).order("blocked_at", { ascending: false }).limit(200),
   ]);
+
+  // 超過最後一頁時查不到總數，回到第一頁
+  if (page > 1 && workspaces.data?.length === 0) redirect(href());
+  const total = workspaces.data?.[0]?.total ?? 0;
+  const instead = total > 0 ? pageInstead(page, total, PER_PAGE) : null;
+  if (instead) redirect(href(instead));
+
   const aiRows = (aiSummary.data ?? []).map((row) => {
-    const totals = {
-      inputTokens: row.input_tokens,
-      outputTokens: row.output_tokens,
-      cacheWriteTokens: row.cache_write_tokens,
-      cacheReadTokens: row.cache_read_tokens,
-    };
+    const totals = { inputTokens: row.input_tokens, outputTokens: row.output_tokens, cacheWriteTokens: row.cache_write_tokens, cacheReadTokens: row.cache_read_tokens };
     return { ...row, cost: estimateCostUsd(row.model, totals) };
   });
-  const aiTotalCost = aiRows.reduce((sum, row) => sum + (row.cost ?? 0), 0);
-  const aiUnpriced = aiRows.some((row) => row.cost === null);
   // 同一個活動的檢舉放在一起，處理一次就全部結案
   const reported = new Map<string, NonNullable<typeof reports.data>>();
   for (const report of reports.data ?? []) reported.set(report.page.id, [...(reported.get(report.page.id) ?? []), report]);
-  const usd = (value: number) => `US$${value.toFixed(value < 1 ? 4 : 2)}`;
+
+  const figures = summary.data
+    ? [
+        { label: "客戶", value: number(summary.data.workspaces), note: `這 7 天新增 ${number(summary.data.new_week)}` },
+        { label: "這 7 天用過", value: number(summary.data.active_week), note: "打開過後台" },
+        { label: "本月新粉絲", value: number(summary.data.new_fans), note: "驗證過、可以再聯絡" },
+        { label: "本月 AI 費用", value: `US$${(summary.data.ai_microusd / 1_000_000).toFixed(2)}`, note: aiConfigured() ? `到 ${micro(monthlyLimit())} 自動停止` : "還沒開通 AI" },
+      ]
+    : null;
 
   return (
     <>
-      {header}
+      <PageHeader title="平台管理" description="所有客戶的進度與用量。目前沒有線上付款，要升級或變更方案時在這裡手動調整。" />
 
-      {total > workspaces.length ? (
-        <p className="notice notice-warn mb-5">
-          共有 {number(total)} 個工作區，這裡只列出最新建立的 {number(workspaces.length)} 個。
+      {figures ? (
+        <dl className="border-line mb-8 grid grid-cols-2 overflow-hidden rounded-[var(--radius-panel)] border bg-surface md:grid-cols-4">
+          {figures.map((f, i) => (
+            <div key={f.label} className={`border-line-soft px-4 py-4 sm:px-5 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t md:border-t-0" : ""} md:border-l md:first:border-l-0`}>
+              <dt className="muted text-[0.86rem]">{f.label}</dt>
+              <dd className="h-display mt-0.5 text-[1.3rem] whitespace-nowrap sm:text-[1.6rem]">{f.value}</dd>
+              <dd className="muted text-[0.84rem]">{f.note}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p role="alert" className="notice notice-error mb-8">
+          平台合計沒有載入成功。請重新整理頁面再試一次。
         </p>
-      ) : null}
-      {incomplete.length > 0 ? (
-        <p role="alert" className="notice notice-warn mb-5">
-          {incomplete.join("、")}可能比實際少：有資料沒有載入成功，或筆數超過 {number(MAX_ROWS)} 筆的統計上限。重新整理頁面可以再試一次。
-        </p>
-      ) : null}
+      )}
 
       <section className="mb-8">
         <h2 className="section-title mb-2">{t.reports.title}</h2>
+        {reports.data?.length === MAX_REPORTS ? <p className="muted mb-2 text-[0.88rem]">檢舉很多，先列出最早的 {MAX_REPORTS} 筆，處理完會接著顯示後面的。</p> : null}
         {reports.error ? (
           <p role="alert" className="notice notice-error">
             檢舉沒有載入成功。請重新整理頁面再試一次。
@@ -210,29 +161,29 @@ async function Content() {
         ) : (
           <ul className="panel divide-line-soft divide-y">
             {[...reported.values()].map((rows) => {
-              const { page } = rows[0];
+              const { page: activity } = rows[0];
               return (
-                <li key={page.id} className="space-y-3 px-4 py-4 sm:px-5">
+                <li key={activity.id} className="space-y-3 px-4 py-4 sm:px-5">
                   <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <a href={`/p/${page.slug}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-                      {page.title}
+                    <a href={`/p/${activity.slug}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                      {activity.title}
                     </a>
-                    <p className="muted text-[0.88rem]">{page.workspace.name}</p>
+                    <p className="muted text-[0.88rem]">{activity.workspace.name}</p>
                     <ul className="mt-2 space-y-1 text-[0.93rem]">
                       {rows.map((row) => (
                         <li key={row.id}>
-                          {CREATED_AT.format(new Date(row.created_at))} {t.reports.reasons[row.reason]}
+                          {DATE.format(new Date(row.created_at))} {t.reports.reasons[row.reason]}
                           {row.detail ? `：${row.detail}` : ""}
                         </li>
                       ))}
                     </ul>
                   </div>
                   <ModerationButtons
-                    name={page.title}
+                    name={activity.title}
                     actions={[
-                      { kind: "dismiss", id: page.id },
-                      { kind: "block", id: page.id },
-                      { kind: "suspend", id: page.workspace.id },
+                      { kind: "dismiss", id: activity.id },
+                      { kind: "block", id: activity.id },
+                      { kind: "suspend", id: activity.workspace.id },
                     ]}
                   />
                 </li>
@@ -246,15 +197,15 @@ async function Content() {
         <section className="mb-8">
           <h2 className="section-title mb-2">{t.reports.blockedTitle}</h2>
           <ul className="panel divide-line-soft divide-y">
-            {blocked.data.map((page) => (
-              <li key={page.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+            {blocked.data.map((activity) => (
+              <li key={activity.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <p className="font-medium">{page.title}</p>
+                  <p className="font-medium">{activity.title}</p>
                   <p className="muted text-[0.88rem]">
-                    {page.workspace.name}，{CREATED_AT.format(new Date(page.blocked_at!))}停用
+                    {activity.workspace.name}，{DATE.format(new Date(activity.blocked_at!))} 停用
                   </p>
                 </div>
-                <ModerationButtons name={page.title} actions={[{ kind: "unblock", id: page.id }]} />
+                <ModerationButtons name={activity.title} actions={[{ kind: "unblock", id: activity.id }]} />
               </li>
             ))}
           </ul>
@@ -270,7 +221,7 @@ async function Content() {
                 <div className="min-w-0 [overflow-wrap:anywhere]">
                   <p className="font-medium">{pause.workspaces.name}</p>
                   <p className="muted text-[0.88rem]">
-                    {pause.reason === "complained" ? "垃圾信檢舉太多" : "退信太多"}，{CREATED_AT.format(new Date(pause.paused_at))}開始
+                    {pause.reason === "complained" ? "垃圾信檢舉太多" : "退信太多"}，{DATE.format(new Date(pause.paused_at))} 開始
                   </p>
                 </div>
                 <div>
@@ -281,69 +232,48 @@ async function Content() {
           </ul>
         </section>
       ) : null}
-      <section className="panel relative overflow-x-auto">
-        {workspaces.length === 0 ? (
-          <p className="muted px-5 py-8 text-center">還沒有任何工作區。</p>
+
+      <section className="mb-8">
+        <h2 className="section-title mb-2">客戶</h2>
+        <form action={searchWorkspacesAction} role="search" className="mb-3 flex flex-wrap gap-2">
+          <input key={q} type="search" name="q" defaultValue={q} maxLength={100} aria-label="搜尋名稱或登入信箱" placeholder="搜尋名稱或登入信箱" className="field min-w-0 basis-full sm:max-w-sm sm:flex-1 sm:basis-auto" />
+          <button type="submit" className="btn shrink-0">
+            搜尋
+          </button>
+          {q ? (
+            <button type="submit" name="clear" value="1" className="btn shrink-0">
+              看全部
+            </button>
+          ) : null}
+        </form>
+        {workspaces.error ? (
+          <p role="alert" className="notice notice-error">
+            客戶清單沒有載入成功。請重新整理頁面；如果還是一樣，請確認資料庫連線是否正常。
+          </p>
+        ) : workspaces.data.length === 0 ? (
+          <EmptyState title={q ? "沒有符合的客戶" : "還沒有客戶"}>{q ? "換個名稱或信箱再找一次。" : "有人註冊並取好名稱後會出現在這裡。"}</EmptyState>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>工作區</th>
-                <th>方案</th>
-                <th>建立時間</th>
-                <th>社群帳號（真實／模擬）</th>
-                <th>啟用中的活動</th>
-                <th>本月留言觸發</th>
-                <th>變更方案</th>
-                <th>帳號</th>
-              </tr>
-            </thead>
-            <tbody>
-              {workspaces.map((workspace) => {
-                const entry = stats.get(workspace.id);
-                return (
-                  <tr key={workspace.id}>
-                    <td className="min-w-40 font-medium break-words">{workspace.name}</td>
-                    <td className="whitespace-nowrap">{getPlan(workspace.plan).name}</td>
-                    <td className="muted whitespace-nowrap">{CREATED_AT.format(new Date(workspace.created_at))}</td>
-                    <td className="whitespace-nowrap">
-                      {number(entry?.live ?? 0)}／{number(entry?.simulated ?? 0)}
-                    </td>
-                    <td>{number(entry?.activeCampaigns ?? 0)}</td>
-                    <td>{number(entry?.triggers ?? 0)}</td>
-                    <td>
-                      <WorkspacePlanForm
-                        workspaceId={workspace.id}
-                        workspaceName={workspace.name}
-                        currentPlan={workspace.plan}
-                        plans={PLAN_OPTIONS}
-                      />
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {workspace.suspended_at ? <p className="mb-1 text-[0.88rem] text-alert">{t.reports.suspended}</p> : null}
-                      <ModerationButtons name={workspace.name} actions={[{ kind: workspace.suspended_at ? "restore" : "suspend", id: workspace.id }]} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <>
+            <p className="muted mb-2 text-[0.88rem]">共 {number(total)} 個，新的在前。用量從每月 1 日台北時間 00:00 起算，不含模擬帳號；AI 費用則包含模擬測試。</p>
+            <ul className="panel divide-line-soft divide-y" aria-label="客戶">
+              {workspaces.data.map((w) => (
+                <Workspace key={w.id} w={w} />
+              ))}
+            </ul>
+            <Pager page={page} pageCount={Math.ceil(total / PER_PAGE)} href={href} />
+          </>
         )}
       </section>
 
-      {total <= workspaces.length && workspaces.length > 0 ? (
-        <p className="faint mt-4 text-[0.84rem]">共 {number(total)} 個工作區，新建立的排在前面。本月從台北時間每月 1 日 00:00 起算。</p>
-      ) : null}
-
-      <section className="mt-8">
-        <h2 className="mb-1 text-lg font-semibold">本月 AI 用量</h2>
-        <p className="muted mb-3 text-[0.9rem]">全平台所有工作區的加總，每呼叫一次模型記一筆。成本依程式內建的定價估算，實際金額以 Claude Console 帳單為準。</p>
+      <section>
+        <h2 className="section-title mb-1">本月 AI 用量</h2>
+        <p className="muted mb-3 text-[0.9rem]">所有客戶加總。費用依官方定價估算，實際金額以 Claude Console 帳單為準。最上面的合計含還在進行的呼叫，和各客戶加總可能差一點。</p>
         {aiSummary.error ? (
           <p role="alert" className="notice notice-error">
             AI 用量沒有載入成功。請重新整理頁面再試一次。
           </p>
         ) : aiRows.length === 0 ? (
-          <p className="panel muted px-5 py-8 text-center">本月還沒有 AI 呼叫紀錄。</p>
+          <p className="panel muted px-5 py-8 text-center">這個月還沒有用到 AI。</p>
         ) : (
           <div className="panel relative overflow-x-auto">
             <table className="table">
@@ -356,7 +286,7 @@ async function Content() {
                   <th>快取寫入</th>
                   <th>快取讀取</th>
                   <th>輸出</th>
-                  <th>估算成本</th>
+                  <th>估算費用</th>
                   <th>每次平均</th>
                 </tr>
               </thead>
@@ -370,16 +300,12 @@ async function Content() {
                     <td>{number(row.cache_write_tokens)}</td>
                     <td>{number(row.cache_read_tokens)}</td>
                     <td>{number(row.output_tokens)}</td>
-                    <td className="whitespace-nowrap">{row.cost === null ? "無價格資料" : usd(row.cost)}</td>
+                    <td className="whitespace-nowrap">{row.cost === null ? "沒有價格資料" : usd(row.cost)}</td>
                     <td className="whitespace-nowrap">{row.cost === null || row.calls === 0 ? "—" : usd(row.cost / row.calls)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="faint px-5 py-3 text-[0.84rem]">
-              本月估算合計 {usd(aiTotalCost)}
-              {aiUnpriced ? "（不含沒有價格資料的模型）" : ""}。輸入不含快取讀寫的部分。
-            </p>
           </div>
         )}
       </section>
@@ -387,10 +313,10 @@ async function Content() {
   );
 }
 
-export default function AdminPage() {
+export default function AdminPage({ searchParams }: PageProps<"/admin">) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <Content />
+      <Content searchParams={searchParams} />
     </Suspense>
   );
 }

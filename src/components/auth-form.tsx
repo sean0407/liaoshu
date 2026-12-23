@@ -118,10 +118,10 @@ export function WorkspaceForm() {
     <form action={action} className="space-y-4">
       <div>
         <label className="label" htmlFor="name">
-          品牌或店家名稱
+          品牌或帳號名稱
         </label>
-        <input id="name" name="name" required maxLength={80} placeholder="例如：小美選物" className="field" />
-        <p className="hint">之後可以在設定裡修改。</p>
+        <input id="name" name="name" required maxLength={80} placeholder="例如：小美選物" autoFocus className="field" />
+        <p className="hint">之後可以改。</p>
       </div>
       <ActionMessage state={state} />
       <SubmitButton className="btn btn-primary w-full">開始使用</SubmitButton>

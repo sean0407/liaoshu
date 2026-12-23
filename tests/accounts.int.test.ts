@@ -396,6 +396,7 @@ describe("資料庫憑證與權限", () => {
           "page_entry_counts",
           "page_room",
           "search_people",
+          "setup_steps",
         ]
       `);
 

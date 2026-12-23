@@ -6,7 +6,7 @@ import { POST as webhook } from "@/app/api/webhooks/meta/route";
 import { encryptSecret } from "@/lib/crypto";
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
 import { subrequestsUsed, withSubrequests } from "@/lib/subrequests";
-import { admin, removeTenant, tenant, type Tenant } from "./helpers/db";
+import { admin, removeTenant, sql, tenant, type Tenant } from "./helpers/db";
 import worker from "./helpers/scheduled";
 
 // Cloudflare 免費版每次執行最多 50 次對外連線：排程與 Webhook 要自己分段，做到一半不能中斷，剩下的要接著做完。
@@ -150,6 +150,30 @@ describe("對外連線次數", () => {
     expect(seen.filter((part) => part.includes("messages")).length).toBeGreaterThan(1);
     const { data: rows } = await admin.from("messages").select("status, attempts").eq("channel_id", channel.id);
     expect(rows!.map((row) => [row.status, row.attempts])).toEqual(rows!.map(() => ["queued", 1]));
+  });
+
+  it("電子報暫停通知：平台管理員很多時分幾次寄，不會超過一次執行的連線上限", async () => {
+    const shops = await Promise.all([tenant("暫停甲"), tenant("暫停乙"), tenant("暫停丙")]);
+    // 50 位：光寄一則就超過上限，要限制人數才寄得出去
+    const bosses = await sql((db) =>
+      db.query<{ id: string }>("insert into accounts.users (email, verified_at) select 'boss-' || gen_random_uuid() || '@example.test', now() from generate_series(1, 50 - (select count(*)::int from public.platform_admins)) returning id"),
+    );
+    const ids = bosses.rows.map((row) => row.id);
+    await sql((db) => db.query("insert into public.platform_admins (user_id) select unnest($1::uuid[])", [ids]));
+    const workspaces = shops.map((shop) => shop.workspaceId);
+    await admin.from("email_pauses").insert(workspaces.map((workspace_id) => ({ workspace_id, reason: "bounced" as const, paused_at: new Date(Date.now() + 60_000).toISOString() })));
+    try {
+      for (let i = 0; i < 6; i += 1) {
+        const before = used;
+        await call("broadcasts");
+        expect(used - before).toBeLessThanOrEqual(LIMIT);
+      }
+      const { data } = await admin.from("email_pauses").select("notified_at").in("workspace_id", workspaces);
+      expect(data!.filter((row) => row.notified_at)).toHaveLength(3);
+    } finally {
+      await sql((db) => db.query("delete from accounts.users where id = any($1::uuid[])", [ids]));
+      for (const shop of shops) await removeTenant(shop);
+    }
   });
 
   it("計數和實際連線次數一致", async () => {

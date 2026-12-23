@@ -20,9 +20,10 @@ test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新�
   await page.goto(verify);
   await page.getByRole("button", { name: "完成驗證" }).click();
   await page.waitForURL("**/onboarding");
-  await page.getByLabel("品牌或店家名稱").fill("小安美妝");
+  await page.getByLabel("品牌或帳號名稱").fill("小安美妝");
   await page.getByRole("button", { name: "開始使用" }).click();
-  await page.waitForURL("**/app");
+  // 取好名字就直接開始做第一個活動
+  await page.waitForURL("**/app/pages/new");
   await expect(page.getByText("小安美妝").first()).toBeVisible();
   // 已登入的人打開登入頁會直接進後台
   await page.goto("/login");

@@ -9,7 +9,7 @@ import { sendBroadcasts } from "@/lib/broadcast/send";
 import { retryPauseNotices } from "@/lib/email/events";
 import { readUnsubscribeToken, unsubscribeToken } from "@/lib/email/newsletter";
 import { leftUnfinished, withSubrequests } from "@/lib/subrequests";
-import { admin, join, newPage, removeTenant, tenant, type Tenant } from "./helpers/db";
+import { admin, join, newPage, removeTenant, sql, tenant, type Tenant } from "./helpers/db";
 
 // 電子報：依標籤寄出、每封都能退訂、退信與檢舉自動停寄、比例太高時暫停（AC12、AC13）。寄信服務是假的。
 
@@ -420,7 +420,31 @@ describe("退信與檢舉", () => {
     expect(calls.flatMap((c) => c.mails).filter((m) => m.to[0] === a.email)).toMatchObject([{ subject: text.pausedMail(true).subject }]);
     calls = [];
     await retryPauseNotices(admin);
-    expect(calls).toEqual([]);
+    // 本機可能留有別的工作區的通知，只看這一家
+    expect(calls.flatMap((c) => c.mails).filter((m) => m.to[0] === a.email)).toEqual([]);
+  });
+
+  it("平台管理員很多時，退信回報當下的暫停通知也有人數上限，擁有者一定收得到", async () => {
+    const shop = await tenant("管理員很多");
+    const bosses = await sql((db) => db.query<{ id: string }>("insert into accounts.users (email, verified_at) select 'boss-' || gen_random_uuid() || '@example.test', now() from generate_series(1, 50) returning id"));
+    const ids = bosses.rows.map((row) => row.id);
+    await sql((db) => db.query("insert into public.platform_admins (user_id) select unnest($1::uuid[])", [ids]));
+    const before = mocks.ctx;
+    mocks.ctx = shop.ctx;
+    try {
+      const list = await Promise.all(Array.from({ length: 5 }, () => fan([], address(), shop.workspaceId)));
+      const id = await send({ expected: 5 });
+      calls = [];
+      for (const f of list) await event("email.bounced", f.email, from(id, f));
+      const notices = calls.flatMap((c) => c.mails);
+      expect(notices).toHaveLength(30);
+      expect(notices.filter((m) => m.to[0] === shop.email)).toHaveLength(1);
+      expect((await admin.from("email_pauses").select("notified_at").eq("workspace_id", shop.workspaceId).single()).data!.notified_at).not.toBeNull();
+    } finally {
+      mocks.ctx = before;
+      await sql((db) => db.query("delete from accounts.users where id = any($1::uuid[])", [ids]));
+      await removeTenant(shop);
+    }
   });
 
   it("AC13：退信太多時自動暫停這個工作區並通知，正在寄的也停下來；別的工作區照常；恢復後重新計算", async () => {

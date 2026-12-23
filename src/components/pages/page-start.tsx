@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } fr
 import { fromTemplateAction, makePageAction, type CreateState } from "@/app/actions/page-ai";
 import { t } from "@/i18n/app";
 import { PAGE_KINDS, type PageKind } from "@/lib/pages/types";
+import { useReady } from "@/lib/use-ready";
 
 const text = t.start;
 
@@ -13,6 +14,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
   const router = useRouter();
   const id = useId();
   const template = useRef<HTMLFormElement>(null);
+  const ready = useReady();
   const [wish, setWish] = useState("");
   const [kind, setKind] = useState<PageKind>("claim");
   const [topic, setTopic] = useState("");
@@ -84,7 +86,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
             ))}
           </ul>
           <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="submit" className="btn btn-primary btn-lg" disabled={pending}>
+            <button type="submit" className="btn btn-primary btn-lg" disabled={pending || !ready}>
               {pending && running === "ai" ? text.making : text.make}
             </button>
             <span className="muted text-[0.88rem]">{text.left(ai.left)}</span>
@@ -132,7 +134,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
             <input id={`${id}-gift`} className="field" maxLength={limits.gift} placeholder={text.giftPlaceholder[kind]} value={gift} readOnly={pending} onChange={(e) => setGift(e.target.value)} />
           </div>
         </div>
-        <button type="submit" className={`btn mt-5 ${canAsk ? "" : "btn-primary"}`} disabled={pending}>
+        <button type="submit" className={`btn mt-5 ${canAsk ? "" : "btn-primary"}`} disabled={pending || !ready}>
           {pending && running === "template" ? text.creating : text.useTemplate}
         </button>
         {error("template")}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { WorkspaceName } from "@/components/workspace-name";
 import { PageHeader, PageSkeleton } from "@/components/page";
 import { PushSettings } from "@/components/push-settings";
 import { t } from "@/i18n/app";
@@ -31,15 +32,14 @@ async function Content() {
 
   return (
     <>
-      <PageHeader title="方案與設定" description="查看這個工作區的資料與目前方案。" />
+      <PageHeader title="方案與設定" description="名稱、通知與目前方案。" />
 
       <section className="panel mb-8 p-5" aria-labelledby="workspace-title">
         <h2 id="workspace-title" className="section-title mb-3">
-          工作區
+          帳號
         </h2>
-        <dl className="grid gap-x-6 gap-y-3 text-[0.93rem] sm:grid-cols-[8rem_1fr]">
-          <dt className="muted">工作區名稱</dt>
-          <dd className="break-words">{ctx.workspace.name}</dd>
+        <WorkspaceName name={ctx.workspace.name} />
+        <dl className="mt-5 grid gap-x-6 gap-y-3 text-[0.93rem] sm:grid-cols-[8rem_1fr]">
           <dt className="muted">登入的 Email</dt>
           <dd className="break-all">{ctx.user.email || "—"}</dd>
           <dt className="muted">目前方案</dt>

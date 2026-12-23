@@ -7,6 +7,7 @@ import type { ActionState } from "@/app/actions/types";
 import { t } from "@/i18n/app";
 import { ActionMessage } from "./form-bits";
 import { platformLabel } from "./page";
+import { useReady } from "@/lib/use-ready";
 
 const initial: ActionState = {};
 
@@ -33,6 +34,7 @@ function channelOptionLabel(channel: ChannelOption): string {
 }
 
 export function DmRuleForm({ channels, flows }: { channels: ChannelOption[]; flows: { id: string; name: string }[] }) {
+  const ready = useReady();
   const { state, pending, onSubmit } = useKeepInputForm(createDmRuleAction);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -112,7 +114,7 @@ export function DmRuleForm({ channels, flows }: { channels: ChannelOption[]; flo
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn btn-primary" disabled={pending}>
+        <button type="submit" className="btn btn-primary" disabled={pending || !ready}>
           {pending ? "處理中…" : "新增規則"}
         </button>
       </div>
@@ -132,6 +134,7 @@ export type AiChannel = {
 };
 
 export function AiSettingsForm({ channel }: { channel: AiChannel }) {
+  const ready = useReady();
   const { state, pending, onSubmit } = useKeepInputForm(saveAiSettingsAction);
   const id = (field: string) => `ai-${channel.id}-${field}`;
 
@@ -212,7 +215,7 @@ export function AiSettingsForm({ channel }: { channel: AiChannel }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn btn-primary" disabled={pending} aria-label={`儲存 AI 設定：${channel.name}`}>
+        <button type="submit" className="btn btn-primary" disabled={pending || !ready} aria-label={`儲存 AI 設定：${channel.name}`}>
           {pending ? "處理中…" : "儲存 AI 設定"}
         </button>
       </div>

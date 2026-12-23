@@ -75,13 +75,17 @@ export async function layoutProblems(page: Page): Promise<string[]> {
   });
 }
 
+/** 剛驗證完信箱、還沒取名字的新帳號 */
+export const newUser = () =>
+  sql(async (db) => (await db.query<{ id: string }>("insert into accounts.users (email, verified_at) values ($1, now()) returning id", [newEmail("shop")])).rows[0].id);
+
 /** 已經驗證過信箱、有一個工作區的新商家 */
 export async function newTenant(name: string) {
   return sql(async (db) => {
-    const user = await db.query<{ id: string }>("insert into accounts.users (email, verified_at) values ($1, now()) returning id", [newEmail("shop")]);
+    const user = await db.query<{ id: string; email: string }>("insert into accounts.users (email, verified_at) values ($1, now()) returning id, email", [newEmail("shop")]);
     const userId = user.rows[0].id;
     const workspace = await db.query<{ id: string }>("insert into workspaces (name, created_by) values ($1, $2) returning id", [name, userId]);
     await db.query("insert into workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner')", [workspace.rows[0].id, userId]);
-    return { userId, workspaceId: workspace.rows[0].id };
+    return { userId, email: user.rows[0].email, workspaceId: workspace.rows[0].id };
   });
 }

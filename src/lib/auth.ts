@@ -1,6 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { cache } from "react";
 import { getPlan, type Plan } from "./plans";
 import { adminDb, userDb, type Db } from "./db/client";
@@ -31,13 +31,24 @@ export type AppContext = {
   role: string;
 };
 
+const HOUR = 3_600_000;
+
+/** 記下客戶最近一次打開後台的時間，給平台管理看誰還在用。一小時最多寫一次，回應送出後才寫。 */
+export function noteUse(workspace: { id: string; last_used_at: string }) {
+  if (Date.now() - Date.parse(workspace.last_used_at) < HOUR) return;
+  after(async () => {
+    const { error } = await adminDb().from("workspaces").update({ last_used_at: new Date().toISOString() }).eq("id", workspace.id);
+    if (error) console.error("[auth] 最近使用時間沒記到：", error.message);
+  });
+}
+
 /** 需要登入且已有工作區；否則導去登入或建立工作區 */
 export const requireContext = cache(async (): Promise<AppContext> => {
   const { user, db } = await requireUser();
 
   const { data, error } = await db
     .from("workspace_members")
-    .select("role, workspaces (id, name, plan, suspended_at)")
+    .select("role, workspaces (id, name, plan, suspended_at, last_used_at)")
     .eq("user_id", user.id)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -48,6 +59,7 @@ export const requireContext = cache(async (): Promise<AppContext> => {
   if (!data || !workspace) redirect("/onboarding");
   // 頁面和每個動作都經過這裡，停用的帳號什麼都做不了
   if (workspace.suspended_at) redirect("/suspended");
+  noteUse(workspace);
 
   return {
     db,

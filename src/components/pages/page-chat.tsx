@@ -11,6 +11,7 @@ import { quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/
 import type { LineInvite } from "@/lib/pages/line-entry";
 import { PLATFORM_NAME } from "@/lib/platforms";
 import { LineInviteCard } from "./line-invite";
+import { useReady } from "@/lib/use-ready";
 
 // 粉絲看到的活動頁：整頁就是一段對話。主辦人在左邊說話，粉絲的回答在右邊。
 // 編輯器的預覽用同一個元件，差別只在不會真的送出。
@@ -119,6 +120,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   const [website, setWebsite] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<FanErrorCode | null>(null);
+  const ready = useReady();
   const [pending, startTransition] = useTransition();
   const [claimed, setClaimed] = useState<Linked | null>(null);
   const [notMe, setNotMe] = useState(false);
@@ -361,7 +363,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
           {linkedNote}
           {dataNote(text.consentDetail(page.organizer, BRAND.name))}
           {error ? <FanError>{text.errors[error]}</FanError> : null}
-          <button type="submit" className="fan-button" disabled={pending}>
+          <button type="submit" className="fan-button" disabled={pending || !ready}>
             {pending ? text.sending : page.draw ? text.draw.submit : text.submit}
           </button>
           {page.line ? (

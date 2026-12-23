@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { layoutProblems, mailLink, newEmail, newTenant, signInAs, test } from "./helpers";
+import { layoutProblems, mailLink, newEmail, newTenant, newUser, signInAs, test } from "./helpers";
 
 // 從一句話做活動，到粉絲在手機上拿到禮物、進到名單，整條走一遍。AI 是假的（固定回同一份測驗）。
 
@@ -73,3 +73,47 @@ test("AI 故障時用範本照樣做得出來", async ({ page, context }) => {
   await page.getByRole("button", { name: "做出草稿" }).click();
   await expect(page.getByRole("button", { name: /人氣豆子組合/ }).first()).toBeVisible();
 });
+
+for (const width of [320, 375]) {
+  test(`新帳號從取名字到第一個活動上線（${width}）`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await signInAs(context, await newUser());
+    const shot = async (name: string) => {
+      expect.soft(await layoutProblems(page), name).toEqual([]);
+      await page.screenshot({ path: `${SCREENS}/${name}-${width}.png`, fullPage: true });
+    };
+    await page.goto("/app");
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await shot("onboarding");
+    await page.getByLabel("品牌或帳號名稱").fill("小安美妝與她的秋冬限定保養聯名企劃");
+    await page.getByRole("button", { name: "開始使用" }).click();
+    await page.waitForURL("**/app/pages/new");
+    await expect(page.getByRole("button", { name: "做出草稿" })).toBeVisible();
+    await shot("first-new");
+
+    // 先逛回總覽，只看得到下一步，不會是一整排 0
+    await page.goto("/app");
+    await expect(page.getByText("開始的四步")).toBeVisible();
+    await expect(page.getByText("本月用量")).toHaveCount(0);
+    await shot("first-home");
+    await page.getByRole("link", { name: "做第一個活動" }).click();
+
+    await page.getByText("限時領取", { exact: true }).click();
+    await page.getByLabel("主題").fill("秋冬保養");
+    await page.getByLabel("送什麼", { exact: true }).fill("保養順序整理表");
+    await page.getByRole("button", { name: "做出草稿" }).click();
+    await expect(page.getByText("草稿做好了")).toBeVisible();
+    await page.getByText("還沒有禮物連結，點這裡加上").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("textbox").first().fill("https://example.com/list");
+    await sheet.getByRole("button", { name: "換上" }).click();
+    await shot("first-ready");
+    await page.getByRole("button", { name: "儲存並上線" }).click();
+    await expect(page.getByText(/上線了/)).toBeVisible();
+    await shot("first-live");
+    await page.goto("/app");
+    await expect(page.getByRole("link", { name: "把活動連結放出去" })).toBeVisible();
+    await expect(page.getByText("這個月的自動回覆")).toHaveCount(0);
+    await shot("first-done");
+  });
+}

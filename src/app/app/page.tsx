@@ -38,9 +38,8 @@ async function Content() {
   const db = ctx.db;
   const count = (query: PromiseLike<{ count: number | null }>) => query.then((r) => r.count ?? 0);
 
-  const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages, livePages, emails, room] = await Promise.all([
-    count(db.from("channels").select("id", { count: "exact", head: true })),
-    count(db.from("flows").select("id", { count: "exact", head: true })),
+  const [setup, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages, livePages, emails, room] = await Promise.all([
+    db.rpc("setup_steps", { p_workspace: ctx.workspace.id }).single(),
     count(db.from("campaigns").select("id", { count: "exact", head: true }).eq("status", "active")),
     count(db.from("campaign_hits").select("id", { count: "exact", head: true }).gte("created_at", since)),
     count(
@@ -79,13 +78,19 @@ async function Content() {
     pageRoom(db, ctx.workspace.id),
   ]);
 
-  const steps = [
-    { done: channels > 0, label: "加入一個社群帳號", hint: "還沒開通真實帳號時，先用模擬帳號。", href: "/app/channels" },
-    { done: flows > 0, label: "建立私訊流程", hint: "從範本開始，改成自己的文字與連結。", href: "/app/flows" },
-    { done: activeCampaigns > 0, label: "建立並啟用留言回覆", hint: "設定口令、公開回覆與要送出的私訊流程。", href: "/app/campaigns" },
-    { done: triggers > 0, label: "到模擬測試留一則言", hint: "扮演顧客留言，看看實際會收到什麼。", href: "/app/simulator" },
-  ];
+  // 讀不到進度時不顯示步驟，免得把做完的說成沒做
+  const steps = setup.data
+    ? [
+        { ...t.home.steps.activity, done: setup.data.activity, href: pages > 0 ? "/app/pages" : "/app/pages/new" },
+        { ...t.home.steps.fan, done: setup.data.fan, href: "/app/pages" },
+        { ...t.home.steps.channel, done: setup.data.channel, href: "/app/channels" },
+        { ...t.home.steps.autoReply, done: setup.data.auto_reply, href: "/app/campaigns" },
+      ]
+    : [];
   const setupDone = steps.every((s) => s.done);
+  // 還沒用到的功能不放一整排 0：沒設定過自動回覆就不顯示它的數字，剛開始時連用量也不顯示，只給下一步
+  const autoReply = !setup.data || setup.data.auto_reply || triggers > 0 || newContacts > 0 || recent.length > 0;
+  const fresh = !autoReply && !setup.data?.activity && !setup.data?.fan;
 
   const figures = [
     { label: "留言觸發", value: triggers },
@@ -138,7 +143,7 @@ async function Content() {
 
       {!setupDone ? (
         <section className="panel mb-8 p-5">
-          <h2 className="section-title">{t.home.autoReplySteps}</h2>
+          <h2 className="section-title">{t.home.stepsTitle}</h2>
           <ol className="mt-3 space-y-2.5">
             {steps.map((step, index) => (
               <li key={step.label} className="flex items-start gap-3">
@@ -162,64 +167,70 @@ async function Content() {
         </section>
       ) : null}
 
-      <section className="mb-8">
-        <h2 className="section-title mb-2">{t.home.autoReplyMonth}</h2>
-        <dl className="border-line grid grid-cols-2 overflow-hidden rounded-[var(--radius-panel)] border bg-surface md:grid-cols-4">
-          {figures.map((f, i) => (
-            <div key={f.label} className={`border-line-soft px-5 py-4 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t md:border-t-0" : ""} md:border-l md:first:border-l-0`}>
-              <dt className="muted text-[0.86rem]">{f.label}</dt>
-              <dd className="h-display mt-0.5 text-3xl">{f.value.toLocaleString("zh-TW")}</dd>
+      {autoReply ? (
+        <section className="mb-8">
+          <h2 className="section-title mb-2">{t.home.autoReplyMonth}</h2>
+          <dl className="border-line grid grid-cols-2 overflow-hidden rounded-[var(--radius-panel)] border bg-surface md:grid-cols-4">
+            {figures.map((f, i) => (
+              <div key={f.label} className={`border-line-soft px-5 py-4 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t md:border-t-0" : ""} md:border-l md:first:border-l-0`}>
+                <dt className="muted text-[0.86rem]">{f.label}</dt>
+                <dd className="h-display mt-0.5 text-3xl">{f.value.toLocaleString("zh-TW")}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+
+      {fresh ? null : (
+        <div className={`grid gap-6 ${autoReply ? "md:grid-cols-[1.6fr_1fr]" : ""}`}>
+          {autoReply ? (
+            <section>
+              <h2 className="section-title mb-2">最近觸發的留言</h2>
+              <div className="panel relative overflow-x-auto">
+                {recent.length === 0 ? (
+                  <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有回覆過留言。</p>
+                ) : (
+                  <table className="table">
+                    <tbody>
+                      {recent.map((hit) => (
+                        <tr key={hit.id}>
+                          <td className="font-medium">{hit.contacts?.display_name || hit.contacts?.username || "顧客"}</td>
+                          <td>
+                            {hit.campaigns ? (
+                              <Link href={`/app/campaigns/${hit.campaigns.id}`} className="underline-offset-2 hover:underline">
+                                {hit.campaigns.name}
+                              </Link>
+                            ) : null}
+                          </td>
+                          <td className="muted text-right whitespace-nowrap">{formatDateTime(hit.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          ) : null}
+
+          <section>
+            <h2 className="section-title mb-2">本月用量（{ctx.plan.name}）</h2>
+            <div className="panel space-y-4 p-5">
+              <Usage label={t.limits.usage.livePages} used={livePages} limit={ctx.plan.livePages} />
+              <Usage label={t.limits.usage.entries} used={room.entries} limit={ctx.plan.monthlyEntries} />
+              <Usage label={t.limits.usage.fans} used={room.fans} limit={ctx.plan.fans} />
+              <Usage label={t.limits.usage.emails} used={emails} limit={ctx.plan.monthlyEmails} />
+              <Usage label={t.limits.usage.triggers} used={usage.triggerLive} limit={ctx.plan.monthlyTriggers} />
+              <Usage label={t.limits.usage.campaigns} used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
+              <Usage label={t.limits.usage.ai} used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
+              <Usage label={t.limits.usage.pageAi} used={usage.pageAi} limit={PAGE_AI_MONTHLY} />
+              <p className="muted text-[0.86rem]">{t.limits.note}</p>
+              <Link href="/app/settings" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
+                查看方案
+              </Link>
             </div>
-          ))}
-        </dl>
-      </section>
-
-      <div className="grid gap-6 md:grid-cols-[1.6fr_1fr]">
-        <section>
-          <h2 className="section-title mb-2">最近觸發的留言</h2>
-          <div className="panel relative overflow-x-auto">
-            {recent.length === 0 ? (
-              <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有回覆過留言。</p>
-            ) : (
-              <table className="table">
-                <tbody>
-                  {recent.map((hit) => (
-                    <tr key={hit.id}>
-                      <td className="font-medium">{hit.contacts?.display_name || hit.contacts?.username || "顧客"}</td>
-                      <td>
-                        {hit.campaigns ? (
-                          <Link href={`/app/campaigns/${hit.campaigns.id}`} className="underline-offset-2 hover:underline">
-                            {hit.campaigns.name}
-                          </Link>
-                        ) : null}
-                      </td>
-                      <td className="muted text-right whitespace-nowrap">{formatDateTime(hit.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
-
-        <section>
-          <h2 className="section-title mb-2">本月用量（{ctx.plan.name}）</h2>
-          <div className="panel space-y-4 p-5">
-            <Usage label={t.limits.usage.livePages} used={livePages} limit={ctx.plan.livePages} />
-            <Usage label={t.limits.usage.entries} used={room.entries} limit={ctx.plan.monthlyEntries} />
-            <Usage label={t.limits.usage.fans} used={room.fans} limit={ctx.plan.fans} />
-            <Usage label={t.limits.usage.emails} used={emails} limit={ctx.plan.monthlyEmails} />
-            <Usage label={t.limits.usage.triggers} used={usage.triggerLive} limit={ctx.plan.monthlyTriggers} />
-            <Usage label={t.limits.usage.campaigns} used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
-            <Usage label={t.limits.usage.ai} used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
-            <Usage label={t.limits.usage.pageAi} used={usage.pageAi} limit={PAGE_AI_MONTHLY} />
-            <p className="muted text-[0.86rem]">{t.limits.note}</p>
-            <Link href="/app/settings" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
-              查看方案
-            </Link>
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }

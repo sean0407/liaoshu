@@ -1,10 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
+import { t } from "@/i18n/app";
 import { confirmLink, newToken, passwordProblem, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
-import { requireUser } from "@/lib/auth";
+import { requireContext, requireUser } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { adminDb } from "@/lib/db/client";
 import { mailReady, sendEmail, type SendEmail } from "@/lib/email/send";
@@ -179,5 +181,17 @@ export async function createWorkspaceAction(_prev: ActionState, formData: FormDa
     if (error.message.includes("workspace limit")) redirect("/app");
     return fail("無法建立工作區，請稍後再試。");
   }
-  redirect("/app");
+  // 直接開始做第一個活動，不先看一個空的後台
+  redirect("/app/pages/new");
+}
+
+export async function renameWorkspaceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = workspaceName.safeParse(formData.get("name"));
+  if (!parsed.success) return fail(parsed.error.issues[0].message);
+  const { db, workspace } = await requireContext();
+  // 只有擁有者與管理員能改，由資料庫的權限把關
+  const { data, error } = await db.from("workspaces").update({ name: parsed.data }).eq("id", workspace.id).select("id");
+  if (error || data.length === 0) return fail(t.settings.failed);
+  revalidatePath("/app", "layout");
+  return done(t.settings.saved);
 }

@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { t } from "@/i18n/app";
 import { requirePlatformAdmin } from "@/lib/auth";
+import { adminSearchCookie } from "@/lib/session-cookie";
 import { done, fail, type ActionState } from "./types";
 
 const input = z.object({ workspaceId: z.string().uuid(), plan: z.enum(["free", "starter", "pro", "business"]) });
@@ -28,6 +30,14 @@ export async function releaseEmailAction(workspaceId: string): Promise<ActionSta
   if (error) return fail("無法恢復，請再試一次。");
   revalidatePath("/admin");
   return done("已恢復寄送。");
+}
+
+/** 搜尋客戶。關鍵字存在 cookie，信箱才不會留在網址、瀏覽紀錄與伺服器日誌 */
+export async function searchWorkspacesAction(form: FormData) {
+  await requirePlatformAdmin();
+  const q = form.get("clear") ? "" : String(form.get("q") ?? "");
+  await adminSearchCookie.write(q.trim().slice(0, 100));
+  redirect("/admin");
 }
 
 export type Moderation = "block" | "unblock" | "dismiss" | "suspend" | "restore";

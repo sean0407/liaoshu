@@ -822,14 +822,14 @@ isOneToOne: false
                   ]
                 },"workspaces": {
                   Row: {
-                    "ai_paused": boolean,"created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string,"suspended_at": string | null,"suspended_reason": string | null
+                    "ai_paused": boolean,"created_at": string,"created_by": string,"id": string,"last_used_at": string,"mail_address": string | null,"name": string,"plan": string,"suspended_at": string | null,"suspended_reason": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_paused"?: boolean,"created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by": string,"id"?: string,"last_used_at"?: string,"mail_address"?: string | null,"name": string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
                   }
                   Update: {
-                    "ai_paused"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"last_used_at"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
                   }
                   Relationships: [
                     
@@ -1125,6 +1125,16 @@ isOneToOne: false
 "platform_admin_emails":
 { Args: Record<PropertyKey, never>; Returns: string[]
                            },
+"platform_summary":
+{ Args: { "p_since": string }; Returns: {
+              "active_week": number,"ai_microusd": number,"new_fans": number,"new_week": number,"workspaces": number
+            }[]
+                           },
+"platform_workspaces":
+{ Args: { "p_limit": number,"p_offset": number,"p_query": string,"p_since": string }; Returns: {
+              "activity": boolean,"ai_microusd": number,"ai_replies": number,"auto_reply": boolean,"channel": boolean,"created_at": string,"emails": number,"entries": number,"fan": boolean,"fans": number,"id": string,"last_used": string,"name": string,"new_fans": number,"open_pages": number,"owners": (string)[],"plan": string,"suspended_at": string,"total": number,"triggers": number
+            }[]
+                           },
 "purge_rate_limits":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
@@ -1186,6 +1196,11 @@ isOneToOne: false
                            },
 "settle_broadcast":
 { Args: { "p_broadcast": string }; Returns: undefined
+                           },
+"setup_steps":
+{ Args: { "p_workspace": string }; Returns: {
+              "activity": boolean,"auto_reply": boolean,"channel": boolean,"fan": boolean
+            }[]
                            },
 "stop_broadcast":
 { Args: { "p_broadcast": string,"p_error": string,"p_workspace": string }; Returns: undefined

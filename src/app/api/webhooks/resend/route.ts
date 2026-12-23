@@ -1,6 +1,7 @@
 import { adminDb } from "@/lib/db/client";
 import { handleMailEvent, readMailEvent, verifyMailWebhook } from "@/lib/email/events";
 import { readBody } from "@/lib/read-body";
+import { withSubrequests } from "@/lib/subrequests";
 
 // 寄信服務回報退信與檢舉。在 Resend 後台把 Webhook 設成這個網址，勾選 email.bounced、email.complained、email.suppressed。
 
@@ -18,6 +19,6 @@ export async function POST(request: Request) {
   }
   const event = readMailEvent(body);
   // 處理失敗會回 500，寄信服務之後會重送
-  if (event) await handleMailEvent(adminDb(), event);
+  if (event) await withSubrequests(() => handleMailEvent(adminDb(), event));
   return new Response("OK", { status: 200 });
 }

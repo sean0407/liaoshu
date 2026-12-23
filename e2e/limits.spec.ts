@@ -73,8 +73,17 @@ for (const width of [320, 375]) {
     await owner.getByRole("button", { name: "重新上線" }).click();
     await expect(owner.getByRole("button", { name: "暫停" })).toBeVisible();
 
+    // 用信箱搜尋：找得到，信箱不會出現在網址
+    await admin.getByRole("searchbox").fill(shop.email);
+    await admin.getByRole("button", { name: "搜尋" }).click();
+    await expect(admin.getByText("共 1 個", { exact: false })).toBeVisible();
+    expect(admin.url()).toMatch(/\/admin$/);
+    await shot(admin, "admin-search");
+    await admin.getByRole("button", { name: "看全部" }).click();
+    await expect(admin.getByRole("button", { name: "看全部" })).toHaveCount(0);
+
     // 停用整個帳號，再恢復
-    const workspace = admin.getByRole("row").filter({ hasText: `${LONG}${width}` }).first();
+    const workspace = admin.getByRole("list", { name: "客戶" }).getByRole("listitem").filter({ hasText: `${LONG}${width}` }).first();
     await workspace.getByRole("button", { name: "停用整個帳號" }).click();
     await expect(workspace.getByText("已停用")).toBeVisible();
     await owner.goto("/app/pages");
@@ -87,3 +96,20 @@ for (const width of [320, 375]) {
     await sql((db) => db.query("delete from public.workspaces where id = $1", [shop.workspaceId]));
   });
 }
+
+test("頁面的程式還沒載入完時不能送出，信箱與密鑰不會跑到網址上", async ({ browser }) => {
+  const shop = await newTenant("還沒載入");
+  const { slug } = await livePage(shop.workspaceId);
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  await signInAs(context, shop.userId);
+  const page = await context.newPage();
+  const blocked = async (path: string, button: string) => {
+    await page.goto(path);
+    await expect(page.locator("button[type=submit]", { hasText: button })).toBeDisabled();
+  };
+  await blocked(`/p/${slug}/report`, "送出檢舉");
+  await blocked(`/p/${slug}`, "寄給我");
+  await blocked("/app/channels/line", "連結並檢查");
+  await blocked("/app/pages/new", "做出草稿");
+  await sql((db) => db.query("delete from public.workspaces where id = $1", [shop.workspaceId]));
+});

@@ -13,6 +13,9 @@ const BROWSER = name("signup");
 const FROM = production ? "__Secure-from" : "from";
 const ENTRY = production ? "__Secure-entry" : "entry";
 
+/** 平台管理搜尋客戶的關鍵字，常常是信箱，不放在網址 */
+const SEARCH = production ? "__Secure-admin-search" : "admin-search";
+
 const options = { httpOnly: true, secure: production, sameSite: "lax", path: "/" } as const;
 
 export const sessionCookie = {
@@ -41,4 +44,9 @@ export const fromCookie = {
     const claims = [claim, ...(await fromCookie.read())].slice(0, 5);
     (await cookies()).set(FROM, claims.join("."), { ...options, path: `/p/${slug}`, maxAge: 7 * 86400 });
   },
+};
+
+export const adminSearchCookie = {
+  read: async () => (await cookies()).get(SEARCH)?.value ?? "",
+  write: async (q: string) => void (await cookies()).set(SEARCH, q, { ...options, path: "/admin", maxAge: q ? 3600 : 0 }),
 };
