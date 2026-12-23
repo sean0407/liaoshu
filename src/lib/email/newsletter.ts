@@ -43,7 +43,7 @@ const paragraphs = (body: string) =>
 
 /** 每個人的信只有退訂連結不同，所以先做好一份，再換掉連結。 */
 export function newsletterFor(news: Newsletter): (to: string, pointId: string) => Email {
-  const { mail } = fanText("zh-TW");
+  const { mail, mine } = fanText("zh-TW");
   const text = mail.newsletter;
   const slot = "%UNSUBSCRIBE%";
   const footer = [text.why(news.organizer), `${news.organizer}　${news.address}`, text.via(BRAND.name)];
@@ -59,7 +59,7 @@ export function newsletterFor(news: Newsletter): (to: string, pointId: string) =
     </div>
     <div style="max-width:560px;margin:18px auto 0;padding:0 24px;font-size:13px;line-height:1.7;color:#55655a;overflow-wrap:anywhere;">
       ${footer.map((line) => `<p style="margin:0 0 4px;">${escapeHtml(clean(line))}</p>`).join("\n      ")}
-      <p style="margin:0;"><a href="${slot}" style="color:#55655a;">${text.unsubscribe}</a></p>
+      <p style="margin:0;"><a href="${slot}" style="color:#55655a;">${text.unsubscribe}</a>　<a href="${appUrl()}/me" style="color:#55655a;">${mine.link}</a></p>
     </div>
   </body>
 </html>`;
@@ -73,7 +73,7 @@ export function newsletterFor(news: Newsletter): (to: string, pointId: string) =
       subject: news.subject,
       replyTo: news.replyTo ?? undefined,
       html: html.replace(`href="${slot}"`, `href="${link}"`),
-      text: `${plain}\n${text.unsubscribe}：${link}\n`,
+      text: `${plain}\n${text.unsubscribe}：${link}\n${mine.link}：${appUrl()}/me\n`,
       // 信箱軟體上方的「取消訂閱」會直接送到這個網址
       headers: { "List-Unsubscribe": `<${appUrl()}/api/unsubscribe?t=${token}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     };

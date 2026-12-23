@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { markHandledAction, setNeedsHumanAction } from "@/app/actions/contacts";
 import { removePushAction, savePushAction, testPushAction } from "@/app/actions/push";
 import { t } from "@/i18n/app";
-import { hashToken, newToken, signOut } from "@/lib/accounts";
+import { hashToken, newToken, signIn, signOut } from "@/lib/accounts";
+import { signInAction } from "@/app/actions/auth";
 import { ingestAndProcess } from "@/lib/engine/process";
 import { parseWebhook } from "@/lib/meta/webhook";
 import { notifyWaiting } from "@/lib/notify";
@@ -15,8 +16,14 @@ import { admin, removeTenant, sql, tenant, type Tenant } from "./helpers/db";
 
 const mocks = vi.hoisted(() => ({ ctx: null as unknown, session: "", mail: [] as { to: string; subject: string }[], mailFails: false }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/navigation", () => ({ redirect: () => {} }));
+vi.mock("@/lib/accounts", async (original) => {
+  const real = await original<typeof import("@/lib/accounts")>();
+  return { ...real, signIn: vi.fn(real.signIn) };
+});
 vi.mock("@/lib/auth", () => ({ requireContext: async () => mocks.ctx }));
-vi.mock("@/lib/session-cookie", async (original) => ({ ...(await original<object>()), sessionCookie: { read: async () => mocks.session } }));
+vi.mock("@/lib/session-cookie", async (original) => ({ ...(await original<object>()), sessionCookie: { read: async () => mocks.session, write: async (value: string) => void (mocks.session = value) } }));
 vi.mock("@/lib/email/send", async (original) => ({
   ...(await original<object>()),
   mailReady: () => true,
@@ -48,6 +55,8 @@ async function makeChannel(who: Tenant, patch: object = {}) {
 }
 type Channel = Awaited<ReturnType<typeof makeChannel>>;
 const say = (channel: Channel, user: string, text: string) => ingestAndProcess(admin, parseWebhook(simulateMessage(channel, { id: user, username: user }, { text })));
+/** 過了重試或租約的時間 */
+const later = (channel: Channel) => admin.from("contacts").update({ waiting_retry_at: null }).eq("channel_id", channel.id);
 const fan = async (channel: Channel, user: string) => (await admin.from("contacts").select("*").eq("channel_id", channel.id).eq("external_user_id", user).single()).data!;
 
 beforeAll(async () => {
@@ -72,6 +81,7 @@ beforeEach(async () => {
   // 其他測試留下來的不算
   await admin.from("contacts").update({ waiting_notified_at: new Date().toISOString() }).not("waiting_since", "is", null);
   await admin.from("push_devices").delete().in("user_id", [a.userId, b.userId]);
+  await sql((db) => db.query("delete from public.rate_limits where key like 'waiting-%'"));
   await as(a);
 });
 afterEach(() => {
@@ -118,7 +128,15 @@ describe("等你回覆", () => {
     await say(channel, "amy", "在嗎");
     expect(await notifyWaiting(admin)).toBe(0);
     expect((await fan(channel, "amy")).waiting_notified_at).toBeNull();
+    // 同一輪不會一直重試，隔兩分鐘才輪到
+    expect(pushes).toHaveLength(1);
+    await notifyWaiting(admin);
+    expect(pushes).toHaveLength(1);
+    await later(channel);
+    await notifyWaiting(admin);
+    expect(pushes).toHaveLength(2);
     await admin.from("contacts").update({ waiting_since: new Date(Date.now() - 2 * 3600_000).toISOString() }).eq("channel_id", channel.id);
+    await later(channel);
     await notifyWaiting(admin);
     expect((await fan(channel, "amy")).waiting_notified_at).not.toBeNull();
   });
@@ -156,6 +174,73 @@ describe("等你回覆", () => {
     await purgeExpiredRecords(admin);
     expect((await admin.from("ai_drafts").select("id").eq("contact_id", id)).data).toEqual([]);
     expect((await fan(channel, "amy")).waiting_since).toBeNull();
+  });
+});
+
+describe("通知審查找到的問題", () => {
+  it("一家的通知送不出去，不影響別家；寄信失敗不會用完一天的次數", async () => {
+    const [mine, theirs] = [await makeChannel(a), await makeChannel(b)];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.mailFails = true;
+    await say(mine, "amy", "我要找真人");
+    await say(theirs, "cat", "我要找真人");
+    for (let i = 0; i < 6; i += 1) {
+      await notifyWaiting(admin);
+      await later(mine);
+    }
+    expect((await fan(theirs, "cat")).waiting_retry_at).not.toBeNull();
+    mocks.mailFails = false;
+    await notifyWaiting(admin);
+    expect(mocks.mail.map((mail) => mail.to)).toEqual([a.email]);
+  });
+
+  it("送到一半中斷，租約過了會再送；金鑰壞掉不會讓整批通知停下來", async () => {
+    const channel = await makeChannel(a);
+    await savePushAction(device());
+    await say(channel, "amy", "我要找真人");
+    expect((await admin.rpc("claim_waiting_notices")).data).toMatchObject({ workspace: a.workspaceId });
+    expect(await notifyWaiting(admin)).toBe(0);
+    await later(channel);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("VAPID_PRIVATE_KEY", JSON.stringify({ ...JSON.parse(process.env.VAPID_PRIVATE_KEY!), d: "AAAA" }));
+    // 手機通知送不出去，信還是寄到
+    expect(await notifyWaiting(admin)).toBe(1);
+    expect(mocks.mail).toHaveLength(1);
+  });
+
+  it("已經通知過的人改說要找真人，馬上再通知並寄信", async () => {
+    const channel = await makeChannel(a);
+    await savePushAction(device());
+    await say(channel, "amy", "在嗎");
+    await notifyWaiting(admin);
+    expect(mocks.mail).toEqual([]);
+    await say(channel, "amy", "我要找真人");
+    expect(await notifyWaiting(admin)).toBe(1);
+    expect(mocks.mail).toHaveLength(1);
+  });
+
+  it("很長的名字也送得出去，換行不會進到信件主旨", async () => {
+    const channel = await makeChannel(a);
+    await savePushAction(device());
+    await say(channel, "amy", "我要找真人");
+    await admin.from("contacts").update({ display_name: `長\n${"名".repeat(2000)}` }).eq("channel_id", channel.id);
+    expect(await notifyWaiting(admin)).toBe(1);
+    expect(pushes).toHaveLength(1);
+    expect(mocks.mail[0].subject).not.toMatch(/\n|名{31}/);
+  });
+
+  it("同一個瀏覽器換人登入，前一個人的帳號不再通知這台", async () => {
+    await savePushAction(device());
+    const next = newToken();
+    vi.mocked(signIn).mockResolvedValueOnce({ result: "ok", session: next });
+    const form = new FormData();
+    form.set("email", b.email);
+    form.set("password", "x");
+    await signInAction({ ok: true }, form);
+    expect(mocks.session).toBe(next);
+    await say(await makeChannel(a), "amy", "在嗎");
+    await notifyWaiting(admin);
+    expect(pushes).toEqual([]);
   });
 });
 

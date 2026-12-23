@@ -4,6 +4,7 @@ import { retryPauseNotices } from "@/lib/email/events";
 import { deliverStale } from "@/lib/engine/deliver";
 import { purgeAccounts } from "@/lib/accounts";
 import { processFreshEvents, retryPendingEvents } from "@/lib/engine/process";
+import { notifyLimits } from "@/lib/limits";
 import { notifyWaiting } from "@/lib/notify";
 import { processPendingDeletions } from "@/lib/meta/deletion";
 import { purgePageLeftovers } from "@/lib/pages/entries";
@@ -29,7 +30,7 @@ function authorized(request: Request): boolean {
 
 const PARTS = {
   // 資料刪除請求最優先
-  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts },
+  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts, limits: (db: Db) => notifyLimits(db) },
   events: { events: retryPendingEvents },
   messages: { messages: deliverStale, notices: notifyWaiting },
   broadcasts: { broadcasts: sendBroadcasts, pauseNotices: retryPauseNotices },

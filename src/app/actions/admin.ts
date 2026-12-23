@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { t } from "@/i18n/app";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { done, fail, type ActionState } from "./types";
 
@@ -27,4 +28,26 @@ export async function releaseEmailAction(workspaceId: string): Promise<ActionSta
   if (error) return fail("無法恢復，請再試一次。");
   revalidatePath("/admin");
   return done("已恢復寄送。");
+}
+
+export type Moderation = "block" | "dismiss" | "suspend" | "restore";
+
+/** 處理檢舉與濫用的帳號：停用活動、停用或恢復整個工作區，或是判定沒有問題 */
+export async function moderateAction(kind: Moderation, id: string): Promise<ActionState> {
+  const parsed = z.object({ kind: z.enum(["block", "dismiss", "suspend", "restore"]), id: z.string().uuid() }).safeParse({ kind, id });
+  if (!parsed.success) return fail("資料格式不正確。");
+  const { db } = await requirePlatformAdmin();
+  const { error } = await {
+    block: () => db.rpc("set_page_blocked", { p_page: id, p_blocked: true }),
+    dismiss: () => db.rpc("set_page_blocked", { p_page: id, p_blocked: false }),
+    suspend: () => db.rpc("set_suspended", { p_workspace: id, p_reason: "由平台停用" }),
+    // 產生的型別把參數標成必填，實際上 null 代表恢復
+    restore: () => db.rpc("set_suspended", { p_workspace: id, p_reason: null as unknown as string }),
+  }[parsed.data.kind]();
+  if (error) {
+    console.error("[admin] 沒有處理成功：", error.message);
+    return fail(t.reports.failed);
+  }
+  revalidatePath("/admin");
+  return done(t.reports.done);
 }

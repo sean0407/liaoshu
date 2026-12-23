@@ -15,8 +15,11 @@ function limit(value: number | null, unit: string): string {
 
 const COLUMNS: { label: string; value: (plan: Plan) => string }[] = [
   { label: "社群帳號", value: (p) => limit(p.channels, "個") },
+  { label: "上線中的活動", value: (p) => limit(p.livePages, "個") },
+  { label: "每月活動登記", value: (p) => limit(p.monthlyEntries, "筆") },
+  { label: "粉絲名單", value: (p) => limit(p.fans, "位") },
   { label: "啟用中的留言回覆", value: (p) => limit(p.activeCampaigns, "個") },
-  { label: "每月留言觸發", value: (p) => limit(p.monthlyTriggers, "次") },
+  { label: "每月留言私訊", value: (p) => limit(p.monthlyTriggers, "則") },
   { label: "每月 AI 回覆", value: (p) => (p.monthlyAiReplies === 0 ? "不含" : `${number(p.monthlyAiReplies)} 則`) },
 ];
 

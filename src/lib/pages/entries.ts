@@ -8,6 +8,7 @@ import { BRAND } from "../brand";
 import { mailAddress } from "../email/address";
 import { escapeHtml, MailError, type SendEmail } from "../email/send";
 import { normalizeEmail } from "../flow/runner";
+import { hasEntryRoom } from "../limits";
 import type { Db } from "../db/client";
 import { allow, ipBucket, limitKey, takeAll, type Quota } from "../rate-limit";
 import { PLATFORM_NAME } from "../platforms";
@@ -18,7 +19,7 @@ import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, to
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。
 
-const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content, line:channels!activity_pages_line_channel_fk (name, username, status)" as const;
+const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content, blocked_at, workspace:workspaces (id, plan, suspended_at), line:channels!activity_pages_line_channel_fk (name, username, status)" as const;
 const SLUG = /^[a-z0-9]{6,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -29,6 +30,8 @@ export async function loadPage(db: Db, column: "slug" | "id", value: string) {
   if (error) throw new Error(`無法讀取活動頁：${error.message}`);
   // 草稿等於不存在：沒上線前外人打不開。
   if (!data || data.status === "draft") return null;
+  // 平台停用的活動或帳號：和不存在一樣，不再讓人看到或留資料。
+  if (data.blocked_at || data.workspace.suspended_at) return null;
   const content = pageContentSchema.safeParse(data.content);
   if (!content.success) throw new Error(`活動頁 ${data.id} 的內容格式不正確`);
   return { ...data, content: content.data satisfies PageContent };
@@ -37,11 +40,13 @@ export async function loadPage(db: Db, column: "slug" | "id", value: string) {
 const isOpen = (page: { status: string; ends_at: string | null }, now: Date) =>
   page.status === "live" && (!page.ends_at || Date.parse(page.ends_at) > now.getTime());
 
-/** 給公開頁用。草稿與不存在都回傳 null；暫停或過期時 open 為 false。 */
-export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean } | null> {
+/** 給公開頁用。草稿與不存在都回傳 null；暫停或過期時 open 為 false；主辦人的額度用完時 full 為 true。 */
+export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean; full: boolean } | null> {
   if (!SLUG.test(slug)) return null;
   const row = await loadPage(db, "slug", slug);
-  return row ? { page: toPublicPage({ ...row, line: lineOf(row) !== null }), open: isOpen(row, now) } : null;
+  if (!row) return null;
+  const open = isOpen(row, now);
+  return { page: toPublicPage({ ...row, line: lineOf(row) !== null }), open, full: open && !(await hasEntryRoom(db, row.workspace, now)) };
 }
 
 // ───────── 次數限制 ─────────
@@ -101,6 +106,7 @@ export async function checkEntry(
   if (Date.parse(input.revision) !== Date.parse(page.updated_at)) return error("stale");
   const resolved = resolveAnswers(page.content, input.picks);
   if (!resolved) return error("stale");
+  if (!(await hasEntryRoom(db, page.workspace, now))) return error("full");
 
   const quota = await takeAll(db, [
     ...more(page),
@@ -152,6 +158,7 @@ export async function submitEntry(input: EntryInput, { db, send, ip, now = new D
   const { organizer, giftName, kind } = page.content;
   const token = randomBytes(32).toString("base64url");
   const consent = [text.consent(organizer), text.consentDetail(organizer, BRAND.name)];
+  if (kind === "draw") consent.push(text.proof.notice);
   if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform], contact.name));
   const { data: entry, error: insertError } = await db
     .from("page_entries")
@@ -220,6 +227,7 @@ export type ConfirmResult = { ok: true; gift: Gift; /** 確認完的人可以順
 export async function confirmEntry({ slug, token }: { slug: string; token: string }, db: Db, browser?: string): Promise<ConfirmResult> {
   if (!TOKEN.test(token) || !SLUG.test(slug)) return { ok: false, error: "link" };
   const { data, error } = await db.rpc("confirm_page_entry", { p_token_hash: hashToken(token), p_slug: slug }).single();
+  if (error?.message.includes("page_blocked")) return { ok: false, error: "unavailable" };
   if (error) throw new Error(`無法驗證活動紀錄：${error.message}`);
   if (data.result === "not_found") return { ok: false, error: "link" };
   if (data.result === "expired") return { ok: false, error: "expired" };
@@ -248,6 +256,9 @@ export async function purgePageLeftovers(db: Db, now = new Date()): Promise<numb
   const entries = await db.from("page_entries").delete({ count: "exact" }).is("confirmed_at", null).lt("created_at", daysAgo(7));
   if (entries.error) throw new Error(entries.error.message);
   await purgeLinks(db, now);
+  // 處理完的檢舉留半年備查
+  const reports = await db.from("page_reports").delete().lt("resolved_at", daysAgo(180));
+  if (reports.error) throw new Error(reports.error.message);
   const limits = await db.rpc("purge_rate_limits");
   if (limits.error) throw new Error(limits.error.message);
   return entries.count ?? 0;

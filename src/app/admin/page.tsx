@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { WorkspacePlanForm } from "@/components/admin-plan-form";
+import { ModerationButtons } from "@/components/moderation";
 import { PageHeader, PageSkeleton } from "@/components/page";
 import { ReleaseEmail } from "@/components/release-email";
+import { t } from "@/i18n/app";
 import { estimateCostUsd } from "@/lib/ai/pricing";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { getPlan, monthStartIso, PLAN_ORDER, PLANS } from "@/lib/plans";
@@ -64,7 +66,7 @@ async function Content() {
 
   const workspacesResult = await db
     .from("workspaces")
-    .select("id, name, plan, created_at", { count: "exact" })
+    .select("id, name, plan, created_at, suspended_at", { count: "exact" })
     .order("created_at", { ascending: false })
     .order("id", { ascending: true })
     .limit(MAX_WORKSPACES);
@@ -155,9 +157,15 @@ async function Content() {
 
   const number = (value: number) => value.toLocaleString("zh-TW");
 
-  const [aiSummary, pauses] = await Promise.all([
+  const [aiSummary, pauses, reports] = await Promise.all([
     db.rpc("ai_usage_summary", { p_since: since }),
     db.from("email_pauses").select("workspace_id, reason, paused_at, workspaces (name)").is("released_at", null).order("paused_at"),
+    db
+      .from("page_reports")
+      .select("id, reason, detail, created_at, page:activity_pages (id, slug, title, blocked_at, workspace:workspaces (id, name))")
+      .is("resolved_at", null)
+      .order("created_at")
+      .limit(200),
   ]);
   const aiRows = (aiSummary.data ?? []).map((row) => {
     const totals = {
@@ -170,6 +178,9 @@ async function Content() {
   });
   const aiTotalCost = aiRows.reduce((sum, row) => sum + (row.cost ?? 0), 0);
   const aiUnpriced = aiRows.some((row) => row.cost === null);
+  // 同一個活動的檢舉放在一起，處理一次就全部結案
+  const reported = new Map<string, NonNullable<typeof reports.data>>();
+  for (const report of reports.data ?? []) reported.set(report.page.id, [...(reported.get(report.page.id) ?? []), report]);
   const usd = (value: number) => `US$${value.toFixed(value < 1 ? 4 : 2)}`;
 
   return (
@@ -186,6 +197,49 @@ async function Content() {
           {incomplete.join("、")}可能比實際少：有資料沒有載入成功，或筆數超過 {number(MAX_ROWS)} 筆的統計上限。重新整理頁面可以再試一次。
         </p>
       ) : null}
+
+      <section className="mb-8">
+        <h2 className="section-title mb-2">{t.reports.title}</h2>
+        {reports.error ? (
+          <p role="alert" className="notice notice-error">
+            檢舉沒有載入成功。請重新整理頁面再試一次。
+          </p>
+        ) : reported.size === 0 ? (
+          <p className="muted text-[0.93rem]">{t.reports.none}</p>
+        ) : (
+          <ul className="panel divide-line-soft divide-y">
+            {[...reported.values()].map((rows) => {
+              const { page } = rows[0];
+              return (
+                <li key={page.id} className="space-y-3 px-4 py-4 sm:px-5">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <a href={`/p/${page.slug}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                      {page.title}
+                    </a>
+                    <p className="muted text-[0.88rem]">{page.workspace.name}</p>
+                    <ul className="mt-2 space-y-1 text-[0.93rem]">
+                      {rows.map((row) => (
+                        <li key={row.id}>
+                          {CREATED_AT.format(new Date(row.created_at))} {t.reports.reasons[row.reason]}
+                          {row.detail ? `：${row.detail}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <ModerationButtons
+                    name={page.title}
+                    actions={[
+                      { kind: "dismiss", id: page.id },
+                      { kind: "block", id: page.id },
+                      { kind: "suspend", id: page.workspace.id },
+                    ]}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       {pauses.data?.length ? (
         <section className="mb-8">
@@ -221,6 +275,7 @@ async function Content() {
                 <th>啟用中的活動</th>
                 <th>本月留言觸發</th>
                 <th>變更方案</th>
+                <th>帳號</th>
               </tr>
             </thead>
             <tbody>
@@ -243,6 +298,10 @@ async function Content() {
                         currentPlan={workspace.plan}
                         plans={PLAN_OPTIONS}
                       />
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {workspace.suspended_at ? <p className="mb-1 text-[0.88rem] text-alert">{t.reports.suspended}</p> : null}
+                      <ModerationButtons name={workspace.name} actions={[{ kind: workspace.suspended_at ? "restore" : "suspend", id: workspace.id }]} />
                     </td>
                   </tr>
                 );

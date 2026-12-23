@@ -29,7 +29,7 @@ export const t = {
     notLearned: "已送出。內容有個人資料，或是退款、客訴這類問題，所以沒有存成以後的回答。",
     sent: "已送出。",
     discard: "不用這則",
-    discarded: "已丟掉這則草稿。",
+    discarded: "已丟掉這則草稿，這位粉絲還在等你回覆。",
     stale: "這則草稿已經處理過，或顧客又傳了新訊息。請看最新的對話再回覆。",
     aiPause: "暫停全部 AI",
     aiPaused: "AI 已全部暫停，不會回覆也不會擬草稿。私訊流程與關鍵字規則照常。",
@@ -305,6 +305,40 @@ export const t = {
     },
   },
   /** 寄給平台管理員的通知 */
+  limits: {
+    livePages: (plan: string, max: number) => `${plan}最多同時上線 ${max} 個活動。請先暫停一個，再讓這個上線。`,
+    see: "看用量與方案",
+    note: "用完只會暫停，不會扣款。每月 1 日重新計算；粉絲名單與已經上線的內容都會保留，也隨時可以匯出。",
+    fullPages: "這個月的活動登記，或粉絲名單人數，已經到免費額度的上限，活動頁暫時不收新的登記。",
+    usage: { entries: "活動登記", fans: "粉絲名單（不含 LINE 好友）", livePages: "上線中的活動", emails: "電子報", triggers: "留言私訊", campaigns: "啟用中的留言回覆", ai: "AI 回覆", pageAi: "一句話做活動" },
+    /** 額度用完時寄給擁有者 */
+    what: {
+      entry: ["本月的活動登記", "活動頁暫時不收新的登記，已經收到確認信的粉絲照樣能完成。下個月 1 日會自動恢復。"],
+      fans: ["粉絲名單的人數", "活動頁暫時不收新的登記，現有的名單都還在，隨時可以匯出。"],
+      trigger_live: ["本月的留言私訊", "有人留言時不會再自動回覆與私訊。下個月 1 日會自動恢復。"],
+      ai_live: ["本月的 AI 回覆", "AI 不會再回覆或擬草稿，粉絲的訊息會直接排進「等你回覆」。下個月 1 日會自動恢復。"],
+    },
+    mail(kind: "entry" | "fans" | "trigger_live" | "ai_live") {
+      const [name, effect] = this.what[kind];
+      return { subject: `${name}已經到上限`, body: `${name}已經到免費額度的上限。${effect}這裡不會自動扣款。` };
+    },
+  },
+  reports: {
+    title: "活動檢舉",
+    none: "目前沒有要處理的檢舉。",
+    reasons: { fake: "假冒", scam: "詐騙或要求付錢", illegal: "違法內容", draw: "抽獎沒照規則", other: "其他" } as Record<string, string>,
+    block: "停用這個活動",
+    suspend: "停用整個帳號",
+    dismiss: "沒有問題",
+    blockConfirm: "停用後，粉絲打不開這個活動，主辦人也不能重新上線。確定要停用嗎？",
+    suspendConfirm: "停用後，這個帳號的活動頁、自動回覆與群發全部停止，也不能登入後台。確定要停用嗎？",
+    restoreConfirm: "恢復後，這個帳號可以重新使用。停用時取消的訊息不會補送。確定要恢復嗎？",
+    restore: "恢復帳號",
+    suspended: "已停用",
+    done: "處理好了。",
+    failed: "沒有成功，請再試一次。",
+    mail: (title: string, reason: string) => ({ subject: `有人檢舉活動「${title}」`, body: `活動「${title}」被檢舉：${reason}。請到平台管理查看內容，決定要不要停用。` }),
+  },
   ops: {
     emailPaused: (workspace: string, complained: boolean) => ({
       subject: `「${workspace}」的電子報自動暫停了`,
@@ -489,10 +523,11 @@ export const t = {
     wayLineHint: "沒有用 LINE 的粉絲可以改用 Email。",
     wayNoLine: "目前用 Email 領取。連結 LINE 官方帳號後，粉絲就能直接在 LINE 領。",
     wayNotReady: (name: string) => `「${name}」的連結還沒完成，修好之前粉絲會看到 Email。`,
+    blocked: "這個活動被檢舉後由平台停用了，不能再上線。有疑問請聯絡我們。",
     wayGone: "這個 LINE 官方帳號已經移除，請重新整理後再選一次。",
     sectionMore: "其他設定",
     tags: "完成的人都貼上",
-    tagsHint: "用逗號分開，最多 10 個。",
+    tagsHint: "用逗號分開，最多 10 個。粉絲查看自己的資料時，看得到自己身上的標籤。",
     endsAt: "截止時間",
     endsAtHint: "台灣時間。留空就一直開放。",
     locale: "活動頁語言",
@@ -612,6 +647,9 @@ export const t = {
     optedOut: "已退出聯絡",
     openLine: "看 LINE 對話",
     tagNote: (tag: string) => `得獎的人都貼上了「${tag}」標籤，可以在粉絲名單裡找到他們。`,
+    proof: "結果已經公開，得獎者只顯示遮住大部分的信箱或名字。可以把這頁貼給粉絲看。",
+    proofLater: "開獎後，結果會自動公開在這一頁，得獎者只顯示遮住大部分的信箱或名字。",
+    proofLink: "打開抽獎結果頁",
     none: "沒有人完成登記，無法抽獎。",
     noMore: "所有登記的人都抽過了。",
     errors: {

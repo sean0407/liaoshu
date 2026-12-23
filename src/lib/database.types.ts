@@ -6,14 +6,14 @@ export type Database = {
           Tables: {
             "activity_pages": {
                   Row: {
-                    "content": NonNullable<Json>,"created_at": string,"ends_at": string | null,"id": string,"line_channel_id": string | null,"locale": string,"slug": string,"status": string,"tags": (string)[],"title": string,"updated_at": string,"workspace_id": string
+                    "blocked_at": string | null,"content": NonNullable<Json>,"created_at": string,"ends_at": string | null,"id": string,"line_channel_id": string | null,"locale": string,"slug": string,"status": string,"tags": (string)[],"title": string,"updated_at": string,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "content": NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug": string,"status"?: string,"tags"?: (string)[],"title": string,"updated_at"?: string,"workspace_id": string
+                    "blocked_at"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug": string,"status"?: string,"tags"?: (string)[],"title": string,"updated_at"?: string,"workspace_id": string
                   }
                   Update: {
-                    "content"?: NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug"?: string,"status"?: string,"tags"?: (string)[],"title"?: string,"updated_at"?: string,"workspace_id"?: string
+                    "blocked_at"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"ends_at"?: string | null,"id"?: string,"line_channel_id"?: string | null,"locale"?: string,"slug"?: string,"status"?: string,"tags"?: (string)[],"title"?: string,"updated_at"?: string,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -382,14 +382,14 @@ isOneToOne: false
                   ]
                 },"contacts": {
                   Row: {
-                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"friend_changed_at": string | null,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"waiting_notified_at": string | null,"waiting_reason": string | null,"waiting_since": string | null,"workspace_id": string
+                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"friend_changed_at": string | null,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"waiting_notified_at": string | null,"waiting_reason": string | null,"waiting_retry_at": string | null,"waiting_since": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_since"?: string | null,"workspace_id": string
+                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_retry_at"?: string | null,"waiting_since"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_since"?: string | null,"workspace_id"?: string
+                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_retry_at"?: string | null,"waiting_since"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -492,6 +492,26 @@ isOneToOne: true
                   Relationships: [
                     {
       foreignKeyName: "flows_workspace_id_fkey"
+      columns: ["workspace_id"]
+isOneToOne: false
+      referencedRelation: "workspaces"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"limit_notices": {
+                  Row: {
+                    "created_at": string,"kind": string,"month": string,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"kind": string,"month": string,"workspace_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"kind"?: string,"month"?: string,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "limit_notices_workspace_id_fkey"
       columns: ["workspace_id"]
 isOneToOne: false
       referencedRelation: "workspaces"
@@ -635,6 +655,26 @@ isOneToOne: false
       columns: ["workspace_id","person_id"]
 isOneToOne: false
       referencedRelation: "people"
+      referencedColumns: ["workspace_id","id"]
+    }
+                  ]
+                },"page_reports": {
+                  Row: {
+                    "created_at": string,"detail": string,"id": string,"page_id": string,"reason": string,"reporter": string,"resolved_at": string | null,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"detail"?: string,"id"?: string,"page_id": string,"reason": string,"reporter": string,"resolved_at"?: string | null,"workspace_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"detail"?: string,"id"?: string,"page_id"?: string,"reason"?: string,"reporter"?: string,"resolved_at"?: string | null,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "page_reports_workspace_id_page_id_fkey"
+      columns: ["workspace_id","page_id"]
+isOneToOne: false
+      referencedRelation: "activity_pages"
       referencedColumns: ["workspace_id","id"]
     }
                   ]
@@ -782,14 +822,14 @@ isOneToOne: false
                   ]
                 },"workspaces": {
                   Row: {
-                    "ai_paused": boolean,"created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string
+                    "ai_paused": boolean,"created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string,"suspended_at": string | null,"suspended_reason": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_paused"?: boolean,"created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
                   }
                   Update: {
-                    "ai_paused"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string,"suspended_at"?: string | null,"suspended_reason"?: string | null
                   }
                   Relationships: [
                     
@@ -878,6 +918,11 @@ isOneToOne: false
                            },
 "claim_contact_link":
 { Args: { "p_claim_hash": string,"p_slug": string,"p_token_hash": string }; Returns: string
+                           },
+"claim_limit_notices":
+{ Args: { "p_limits": Json,"p_month": string }; Returns: {
+              "kind": string,"owners": (string)[],"workspace_id": string
+            }[]
                            },
 "claim_message_batch":
 { Args: { "p_first": string,"p_limit": number }; Returns: {
@@ -1005,6 +1050,23 @@ isOneToOne: false
               "result": string,"winners": number
             }[]
                            },
+"fan_data":
+{ Args: { "p_contact": string,"p_email_key": string }; Returns: Json
+                           },
+"fan_erase":
+{ Args: { "p_contact": string,"p_email_key": string,"p_workspace": string }; Returns: string
+                           },
+"fan_rename":
+{ Args: { "p_contact": string,"p_email_key": string,"p_name": string,"p_workspace": string }; Returns: boolean
+                           },
+"fan_stop":
+{ Args: { "p_contact": string,"p_email_key": string,"p_workspace": string }; Returns: boolean
+                           },
+"fan_subjects":
+{ Args: { "p_contact": string,"p_email_key": string }; Returns: {
+              "contact_id": string,"person_id": string,"workspace_id": string
+            }[]
+                           },
 "fan_summary":
 { Args: { "p_since": string,"p_workspace": string }; Returns: Json
                            },
@@ -1016,6 +1078,9 @@ isOneToOne: false
                            },
 "finish_campaign_hit":
 { Args: { "p_hit": string,"p_messages": (string)[] }; Returns: undefined
+                           },
+"finish_waiting_notices":
+{ Args: { "p_contacts": (string)[],"p_lease": string,"p_sent": boolean }; Returns: undefined
                            },
 "finish_webhook_event":
 { Args: { "p_campaign": string,"p_error": string,"p_event": string,"p_note": string,"p_status": string }; Returns: undefined
@@ -1036,7 +1101,7 @@ isOneToOne: false
 { Args: { "p_at": string,"p_contact": string,"p_friend": boolean }; Returns: undefined
                            },
 "mark_waiting":
-{ Args: { "p_at": string,"p_contact": string,"p_reason": string }; Returns: undefined
+{ Args: { "p_at": string,"p_contact": string,"p_hold_seconds"?: number,"p_reason": string }; Returns: undefined
                            },
 "merge_people":
 { Args: { "p_from": string,"p_into": string }; Returns: boolean
@@ -1047,6 +1112,11 @@ isOneToOne: false
 "page_entry_counts":
 { Args: { "p_workspace": string }; Returns: {
               "page_id": string,"total": number
+            }[]
+                           },
+"page_room":
+{ Args: { "p_month": string,"p_workspace": string }; Returns: {
+              "entries": number,"fans": number
             }[]
                            },
 "platform_admin_emails":
@@ -1063,6 +1133,9 @@ isOneToOne: false
                            },
 "release_usage":
 { Args: { "p_key"?: string,"p_kind": string,"p_month": string,"p_workspace": string }; Returns: undefined
+                           },
+"report_page":
+{ Args: { "p_detail": string,"p_reason": string,"p_reporter": string,"p_slug": string }; Returns: string
                            },
 "reserve_ai_budget":
 { Args: { "p_amount": number,"p_limit": number,"p_month": string }; Returns: boolean
@@ -1098,6 +1171,12 @@ isOneToOne: false
       } },
 "send_inbox_reply":
 { Args: { "p_body": string,"p_contact": string,"p_draft": string,"p_learn_question": string,"p_workspace": string }; Returns: boolean
+                           },
+"set_page_blocked":
+{ Args: { "p_blocked": boolean,"p_page": string }; Returns: boolean
+                           },
+"set_suspended":
+{ Args: { "p_reason": string,"p_workspace": string }; Returns: boolean
                            },
 "settle_broadcast":
 { Args: { "p_broadcast": string }; Returns: undefined

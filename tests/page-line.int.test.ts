@@ -190,7 +190,10 @@ describe("LINE 和 Email 合成同一位", () => {
   it("確認信箱後加 LINE：兩邊的標籤、答案、對話都在同一位，總人數不變", async () => {
     const [first, second] = [await linePage({ tags: ["LINE來的"] }), await linePage({ tags: ["信箱來的"] })];
     const user = lineUser();
-    await say(user, (await start(first)).code);
+    const { code } = await start(first);
+    // 真人拿到代碼後至少過幾秒才加好友；本機資料庫的時鐘可能比測試程式慢，這裡把代碼的時間往前移
+    await admin.from("page_entries").update({ line_code_at: new Date(Date.now() - 5000).toISOString() }).eq("page_id", first.id);
+    await say(user, code);
     const { email, invite } = await byEmail(second);
     const before = await total();
     // 送出前就看得到是哪個信箱，收到轉傳的人會發現不是自己

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { retryCommentAction, setCampaignStatusAction } from "@/app/actions/campaigns";
+import { makeChallenge } from "@/lib/proof-of-work";
 import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
 import { listComments } from "@/lib/comment-log";
 import { deliverQueued, deliverStale } from "@/lib/engine/deliver";
@@ -151,7 +152,7 @@ describe("留言後私訊活動頁", () => {
     const entry = { slug: page.slug, revision: page.updated_at, picks: [0], consent: true, website: "" };
     const linkedTo = async (from: string | undefined) => {
       const email = address();
-      await submitEntryAction({ ...entry, email, from });
+      await submitEntryAction({ ...entry, email, from, proof: makeChallenge(`entry:${page.slug}`).answer });
       return (await admin.from("page_entries").select("contact_id").eq("email", email).single()).data!.contact_id;
     };
     expect(await linkedTo(tabs[0]!.ref)).toBe(first.contactId);

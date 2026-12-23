@@ -5,7 +5,9 @@ import { formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { FanHarvest, type FanSummary } from "@/components/pages/fan-harvest";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
-import { monthStartIso, weekStartIso } from "@/lib/plans";
+import { pageRoom } from "@/lib/limits";
+import { countOpenPages } from "@/lib/pages/lists";
+import { monthStartIso, PAGE_AI_MONTHLY, weekStartIso, withinLimit } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
 
 export const metadata: Metadata = { title: t.overview };
@@ -36,7 +38,7 @@ async function Content() {
   const db = ctx.db;
   const count = (query: PromiseLike<{ count: number | null }>) => query.then((r) => r.count ?? 0);
 
-  const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages] = await Promise.all([
+  const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages, livePages, emails, room] = await Promise.all([
     count(db.from("channels").select("id", { count: "exact", head: true })),
     count(db.from("flows").select("id", { count: "exact", head: true })),
     count(db.from("campaigns").select("id", { count: "exact", head: true }).eq("status", "active")),
@@ -70,6 +72,9 @@ async function Content() {
       .then((r) => r.data ?? []),
     db.rpc("fan_summary", { p_workspace: ctx.workspace.id, p_since: weekStartIso() }),
     count(db.from("activity_pages").select("id", { count: "exact", head: true }).eq("workspace_id", ctx.workspace.id)),
+    countOpenPages(db, ctx.workspace.id),
+    db.rpc("monthly_emails", { p_workspace: ctx.workspace.id, p_since: since }).then((r) => r.data ?? 0),
+    pageRoom(db, ctx.workspace.id),
   ]);
 
   const steps = [
@@ -116,6 +121,12 @@ async function Content() {
       ) : (
         <FanHarvest summary={fans.data as FanSummary} />
       )}
+
+      {!withinLimit(ctx.plan.monthlyEntries, room.entries) || !withinLimit(ctx.plan.fans, room.fans) ? (
+        <p role="status" className="notice notice-warn mb-6">
+          {t.limits.fullPages}
+        </p>
+      ) : null}
 
       {waiting > 0 ? (
         <Link href="/app/inbox" className="notice notice-warn mb-6 block">
@@ -192,9 +203,15 @@ async function Content() {
         <section>
           <h2 className="section-title mb-2">本月用量（{ctx.plan.name}）</h2>
           <div className="panel space-y-4 p-5">
-            <Usage label="留言觸發" used={usage.triggerLive} limit={ctx.plan.monthlyTriggers} />
-            <Usage label="啟用中的留言回覆" used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
-            <Usage label="AI 回覆" used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
+            <Usage label={t.limits.usage.livePages} used={livePages} limit={ctx.plan.livePages} />
+            <Usage label={t.limits.usage.entries} used={room.entries} limit={ctx.plan.monthlyEntries} />
+            <Usage label={t.limits.usage.fans} used={room.fans} limit={ctx.plan.fans} />
+            <Usage label={t.limits.usage.emails} used={emails} limit={ctx.plan.monthlyEmails} />
+            <Usage label={t.limits.usage.triggers} used={usage.triggerLive} limit={ctx.plan.monthlyTriggers} />
+            <Usage label={t.limits.usage.campaigns} used={activeCampaigns} limit={ctx.plan.activeCampaigns} />
+            <Usage label={t.limits.usage.ai} used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
+            <Usage label={t.limits.usage.pageAi} used={usage.pageAi} limit={PAGE_AI_MONTHLY} />
+            <p className="muted text-[0.86rem]">{t.limits.note}</p>
             <Link href="/app/settings" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
               查看方案
             </Link>

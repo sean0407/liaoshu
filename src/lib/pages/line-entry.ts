@@ -59,6 +59,7 @@ export async function startLineEntry(input: Omit<EntryInput, "email" | "consent"
   const text = fanText(readLocale(page.locale));
   const { organizer, giftName, kind } = page.content;
   const consent = [text.line.consent(organizer), text.line.consentDetail(organizer, BRAND.name)];
+  if (kind === "draw") consent.push(text.proof.notice);
   if (contact) consent.push(text.linked(organizer, PLATFORM_NAME[contact.platform], contact.name));
   const code = newCode();
   const { error } = await deps.db.from("page_entries").insert({ ...base, consent_text: consent.join("\n"), line_code_hash: hashCode(code), line_code_at: new Date().toISOString() });
@@ -97,6 +98,7 @@ export async function claimByLine(db: Db, contact: { id: string; is_follower: bo
   const code = [...message.matchAll(CODE)].at(-1)?.[1].toUpperCase();
   if (!code) return null;
   const { data, error } = await db.rpc("confirm_line_entry", { p_contact: contact.id, p_code_hash: hashCode(code), p_at: sentAt.toISOString() }).single();
+  if (error?.message.includes("page_blocked")) return null;
   if (error) throw new Error(`無法確認活動代碼：${error.message}`);
   if (data.result === "not_found") return null;
   const { data: entry, error: entryError } = await db.from("page_entries").select("page_id, gift, email").eq("id", data.entry_id).single();

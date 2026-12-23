@@ -23,6 +23,7 @@ import { channelActive, type Platform } from "../platforms";
 import { fanText } from "@/i18n/fan";
 import { pageUrl } from "../pages/contact-link";
 import { readLocale } from "../pages/types";
+import { asksForMyData, myDataReply } from "../fan-data";
 import { getPlan, SIMULATED_AI_MONTHLY } from "../plans";
 import type { Db } from "../db/client";
 import { hasRoom } from "../subrequests";
@@ -196,7 +197,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
   const { data: channel, error: channelError } = await db
     .from("channels")
     .select(
-      "id, workspace_id, platform, mode, name, username, external_id, status, created_at, ai_enabled, ai_auto, ai_persona, ai_knowledge, ai_handoff_keywords",
+      "id, workspace_id, platform, mode, name, username, external_id, status, created_at, ai_enabled, ai_auto, ai_persona, ai_knowledge, ai_handoff_keywords, workspaces (suspended_at)",
     )
     .eq("platform", event.platform)
     .eq("external_id", event.channelExternalId)
@@ -204,6 +205,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
   // 讀取失敗要當成錯誤，事件才會重試；當成「找不到」的話這則就永遠沒人回了。以下幾處相同。
   if (channelError) throw new Error(`無法讀取社群帳號：${channelError.message}`);
   if (!channel || !channelActive(channel)) return ignored("找不到已連結的社群帳號");
+  if (channel.workspaces.suspended_at) return ignored("這個帳號已經停用");
   // 帳號移除後又被別的工作區連結：之前收到的事件不是給現在這個工作區的。
   if (Date.parse(receivedAt) < Date.parse(channel.created_at)) return ignored("事件是在連結這個帳號之前收到的");
   if (event.fromId === channel.external_id) return ignored("帳號自己的留言或訊息");
@@ -737,8 +739,8 @@ async function handleMessage(
   }
 
   /** 自動回覆處理不了：排進「等你回覆」 */
-  const wait = async (reason: string, kind: "human" | "message" = "message") => {
-    const { error } = await db.rpc("mark_waiting", { p_contact: contact.id, p_reason: kind, p_at: now.toISOString() });
+  const wait = async (reason: string, kind: "human" | "message" = "message", holdSeconds = 0) => {
+    const { error } = await db.rpc("mark_waiting", { p_contact: contact.id, p_reason: kind, p_at: now.toISOString(), p_hold_seconds: holdSeconds });
     if (error) throw new Error(`無法排進等你回覆：${error.message}`);
     return ignored(reason, contact.id);
   };
@@ -750,6 +752,12 @@ async function handleMessage(
       await queue(db, batch, contact, replies.map((message) => ({ kind: "dm" as const, message, source: "system" as const })), replyAt, replyTo);
       return processed(contact.id, "從活動頁用 LINE 領取");
     }
+  }
+
+  // 要查看或刪除自己的資料：不論設定了什麼規則、有沒有轉真人，都給連結
+  if (event.kind === "message" && asksForMyData(text)) {
+    await queue(db, batch, contact, [{ kind: "dm", message: myDataReply(contact.id, /[\u4e00-\u9fff]/.test(text) ? "zh-TW" : "en"), source: "system" }], replyAt, replyTo);
+    return processed(contact.id, "給顧客查看與刪除資料的連結");
   }
 
   // 1. 顧客點了按鈕或快速回覆：接到該選項指向的步驟
@@ -839,14 +847,20 @@ async function handleMessage(
     .limit(12);
   const recent = latestFirst ?? [];
   // 顧客連傳好幾則時，由最後一則一起回答，前面的不各回各的。
-  const superseded = (rows: RecentRow[]) => {
+  const stopWaiting = () => db.from("contacts").update({ waiting_since: null, waiting_reason: null, waiting_notified_at: null }).eq("id", contact.id).eq("waiting_reason", "message");
+  const superseded = async (rows: RecentRow[]) => {
     const mine = recent.find((m) => m.external_id === replyTo)?.created_at ?? now.toISOString();
     const newer = rows.find((m) => m.direction === "in" && m.kind !== "comment" && m.external_id !== replyTo && Date.parse(m.created_at) > Date.parse(mine));
     if (!newer) return null;
     const reason = "顧客又傳了新訊息，併到後面那則一起回";
-    return rows.some((m) => m.direction === "out" && m.created_at > newer.created_at) ? ignored(reason, contact.id) : wait(reason);
+    if (rows.some((m) => m.direction === "out" && m.created_at > newer.created_at)) return ignored(reason, contact.id);
+    // 後面那則可能正在處理：先排進清單但晚一點才通知，再看一次是不是已經回了，兩邊同時做完也不會留在清單上。
+    const outcome = await wait(reason, "message", 90);
+    const { data: answered } = await db.from("messages").select("id").eq("contact_id", contact.id).eq("direction", "out").eq("source", "ai").gt("created_at", newer.created_at).limit(1);
+    if (answered && answered.length > 0) await stopWaiting();
+    return outcome;
   };
-  const skipped = superseded(recent);
+  const skipped = await superseded(recent);
   if (skipped) return skipped;
 
   const history: AiTurn[] = [...recent]
@@ -922,7 +936,7 @@ async function handleMessage(
     // AI 想的時候，商家可能剛回覆、按了暫停或轉真人，顧客也可能又傳了新訊息：用最新的狀態決定。
     const { data: latest, error: latestError } = await db
       .from("contacts")
-      .select(`needs_human, waiting_reason, ai_drafts (id), channels!inner (ai_enabled, ai_auto), workspaces!inner (ai_paused), messages (${RECENT_COLUMNS})`)
+      .select(`needs_human, ai_drafts (id), channels!inner (ai_enabled, ai_auto), workspaces!inner (ai_paused), messages (${RECENT_COLUMNS})`)
       .eq("id", contact.id)
       .order("created_at", { referencedTable: "messages", ascending: false })
       .limit(8, { referencedTable: "messages" })
@@ -938,10 +952,10 @@ async function handleMessage(
       await refund();
       return ignored("商家已經自己回覆", contact.id);
     }
-    const late = superseded(latest.messages);
+    const late = await superseded(latest.messages);
     if (late) {
       await refund();
-      return await late;
+      return late;
     }
 
     const within = (m: RecentRow, ms: number) => now.getTime() - Date.parse(m.created_at) < ms;
@@ -978,7 +992,7 @@ async function handleMessage(
     const known = recent.some((m) => m.source === "ai" && !approved(m) && within(m, NEW_CHAT_MS));
     await queue(db, batch, contact, [...(known ? [] : [say(chatText(text).automatic, "system")]), say(reply.text, "ai")], replyAt, replyTo);
     // 這則把前面沒回到的一起回答了
-    if (latest.waiting_reason === "message") await db.from("contacts").update({ waiting_since: null, waiting_reason: null, waiting_notified_at: null }).eq("id", contact.id).eq("waiting_reason", "message");
+    await stopWaiting();
   } catch (err) {
     // 回覆沒有成功送出排程就不算用量。
     await refund();

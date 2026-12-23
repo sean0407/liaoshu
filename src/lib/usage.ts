@@ -4,7 +4,7 @@ import { monthKey } from "./plans";
 // 本月用量。記在獨立的計數表（usage_counters），刪除活動、帳號或對話紀錄都不會讓用量歸零。
 // 方案額度只計真實帳號；模擬帳號只有 AI 回覆另外計數（會呼叫真的 AI，所以有試用上限）。
 
-export type UsageKind = "trigger_live" | "ai_live" | "ai_simulated" | "page_ai" | "rewrite_ai";
+export type UsageKind = "trigger_live" | "ai_live" | "ai_simulated" | "page_ai" | "rewrite_ai" | "entry";
 export type MonthlyUsage = { triggerLive: number; aiLive: number; aiSimulated: number; pageAi: number };
 
 /** 讀取本月用量（後台顯示用；受 RLS 限制的連線也能讀自己工作區的） */

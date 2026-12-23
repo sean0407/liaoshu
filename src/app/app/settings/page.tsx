@@ -15,8 +15,11 @@ const orUnlimited = (value: number | null, unit: string) => (value === null ? "�
 const COMPARISON: { label: string; value: (plan: Plan) => string }[] = [
   { label: "月費", value: (plan) => (plan.priceMonthly === 0 ? "免費" : `NT$ ${number(plan.priceMonthly)}／月`) },
   { label: "可連結的真實帳號", value: (plan) => orUnlimited(plan.channels, "個") },
+  { label: "同時上線的活動", value: (plan) => orUnlimited(plan.livePages, "個") },
+  { label: "每月活動登記", value: (plan) => orUnlimited(plan.monthlyEntries, "筆") },
+  { label: "粉絲名單", value: (plan) => orUnlimited(plan.fans, "位") },
   { label: "啟用中的留言回覆", value: (plan) => orUnlimited(plan.activeCampaigns, "個") },
-  { label: "每月留言觸發", value: (plan) => orUnlimited(plan.monthlyTriggers, "次") },
+  { label: "每月留言私訊", value: (plan) => orUnlimited(plan.monthlyTriggers, "則") },
   { label: "每月電子報", value: (plan) => `${number(plan.monthlyEmails)} 封` },
   { label: "每月 AI 回覆", value: (plan) => `${number(plan.monthlyAiReplies)} 則` },
 ];
@@ -96,7 +99,8 @@ async function Content() {
             </tbody>
           </table>
         </div>
-        <p className="muted mt-3 max-w-2xl text-[0.9rem]">
+        <p className="mt-3 max-w-2xl text-[0.93rem]">{t.limits.note}</p>
+        <p className="muted mt-2 max-w-2xl text-[0.9rem]">
           模擬帳號不佔真實帳號的額度，任何方案都可以用來測試。
         </p>
         <p className="mt-2 max-w-2xl text-[0.93rem]">

@@ -75,12 +75,13 @@ export default function DataDeletionPage(props: PageProps<"/data-deletion">) {
         </li>
       </ol>
 
-      <h2>如果你是在商家貼文留言或傳私訊的顧客</h2>
+      <h2>如果你是參加活動、留言或傳私訊的顧客</h2>
       <p>
-        你的留言、私訊與你提供的 Email 或電話，由你互動的那個商家管理。請直接聯絡該商家要求刪除，商家可以在後台刪除你的資料。
+        參加活動時留過 Email 的話，到<Link href="/me">我的資料</Link>輸入那個 Email，就能自己查看與刪除。只傳過訊息的話，在 LINE、Instagram 或 Messenger
+        的對話裡傳「我的資料」，會收到同樣的連結。
       </p>
       <p>
-        也可以寫信到 <ContactEmail />，請附上商家的 Instagram 或粉專名稱，以及你的帳號名稱。我們會在確認後協助刪除，並回信告訴你結果。
+        也可以直接聯絡商家，或寫信到 <ContactEmail />，請附上商家的 Instagram 或粉專名稱，以及你的帳號名稱。我們會在確認後協助刪除，並回信告訴你結果。
       </p>
 
       <h2>查詢刪除進度</h2>

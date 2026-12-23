@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { adminDb } from "@/lib/db/client";
 import { mailReady, sendEmail, type SendEmail } from "@/lib/email/send";
+import { acceptProof } from "@/lib/proof-of-work";
 import { browserCookie, sessionCookie } from "@/lib/session-cookie";
 import { done, fail, type ActionState } from "./types";
 
@@ -31,6 +32,13 @@ function logFailure(what: string, err: unknown) {
   console.error(`[auth] ${what}：`, err instanceof Error ? err.message : err);
 }
 
+/** 同一個瀏覽器換人登入時，原本的登入就結束，手機通知才不會繼續送給前一個人的帳號 */
+async function startSession(session: string) {
+  const previous = await sessionCookie.read();
+  await sessionCookie.write(session);
+  if (previous && previous !== session) await signOut(previous, adminDb()).catch((err: unknown) => logFailure("無法結束原本的登入", err));
+}
+
 export async function signInAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const email = emailField.safeParse(formData.get("email"));
   if (!email.success) return fail(email.error.issues[0].message);
@@ -47,7 +55,7 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
   }
   if (signedIn.result === "busy") return { ...fail("嘗試太多次了，請過幾分鐘再試，或按「忘記密碼」用信箱登入。"), email: email.data };
   if (signedIn.result !== "ok") return bad;
-  await sessionCookie.write(signedIn.session);
+  await startSession(signedIn.session);
   redirect("/app");
 }
 
@@ -61,6 +69,7 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   if (!mailReady()) return { ...fail(NO_MAIL), email: email.data };
   const browser = (await browserCookie.read()) ?? newToken();
   try {
+    if (!(await acceptProof(adminDb(), "signup", formData.get("proof")))) return { ...fail("剛剛的自動檢查沒有完成，請再按一次「建立帳號」。"), email: email.data };
     if ((await signUp({ email: email.data, password: password.data, browser }, await deps())) === "busy") return { ...fail(BUSY), email: email.data };
   } catch (err) {
     logFailure("註冊失敗", err);
@@ -125,7 +134,7 @@ export async function confirmLinkAction(_prev: ActionState, formData: FormData):
     return { ok: false, error: "暫時無法完成，請再按一次。", retryable: true };
   }
   if (confirmed.result === "expired") return expired;
-  await sessionCookie.write(confirmed.session);
+  await startSession(confirmed.session);
   await browserCookie.clear();
   redirect(confirmed.result === "verified" ? "/onboarding" : "/reset-password");
 }

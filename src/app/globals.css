@@ -704,6 +704,10 @@ body {
     background: #fff;
     font-size: 1.05rem;
   }
+  textarea.fan-input {
+    height: auto;
+    padding-block: 0.75rem;
+  }
   .fan-input:focus {
     outline: 2px solid var(--fan);
     outline-offset: 1px;

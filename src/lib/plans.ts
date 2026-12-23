@@ -9,6 +9,12 @@ export type Plan = {
   priceMonthly: number;
   /** 每個平台可連結的真實帳號數（模擬帳號不計入） */
   channels: number | null;
+  /** 同時上線的活動頁（截止的不算） */
+  livePages: number | null;
+  /** 每月完成登記的筆數 */
+  monthlyEntries: number | null;
+  /** 粉絲人數，不含自己加 LINE 好友的 */
+  fans: number | null;
   /** 同時啟用中的留言回覆數 */
   activeCampaigns: number | null;
   /** 每月留言觸發次數 */
@@ -26,44 +32,56 @@ export const PLANS: Record<PlanId, Plan> = {
     name: "免費版",
     priceMonthly: 0,
     channels: 1,
-    activeCampaigns: 1,
-    monthlyTriggers: 100,
+    livePages: 3,
+    monthlyEntries: 500,
+    fans: 1000,
+    activeCampaigns: 3,
+    monthlyTriggers: 500,
     monthlyAiReplies: 50,
     monthlyEmails: 1000,
-    highlights: ["每個平台 1 個帳號", "1 個啟用中的活動", "每月 100 次留言觸發", "每月 50 則 AI 回覆與草稿"],
+    highlights: ["3 個同時上線的活動", "每月 500 筆活動登記，粉絲名單 1,000 位", "每月 1,000 封電子報", "每月 500 則留言私訊", "每月 50 則 AI 回覆與草稿"],
   },
   starter: {
     id: "starter",
     name: "入門版",
     priceMonthly: 490,
     channels: 2,
+    livePages: 10,
+    monthlyEntries: 5000,
+    fans: 10000,
     activeCampaigns: 5,
     monthlyTriggers: null,
     monthlyAiReplies: 300,
     monthlyEmails: 5000,
-    highlights: ["每個平台 2 個帳號", "5 個啟用中的活動", "留言觸發不限次數", "每月 300 則 AI 回覆"],
+    highlights: ["10 個同時上線的活動", "每月 5,000 筆活動登記", "每月 5,000 封電子報", "留言私訊不限次數", "每月 300 則 AI 回覆"],
   },
   pro: {
     id: "pro",
     name: "專業版",
     priceMonthly: 1490,
     channels: 5,
+    livePages: null,
+    monthlyEntries: 50000,
+    fans: 50000,
     activeCampaigns: null,
     monthlyTriggers: null,
     monthlyAiReplies: 2000,
     monthlyEmails: 20000,
-    highlights: ["每個平台 5 個帳號", "活動數不限", "留言觸發不限次數", "每月 2,000 則 AI 回覆"],
+    highlights: ["活動數不限", "每月 50,000 筆活動登記", "每月 20,000 封電子報", "留言私訊不限次數", "每月 2,000 則 AI 回覆"],
   },
   business: {
     id: "business",
     name: "企業版",
     priceMonthly: 3990,
     channels: null,
+    livePages: null,
+    monthlyEntries: null,
+    fans: null,
     activeCampaigns: null,
     monthlyTriggers: null,
     monthlyAiReplies: 10000,
     monthlyEmails: 50000,
-    highlights: ["社群帳號不限", "活動數不限", "留言觸發不限次數", "每月 10,000 則 AI 回覆"],
+    highlights: ["社群帳號與活動數不限", "活動登記不限筆數", "每月 50,000 封電子報", "留言私訊不限次數", "每月 10,000 則 AI 回覆"],
   },
 };
 

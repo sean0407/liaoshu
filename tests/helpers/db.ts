@@ -5,6 +5,7 @@ import { adminDb, userDb, type Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
 import { confirmEntry, submitEntry } from "@/lib/pages/entries";
 import { pageContentSchema, type PageContent } from "@/lib/pages/types";
+import { PLANS } from "@/lib/plans";
 
 // 整合測試共用：本機資料庫連線、測試商家、活動與粉絲。需要先執行 npm run setup。
 
@@ -54,7 +55,8 @@ export async function tenant(name = "測試"): Promise<Tenant> {
   const ws = await client.rpc("create_workspace", { p_name: name });
   if (ws.error) throw ws.error;
   const workspace = { id: ws.data, name, plan: "free" };
-  return { client, userId, email, workspaceId: ws.data, ctx: { db: client, user: { id: userId, email }, workspace, role: "owner" } };
+  // 後台動作用的方案給不限活動數的，額度由 limits.int.test.ts 另外測
+  return { client, userId, email, workspaceId: ws.data, ctx: { db: client, user: { id: userId, email }, workspace, role: "owner", plan: PLANS.business } };
 }
 
 export const removeTenant = (t: Tenant | undefined) => removeUser(t?.userId);

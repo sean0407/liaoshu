@@ -37,7 +37,7 @@ export const requireContext = cache(async (): Promise<AppContext> => {
 
   const { data, error } = await db
     .from("workspace_members")
-    .select("role, workspaces (id, name, plan)")
+    .select("role, workspaces (id, name, plan, suspended_at)")
     .eq("user_id", user.id)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -46,6 +46,8 @@ export const requireContext = cache(async (): Promise<AppContext> => {
   if (error) throw new Error(`無法讀取工作區：${error.message}`);
   const workspace = data?.workspaces;
   if (!data || !workspace) redirect("/onboarding");
+  // 頁面和每個動作都經過這裡，停用的帳號什麼都做不了
+  if (workspace.suspended_at) redirect("/suspended");
 
   return {
     db,

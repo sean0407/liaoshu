@@ -6,6 +6,7 @@ import { fanText, type FanErrorCode, type FanText } from "@/i18n/fan";
 import { BRAND } from "@/lib/brand";
 import type { Linked } from "@/lib/pages/contact-link";
 import { deadlineText } from "@/lib/pages/deadline";
+import { prepareProof, takeProof } from "@/lib/proof-client";
 import { quizResult, type PageLocale, type PageTheme, type PublicPage } from "@/lib/pages/types";
 import type { LineInvite } from "@/lib/pages/line-entry";
 import { PLATFORM_NAME } from "@/lib/platforms";
@@ -22,6 +23,7 @@ export function FanShell({
   organizer,
   title,
   children,
+  slug,
   preview = false,
 }: {
   theme: PageTheme;
@@ -29,6 +31,8 @@ export function FanShell({
   organizer: string;
   title: string;
   children: ReactNode;
+  /** 給頁尾的檢舉連結 */
+  slug?: string;
   preview?: boolean;
 }) {
   const text = fanText(locale);
@@ -42,7 +46,19 @@ export function FanShell({
         </div>
       </header>
       <div className="fan-column fan-talk">{children}</div>
-      <footer className="fan-column fan-foot">{text.poweredBy(BRAND.name)}</footer>
+      <footer className="fan-column fan-foot">
+        {text.poweredBy(BRAND.name)}
+        {preview ? null : (
+          <a href="/me" className="ml-4 underline underline-offset-2">
+            {text.mine.link}
+          </a>
+        )}
+        {preview || !slug ? null : (
+          <a href={`/p/${slug}/report`} className="ml-4 underline underline-offset-2">
+            {text.report.link}
+          </a>
+        )}
+      </footer>
     </div>
   );
 }
@@ -79,6 +95,11 @@ export function DrawJoined({ page, thanks }: { page: PublicPage; thanks: string 
     <Host fresh>
       <p className="whitespace-pre-wrap">{thanks}</p>
       <p className="mt-2">{text.draw.joined(page.endsAt && deadlineText(page.endsAt, page.locale))}</p>
+      <p className="mt-2">
+        <a href={`/p/${page.slug}/draw`} target="_blank" rel="noopener" className="underline underline-offset-2">
+          {text.proof.later}
+        </a>
+      </p>
     </Host>
   );
 }
@@ -128,6 +149,13 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   const done = answered.length === page.questions.length;
   const result = page.quiz && done ? page.quiz.results[quizResult(page.quiz.scores, answered, page.quiz.results.length)] : undefined;
 
+  // 開始作答就先在背景算好防機器人的題目，送出時才不用等。
+  const scope = `entry:${page.slug}`;
+  const started = !preview && (picks.length > 0 || page.questions.length === 0);
+  useEffect(() => {
+    if (started) prepareProof(scope);
+  }, [started, scope]);
+
   // 對話往下長時跟著捲到最新的一句；剛打開頁面時不捲。
   const progress = `${answered.length}:${sentTo ?? ""}:${invite ? "line" : ""}:${line}`;
   const seenProgress = useRef(progress);
@@ -154,9 +182,9 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
       return;
     }
     startTransition(async () => {
-      const result = await submitEntryAction({ slug: page.slug, revision: page.revision, picks: answered, email, consent, website, from: from?.ref }).catch(
-        () => ({ ok: false as const, error: "failed" as const }),
-      );
+      const result = await takeProof(scope)
+        .then((proof) => submitEntryAction({ slug: page.slug, revision: page.revision, picks: answered, email, consent, website, from: from?.ref, proof }))
+        .catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) setSentTo(result.email);
       else setError(result.error);
     });
@@ -166,7 +194,9 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
     setError(null);
     if (preview) return setInvite("preview");
     startTransition(async () => {
-      const result = await startLineEntryAction({ slug: page.slug, revision: page.revision, picks: answered, from: from?.ref }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await takeProof(scope)
+        .then((proof) => startLineEntryAction({ slug: page.slug, revision: page.revision, picks: answered, from: from?.ref, proof }))
+        .catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) setInvite(result.invite);
       else setError(result.error);
     });
@@ -200,7 +230,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
   }
 
   return (
-    <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title} preview={Boolean(preview)}>
+    <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title} slug={page.slug} preview={Boolean(preview)}>
       <Host>
         <p className="whitespace-pre-wrap">{page.intro}</p>
         {page.draw ? <p className="mt-2">{text.draw.facts(page.giftName, page.draw.winners)}</p> : null}
@@ -209,6 +239,7 @@ export function PageChat({ page, preview, linked }: { page: PublicPage; preview?
           <details className="fan-details mt-2">
             <summary>{text.draw.rules}</summary>
             <p className="whitespace-pre-wrap">{page.draw.rules}</p>
+            <p>{text.proof.notice}</p>
           </details>
         ) : null}
       </Host>

@@ -33,6 +33,15 @@ export async function listPages(db: Db, workspaceId: string, page: number) {
   return { rows: pages.map((p) => ({ ...p, fans: totals.get(p.id) ?? 0 })), total: count ?? 0 };
 }
 
+/** 現在開著、還沒截止的活動有幾個。except 是不要算進去的那一個。 */
+export async function countOpenPages(db: Db, workspaceId: string, except?: string): Promise<number> {
+  let query = db.from("activity_pages").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).eq("status", "live").or(`ends_at.is.null,ends_at.gt.${new Date().toISOString()}`);
+  if (except) query = query.neq("id", except);
+  const { count, error } = await query;
+  if (error) throw new Error(`無法計算上線中的活動：${error.message}`);
+  return count ?? 0;
+}
+
 export type FanFilters = { q: string; tag: string; from: string; page: number };
 
 /** 粉絲名單的一頁。超過最後一頁時回傳空的 rows。 */

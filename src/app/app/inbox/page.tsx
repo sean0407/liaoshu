@@ -156,7 +156,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
         {header}
         {aiChannels > 0 ? <AiSwitch paused={paused} /> : null}
       </div>
-      <div data-wide className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start xl:grid-cols-[18rem_minmax(0,1fr)_18rem]">
+      <div data-wide className={`grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start ${selected ? "xl:grid-cols-[18rem_minmax(0,1fr)_18rem]" : "xl:grid-cols-[18rem_minmax(0,1fr)]"}`}>
         {/* 手機：選了對話就只顯示對話，沒選就只顯示清單 */}
         <section className={requested ? "hidden md:block" : ""} aria-label="對話清單">
           <nav aria-label="篩選對話" className="mb-3 flex gap-1">

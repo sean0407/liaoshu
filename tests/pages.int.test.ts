@@ -11,7 +11,7 @@ import type { Email } from "@/lib/email/send";
 import { confirmEntry, entryEmail, getPublicPage, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
 import { listFans, listPages } from "@/lib/pages/lists";
 import { emailKey, pageContentSchema, resolveAnswers, type PageContent } from "@/lib/pages/types";
-import { weekStartIso } from "@/lib/plans";
+import { PLANS, weekStartIso } from "@/lib/plans";
 import { ipBucket, limitKey } from "@/lib/rate-limit";
 import { admin, createUser, removeUser } from "./helpers/db";
 
@@ -597,7 +597,7 @@ describe("刪除粉絲與確認同時發生", () => {
 });
 
 describe("後台的活動動作", () => {
-  const as = (t: Tenant) => void (signedIn.as = { db: t.client, workspace: { id: t.workspaceId } });
+  const as = (t: Tenant) => void (signedIn.as = { db: t.client, workspace: { id: t.workspaceId }, plan: PLANS.business });
   const statusOf = async (id: string) => (await admin.from("activity_pages").select("status").eq("id", id).maybeSingle()).data?.status;
 
   it("草稿不能直接變成暫停；上線與暫停可以來回切換；過期的不能上線", async () => {

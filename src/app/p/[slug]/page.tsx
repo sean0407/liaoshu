@@ -27,18 +27,25 @@ export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Prom
 export default async function ActivityPage({ params }: PageProps<"/p/[slug]">) {
   const found = await load((await params).slug);
   if (!found) notFound();
-  const { page, open } = found;
-  if (open) {
+  const { page, open, full } = found;
+  if (open && !full) {
     // 從留言後的私訊來過的瀏覽器才需要查
     const [claim] = await fromCookie.read();
     return <PageChat page={page} linked={await linkedFrom(adminDb(), page.slug, claim)} />;
   }
   const text = fanText(page.locale);
   return (
-    <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title}>
+    <FanShell theme={page.theme} locale={page.locale} organizer={page.organizer} title={page.title} slug={page.slug}>
       <div className="fan-bubble fan-bubble-host">
-        <p className="font-bold">{text.ended}</p>
-        <p className="mt-1">{(page.draw ? text.draw : text).endedHint(page.organizer)}</p>
+        <p className="font-bold">{full ? text.full : text.ended}</p>
+        <p className="mt-1">{full ? text.fullHint(page.organizer) : (page.draw ? text.draw : text).endedHint(page.organizer)}</p>
+        {page.draw && !full ? (
+          <p className="mt-2">
+            <a href={`/p/${page.slug}/draw`} className="underline underline-offset-2">
+              {text.proof.link}
+            </a>
+          </p>
+        ) : null}
       </div>
     </FanShell>
   );

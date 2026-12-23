@@ -12,12 +12,20 @@ import {
   updatePasswordAction,
 } from "@/app/actions/auth";
 import type { ActionState } from "@/app/actions/types";
+import { prepareProof, takeProof } from "@/lib/proof-client";
 import { ActionMessage, SubmitButton } from "./form-bits";
 
 const initial: ActionState = {};
 
+/** 註冊前先解防機器人的題目，開始填 Email 時就在背景算 */
+async function signUpWithProof(prev: ActionState, formData: FormData): Promise<ActionState> {
+  // 拿不到題目時照樣送出，由伺服器說明要再按一次
+  formData.set("proof", await takeProof("signup").catch(() => ""));
+  return signUpAction(prev, formData);
+}
+
 export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
-  const [state, action] = useActionState(mode === "login" ? signInAction : signUpAction, initial);
+  const [state, action] = useActionState(mode === "login" ? signInAction : signUpWithProof, initial);
   // 註冊成功、等待驗證信：改成顯示說明與重寄按鈕
   if (mode === "signup" && state.ok && state.pendingEmail) {
     return (
@@ -35,7 +43,7 @@ export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
     );
   }
   const form = (
-    <form action={action} className="space-y-4">
+    <form action={action} className="space-y-4" onFocus={mode === "signup" ? () => prepareProof("signup") : undefined}>
       <div>
         <label className="label" htmlFor="email">
           Email

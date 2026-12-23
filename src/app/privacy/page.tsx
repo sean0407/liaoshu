@@ -9,12 +9,19 @@ export const metadata: Metadata = { title: privacy.title };
 
 /** 把文字裡的記號換成粗體、聯絡信箱與連結 */
 function rich(text: string): ReactNode[] {
-  return text.split(/(\*\*.+?\*\*|\{email\}|\{deletion\})/).map((part, i) => {
+  return text.split(/(\*\*.+?\*\*|\{email\}|\{deletion\}|\{mine\})/).map((part, i) => {
     if (part === "{email}") return <ContactEmail key={i} />;
     if (part === "{deletion}") {
       return (
         <Link key={i} href="/data-deletion">
           {privacy.deletionLink}
+        </Link>
+      );
+    }
+    if (part === "{mine}") {
+      return (
+        <Link key={i} href="/me">
+          {privacy.mineLink}
         </Link>
       );
     }

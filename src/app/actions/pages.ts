@@ -5,6 +5,8 @@ import { z } from "zod";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { mailReady } from "@/lib/email/send";
+import { withinLimit } from "@/lib/plans";
+import { countOpenPages } from "@/lib/pages/lists";
 import { findBlanks } from "@/lib/pages/texts";
 import { PAGE_LIMITS, PAGE_LOCALES, pageContentSchema } from "@/lib/pages/types";
 import { adminDb } from "@/lib/db/client";
@@ -40,6 +42,7 @@ function guardMessage(message: string): string | null {
     draw_terms_locked: text.drawTermsLocked,
     draw_record_kept: text.drawKept,
     not_line_channel: text.wayGone,
+    activity_pages_blocked_check: text.blocked,
   };
   return Object.entries(reasons).find(([code]) => message.includes(code))?.[1] ?? null;
 }
@@ -55,6 +58,13 @@ export async function savePageAction(input: PageInput): Promise<ActionState> {
   const { id, title, locale, content, endsAt } = parsed.data;
   const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt, line_channel_id: parsed.data.lineChannelId };
   const ctx = await requireContext();
+
+  // 把已經截止的活動改成還沒截止，等於重新上線，一樣要看同時上線的上限。
+  const atLimit = (endsAt === null || Date.parse(endsAt) > Date.now()) && !withinLimit(ctx.plan.livePages, await countOpenPages(ctx.db, ctx.workspace.id, id));
+  if (atLimit) {
+    const { data: ended } = await ctx.db.from("activity_pages").select("id").eq("id", id).eq("status", "live").lte("ends_at", new Date().toISOString()).maybeSingle();
+    if (ended) return fail(t.limits.livePages(ctx.plan.name, ctx.plan.livePages!));
+  }
 
   const query = ctx.db.from("activity_pages").update(row).eq("id", id);
   // 還有沒填的地方時不能存進上線中的活動。條件和更新放在同一次操作，剛好被別的分頁上線也擋得住。
@@ -76,11 +86,13 @@ export async function setPageStatusAction(id: string, status: "live" | "paused")
   let checked: string | null = null;
   if (status === "live") {
     if (!mailReady()) return fail(text.mailNotReady);
-    const { data: page } = await ctx.db.from("activity_pages").select("title, content, updated_at").eq("id", id).maybeSingle();
+    const { data: page } = await ctx.db.from("activity_pages").select("title, content, updated_at, blocked_at").eq("id", id).maybeSingle();
     if (!page) return fail(text.notFound);
     const blanks = findBlanks({ title: page.title, content: pageContentSchema.parse(page.content) });
     if (blanks.length > 0) return fail(text.blanksLeft(blanks.map((b) => b.what).join("、")));
+    if (page.blocked_at) return fail(text.blocked);
     checked = page.updated_at;
+    if (!withinLimit(ctx.plan.livePages, await countOpenPages(ctx.db, ctx.workspace.id, id))) return fail(t.limits.livePages(ctx.plan.name, ctx.plan.livePages!));
   }
   // 條件和更新放在同一次操作：活動剛被刪除、截止時間剛過，都不會誤報成功。
   const update = adminDb().from("activity_pages").update({ status }).eq("id", id).eq("workspace_id", ctx.workspace.id);

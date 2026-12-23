@@ -1,0 +1,78 @@
+import { mkdirSync } from "node:fs";
+import { expect } from "@playwright/test";
+import { layoutProblems, newTenant, signInAs, sql, test } from "./helpers";
+
+// 額度用完的活動頁、粉絲檢舉、平台停用活動與帳號：從畫面走一次，並看手機版面。
+
+const SCREENS = "e2e-results/screens";
+const LONG = "小安美妝與她的秋冬限定保養聯名企劃官方旗艦店台北信義";
+test.beforeAll(() => mkdirSync(SCREENS, { recursive: true }));
+
+const content = { kind: "claim", theme: "leaf", organizer: LONG.slice(0, 26), intro: "嗨", questions: [], results: [], giftName: "整理表", thanks: "謝謝", giftUrl: "https://gift.example.com/a", rules: "", winners: 1 };
+const livePage = (workspaceId: string) =>
+  sql(async (db) => (await db.query<{ id: string; slug: string }>("insert into public.activity_pages (workspace_id, slug, title, status, content) values ($1, substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), $2, 'live', $3) returning id, slug", [workspaceId, `${LONG}活動`, content])).rows[0]);
+
+for (const width of [320, 375]) {
+  test(`檢舉、停用活動、停用帳號（${width}）`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const phone = { viewport: { width, height: 740 }, hasTouch: true, isMobile: true, locale: "zh-TW" };
+    const [shop, boss] = [await newTenant(`${LONG}${width}`), await newTenant("平台")];
+    await sql((db) => db.query("insert into public.platform_admins (user_id) values ($1)", [boss.userId]));
+    const activity = await livePage(shop.workspaceId);
+    const fan = await (await browser.newContext(phone)).newPage();
+    const adminContext = await browser.newContext(phone);
+    await signInAs(adminContext, boss.userId);
+    const admin = await adminContext.newPage();
+    const ownerContext = await browser.newContext(phone);
+    await signInAs(ownerContext, shop.userId);
+    const owner = await ownerContext.newPage();
+    const shot = async (page: typeof fan, name: string) => {
+      expect.soft(await layoutProblems(page), name).toEqual([]);
+      await page.screenshot({ path: `${SCREENS}/${name}-${width}.png`, fullPage: true });
+    };
+
+    // 粉絲從活動頁的頁尾檢舉
+    await fan.goto(`/p/${activity.slug}`);
+    await fan.getByRole("link", { name: "檢舉" }).click();
+    await fan.getByRole("button", { name: "送出檢舉" }).click();
+    await expect(fan.getByRole("alert").filter({ hasText: "先選一個原因" })).toBeVisible();
+    await fan.getByLabel("詐騙，或要求先付錢").check();
+    await fan.getByLabel("補充說明").fill("對方要我先匯款才給獎品");
+    await fan.getByRole("button", { name: "送出檢舉" }).click();
+    await expect(fan.getByText("謝謝你告訴我們")).toBeVisible();
+    await shot(fan, "report-done");
+
+    // 額度用完
+    await sql((db) => db.query("insert into public.usage_counters (workspace_id, month, kind, count) values ($1, date_trunc('month', now() at time zone 'Asia/Taipei')::date, 'entry', 500)", [shop.workspaceId]));
+    await fan.goto(`/p/${activity.slug}`);
+    await expect(fan.getByText("名額已經滿了")).toBeVisible();
+    await shot(fan, "p-full");
+    await owner.goto("/app");
+    await expect(owner.getByText("已經到免費額度的上限")).toBeVisible();
+    await shot(owner, "app-full");
+
+    // 平台停用活動
+    admin.on("dialog", (dialog) => dialog.accept());
+    await admin.goto("/admin");
+    const row = admin.getByRole("listitem").filter({ hasText: "對方要我先匯款才給獎品" }).filter({ hasText: `${LONG}${width}` });
+    await row.getByRole("button", { name: "停用這個活動" }).click();
+    await expect(row).toHaveCount(0);
+    expect((await fan.goto(`/p/${activity.slug}`))!.status()).toBe(404);
+    await owner.goto(`/app/pages/${activity.id}`);
+    await expect(owner.getByText("由平台停用")).toBeVisible();
+    await shot(owner, "page-blocked");
+
+    // 停用整個帳號，再恢復
+    const workspace = admin.getByRole("row").filter({ hasText: `${LONG}${width}` }).first();
+    await workspace.getByRole("button", { name: "停用整個帳號" }).click();
+    await expect(workspace.getByText("已停用")).toBeVisible();
+    await owner.goto("/app/pages");
+    await expect(owner).toHaveURL(/\/suspended$/);
+    await shot(owner, "suspended");
+    await workspace.getByRole("button", { name: "恢復帳號" }).click();
+    await expect(workspace.getByText("已停用")).toHaveCount(0);
+    await owner.goto("/app/pages");
+    await expect(owner).toHaveURL(/\/app\/pages$/);
+    await sql((db) => db.query("delete from public.workspaces where id = $1", [shop.workspaceId]));
+  });
+}

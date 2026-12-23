@@ -4,7 +4,7 @@ import { ingestAndProcess, processEvent, ingestEvents } from "@/lib/engine/proce
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
 import { encodePayload } from "@/lib/flow/types";
 import { parseWebhook } from "@/lib/meta/webhook";
-import { monthKey } from "@/lib/plans";
+import { getPlan, monthKey } from "@/lib/plans";
 import { consumeUsage, getMonthlyUsage, releaseUsage } from "@/lib/usage";
 import { fanText } from "@/i18n/fan";
 import { encryptSecret } from "@/lib/crypto";
@@ -286,9 +286,9 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
       .select("id")
       .single();
     await admin.from("campaigns").update({ status: "active" }).eq("id", campaign!.id);
-    // 本月額度已用完（免費方案 100 次）
+    // 本月額度已用完（免費方案 500 次）
     expect(
-      (await admin.from("usage_counters").upsert({ workspace_id: b.workspaceId, month: monthKey(), kind: "trigger_live", count: 100 })).error,
+      (await admin.from("usage_counters").upsert({ workspace_id: b.workspaceId, month: monthKey(), kind: "trigger_live", count: getPlan("free").monthlyTriggers! })).error,
     ).toBeNull();
 
     const out = await ingestAndProcess(admin, parseWebhook(simulateComment(channel, { id: "u_over", username: "over" }, { postId: "p", text: "hi" })));
@@ -299,7 +299,7 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
       .select("id", { count: "exact", head: true })
       .eq("campaign_id", campaign!.id);
     expect(blockedHits).toBe(0);
-    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(100);
+    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(500);
 
     // 同一個工作區的模擬帳號不佔額度，額度用完也照樣能測試
     const sim = await createChannel(b.workspaceId, "instagram");
@@ -316,12 +316,12 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
     await admin.from("workspaces").update({ plan: "starter" }).eq("id", b.workspaceId);
     const ok = await ingestAndProcess(admin, parseWebhook(simulateComment(channel, { id: "u_ok", username: "ok" }, { postId: "p", text: "hi" })));
     expect(ok[0].status).toBe("processed");
-    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(101);
+    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(501);
     await admin.from("workspaces").update({ plan: "free" }).eq("id", b.workspaceId);
 
     // 刪掉活動不會讓用量歸零
     await b.client.from("campaigns").delete().eq("id", campaign!.id);
-    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(101);
+    expect((await getMonthlyUsage(admin, b.workspaceId)).triggerLive).toBe(501);
   });
 });
 

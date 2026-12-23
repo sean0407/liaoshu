@@ -394,6 +394,7 @@ describe("資料庫憑證與權限", () => {
           "is_workspace_admin",
           "monthly_emails",
           "page_entry_counts",
+          "page_room",
           "search_people",
         ]
       `);

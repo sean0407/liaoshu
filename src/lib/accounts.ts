@@ -35,6 +35,8 @@ const MAIL_IP = { window: HOUR, max: 20 };
 const MAIL_MINUTE = { window: MINUTE, max: 1 };
 const MAIL_IP_DAY = { window: DAY, max: 6 };
 const MAIL_DAY = { window: DAY, max: 30 };
+/** 全平台一小時的註冊與驗證信，換很多來源大量註冊時也擋得住 */
+const SIGN_UP_ALL = { window: HOUR, max: 200 };
 
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -57,6 +59,7 @@ async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string)
     { name: "email", key: limitKey("account-mail-minute", `${kind} ${email}`), limit: MAIL_MINUTE },
     { name: "email", key: limitKey("account-mail-ip-day", `${kind} ${email} ${source}`), limit: MAIL_IP_DAY },
     { name: "email", key: limitKey("account-mail-day", `${kind} ${email}`), limit: MAIL_DAY },
+    ...(kind === "email" ? [{ name: "ip" as const, key: "account-mail-all", limit: SIGN_UP_ALL }] : []),
   ];
   const { over } = await takeAll(db, quotas);
   return over === null ? "ok" : over === "ip" ? "busy" : "quiet";

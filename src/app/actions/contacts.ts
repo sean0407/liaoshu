@@ -98,7 +98,8 @@ export async function discardDraftAction(draftId: string): Promise<ActionState> 
   const ctx = await requireContext();
   const { data, error } = await ctx.db.from("ai_drafts").delete().eq("id", draftId).select("contact_id");
   if (error) return fail("無法更新，請稍後再試。");
-  if (data.length > 0) await ctx.db.from("contacts").update(NOT_WAITING).eq("id", data[0].contact_id).eq("waiting_reason", "draft");
+  // 只是不用這則草稿，粉絲還是在等；不用回的話要按「不用回覆」
+  if (data.length > 0) await ctx.db.from("contacts").update({ waiting_reason: "message" }).eq("id", data[0].contact_id).eq("waiting_reason", "draft");
   revalidatePath("/app/inbox");
   return done(t.inbox.discarded);
 }

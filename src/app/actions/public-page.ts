@@ -9,6 +9,7 @@ import { confirmEntry, submitEntry, type ConfirmResult, type EntryResult } from 
 import { adminDb } from "@/lib/db/client";
 import { startLineEntry, type LineEntryResult } from "@/lib/pages/line-entry";
 import { claimByRef, claimLink, linkedFrom, type Linked } from "@/lib/pages/contact-link";
+import { acceptProof } from "@/lib/proof-of-work";
 import { entryCookie, fromCookie } from "@/lib/session-cookie";
 
 // 粉絲在公開活動頁上的動作。任何人都能呼叫，所以只收固定格式，錯誤也只回代碼。
@@ -21,6 +22,8 @@ const entryInput = z.object({
   consent: z.boolean(),
   website: z.string().max(200),
   from: z.string().max(40).optional(),
+  /** 防機器人題目的答案 */
+  proof: z.string().max(200),
 });
 
 const unavailable: { ok: false; error: FanErrorCode } = { ok: false, error: "unavailable" };
@@ -30,7 +33,8 @@ export async function submitEntryAction(input: z.input<typeof entryInput>): Prom
   if (!parsed.success) return { ok: false, error: "email" };
   try {
     // 用這個分頁領到的那一個，不是瀏覽器最後領的：同時開兩個私訊連結時才不會接錯人。
-    const { from, ...entry } = parsed.data;
+    const { from, proof, ...entry } = parsed.data;
+    if (!(await acceptProof(adminDb(), `entry:${entry.slug}`, proof))) return { ok: false, error: "failed" };
     const claim = from ? claimByRef(await fromCookie.read(), from) : undefined;
     const browser = (await entryCookie.read()) ?? randomBytes(32).toString("base64url");
     await entryCookie.write(entry.slug, browser);
@@ -41,13 +45,14 @@ export async function submitEntryAction(input: z.input<typeof entryInput>): Prom
   }
 }
 
-const lineInput = entryInput.pick({ slug: true, revision: true, picks: true, from: true });
+const lineInput = entryInput.pick({ slug: true, revision: true, picks: true, from: true, proof: true });
 
 export async function startLineEntryAction(input: z.input<typeof lineInput>): Promise<LineEntryResult> {
   const parsed = lineInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: "stale" };
   try {
-    const { from, ...entry } = parsed.data;
+    const { from, proof, ...entry } = parsed.data;
+    if (!(await acceptProof(adminDb(), `entry:${entry.slug}`, proof))) return { ok: false, error: "failed" };
     const claim = from ? claimByRef(await fromCookie.read(), from) : undefined;
     return await startLineEntry({ ...entry, claim }, { db: adminDb(), ip: await clientIp() });
   } catch (err) {

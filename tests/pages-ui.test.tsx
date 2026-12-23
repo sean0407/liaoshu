@@ -33,6 +33,7 @@ const calls = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions/pages", () => ({ savePageAction: calls.save, setPageStatusAction: calls.status, deletePageAction: vi.fn(), drawWinnersAction: calls.draw }));
 vi.mock("@/app/actions/public-page", () => ({ submitEntryAction: calls.submit, startLineEntryAction: calls.line, confirmEntryAction: calls.confirm }));
+vi.mock("@/lib/proof-client", () => ({ prepareProof: () => {}, takeProof: () => ({ then: (go: (proof: string) => unknown) => go("proof") }) }));
 vi.mock("@/app/actions/campaigns", () => ({ saveCampaignAction: calls.saveCampaign, setCampaignStatusAction: vi.fn(async () => ({ ok: true })), deleteCampaignAction: vi.fn(), listPostsAction: vi.fn(async () => []) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: calls.replace, refresh: vi.fn(), push: calls.push }) }));
 vi.mock("@/app/actions/page-ai", () => ({ makePageAction: calls.make, fromTemplateAction: calls.template, rewriteTextAction: calls.rewrite }));
@@ -326,7 +327,7 @@ describe("三種玩法", () => {
 
   it("抽獎斷線後重試用同一個編號；其實已經抽成功時，補抽換新的編號", async () => {
     calls.draw.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ok: false, error: "x" });
-    const props = { pageId: "p", winners: 2, endsAt: "2020-01-01T00:00:00Z", ended: true, pool: 5 };
+    const props = { pageId: "p", proofUrl: "/p/x/draw", winners: 2, endsAt: "2020-01-01T00:00:00Z", ended: true, pool: 5 };
     const { rerender } = render(<DrawPanel {...props} draws={[]} />);
     await click("抽出 2 位得獎者");
     await click("抽出 2 位得獎者");

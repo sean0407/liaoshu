@@ -54,6 +54,11 @@ const FAN: [name: string, path: (s: Seed) => string][] = [
   ["p-line-english", (s) => `/p/${s.pages.lineEnglish.slug}`],
   ["p-paused", (s) => `/p/${s.pages.ended.slug}`],
   ["p-english", (s) => `/p/${s.pages.english.slug}`],
+  ["p-draw-proof", (s) => `/p/${s.pages.draw.slug}/draw`],
+  ["p-draw-proof-open", (s) => `/p/${s.pages.openDraw.slug}/draw`],
+  ["p-report", (s) => `/p/${s.pages.claim.slug}/report`],
+  ["p-report-english", (s) => `/p/${s.pages.english.slug}/report`],
+  ["me-ask", () => "/me"],
   ["p-confirm", (s) => `/p/${s.pages.claim.slug}/confirm#x`],
 ];
 

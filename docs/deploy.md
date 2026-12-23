@@ -18,6 +18,8 @@
    node scripts/new-secrets.mjs | npx wrangler secret bulk
    ```
 
+   裡面也包含手機通知要用的 `VAPID_PRIVATE_KEY`；之後不要換，換了大家要重新開啟通知。
+
    Meta 的 `META_*` 與 `ANTHROPIC_API_KEY`（全平台每月上限預設 50 美元，用 `AI_MONTHLY_LIMIT_USD` 改）之後用 `npx wrangler secret put <名稱>` 個別加入，沒加時相關功能不開放。
 
 3. **Neon**：建立專案（新加坡、Postgres 17），啟用 Data API：

@@ -11,8 +11,10 @@ import { formatDateTime } from "../page";
 const text = t.draw;
 
 /** 抽獎活動的開獎區：截止前顯示人數，截止後可以抽，抽完留下每一次的紀錄 */
-export function DrawPanel({ pageId, winners, endsAt, ended, pool, draws }: {
+export function DrawPanel({ pageId, proofUrl, winners, endsAt, ended, pool, draws }: {
   pageId: string;
+  /** 公開的抽獎結果頁 */
+  proofUrl: string;
   winners: number;
   endsAt: string | null;
   /** 伺服器判斷的是否已截止 */
@@ -100,6 +102,12 @@ export function DrawPanel({ pageId, winners, endsAt, ended, pool, draws }: {
       ))}
 
       {drawn ? <p className="hint [overflow-wrap:anywhere]">{text.tagNote(draws[0].winner_tag)}</p> : null}
+      <p className="hint">
+        {drawn ? text.proof : text.proofLater}{" "}
+        <a href={proofUrl} target="_blank" rel="noopener" className="text-jade-deep underline underline-offset-2">
+          {text.proofLink}
+        </a>
+      </p>
       {drawn && pool === 0 ? <p className="hint">{text.noMore}</p> : null}
       {error ? (
         <p role="alert" className="notice notice-error mt-3">

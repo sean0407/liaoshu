@@ -87,17 +87,18 @@ export async function sendPush(target: PushTarget, payload: object, topic: strin
   if (!validTarget(target)) return "gone";
   const text = JSON.stringify(payload);
   if (!pushPublicKey() || Buffer.byteLength(text) > MAX_BYTES) return "failed";
-  const headers = {
-    authorization: await authorization(target.endpoint),
-    "content-encoding": "aes128gcm",
-    "content-type": "application/octet-stream",
-    ttl: String(TTL_SECONDS),
-    urgency: "high",
-    topic: createHmac("sha256", "topic").update(topic).digest("base64url").slice(0, 32),
-  };
-  countSubrequest();
   try {
-    const response = await fetch(target.endpoint, { method: "POST", headers, body: new Uint8Array(encryptPush(target, text)), redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const headers = {
+      authorization: await authorization(target.endpoint),
+      "content-encoding": "aes128gcm",
+      "content-type": "application/octet-stream",
+      ttl: String(TTL_SECONDS),
+      urgency: "high",
+      topic: createHmac("sha256", "topic").update(topic).digest("base64url").slice(0, 32),
+    };
+    const body = new Uint8Array(encryptPush(target, text));
+    countSubrequest();
+    const response = await fetch(target.endpoint, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (response.ok) return "sent";
     if (response.status === 404 || response.status === 410) return "gone";
     console.error(`[push] ${new URL(target.endpoint).hostname} 回應 ${response.status}：${(await response.text().catch(() => "")).slice(0, 200)}`);

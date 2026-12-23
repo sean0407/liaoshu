@@ -155,6 +155,9 @@ export async function seedHeavyWorkspace() {
     }
     await insert("public.email_pauses", { workspace_id: ws, reason: "bounced" });
     const openDraw = await page("openDraw", "進行中的抽獎活動名稱也可以很長很長很長", { kind: "draw", rules: `${LONG}。\n`.repeat(6), winners: 3, giftUrl: "" }, { ends_at: soon });
+    for (let i = 0; i < 5; i++) {
+      await insert("public.page_reports", { workspace_id: ws, page_id: i < 3 ? pages.claim.id : pages.quiz.id, reason: ["scam", "fake", "other"][i % 3], detail: i % 2 ? "" : `${WORD}${LONG}。`.repeat(4), reporter: randomUUID() });
+    }
     return { userId, ws, line, lineReady, lineContacts, contacts, flows, campaigns, pageCampaign, pages, draw, openDraw };
   });
 }

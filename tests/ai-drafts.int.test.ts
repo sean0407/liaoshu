@@ -173,6 +173,8 @@ describe("能不能自動送出", () => {
     const id = user();
     await say(channel, id, "用了你們的皂之後臉紅腫");
     await discardDraftAction((await chat(channel, id)).draft!.id);
+    // 丟掉草稿不等於回過了，還是留在清單上
+    expect(await chat(channel, id)).toMatchObject({ draft: null, waiting: "message" });
     await say(channel, id, "那要怎麼辦");
     expect(await chat(channel, id)).toMatchObject({ out: [], draft: { reason: "sensitive", topic: "health" } });
   });
@@ -206,6 +208,36 @@ describe("能不能自動送出", () => {
     const { out, waiting } = await chat(channel, id);
     expect(out.map(([source]) => source)).toEqual(["system", "ai"]);
     expect(out[1][1]).toBe(sure().text);
+    expect(waiting).toBeNull();
+  });
+
+  it("連傳兩則同時處理：前一則排進清單時，後一則剛好回完，不會留在清單上", async () => {
+    const channel = await makeChannel();
+    const id = user();
+    let second: Promise<unknown> = Promise.resolve();
+    // 前一則要排進清單的那一刻，後一則才做完
+    const slow = new Proxy(admin, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key) as unknown;
+        if (key !== "rpc") return typeof value === "function" ? value.bind(target) : value;
+        return (name: string, ...rest: unknown[]) => {
+          const call = () => (target.rpc as (...args: unknown[]) => PromiseLike<unknown>)(name, ...rest);
+          return name === "mark_waiting" ? second.then(call) : call();
+        };
+      },
+    });
+    let started = () => {};
+    const thinking = new Promise<void>((done) => (started = done));
+    await ingestAndProcess(slow, parseWebhook(simulateMessage(channel, { id, username: id }, { text: "有賣皂嗎" })), {
+      ai: async () => {
+        await new Promise((done) => setTimeout(done, 5));
+        second = say(channel, id, "算了，幾點開", async () => (started(), await new Promise((done) => setTimeout(done, 150)), sure()));
+        await thinking;
+        return sure({ text: "有的，一塊皂" });
+      },
+    });
+    const { out, waiting } = await chat(channel, id);
+    expect(out.map(([source]) => source)).toEqual(["system", "ai"]);
     expect(waiting).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ import { pageContentSchema, readLocale } from "@/lib/pages/types";
 export const metadata: Metadata = { title: t.editor.editTitle };
 
 /** 上線過的抽獎活動才有開獎區 */
-async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: { id: string; ends_at: string | null }; winners: number }) {
+async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: { id: string; slug: string; ends_at: string | null }; winners: number }) {
   const ctx = await requireContext();
   const data = await loadDraws(ctx.db, workspaceId, row.id).catch((err: Error) => {
     console.error("[pages]", err.message);
@@ -30,7 +30,7 @@ async function Draw({ workspaceId, row, winners }: { workspaceId: string; row: {
     );
   }
   const ended = row.ends_at !== null && Date.parse(row.ends_at) <= new Date().getTime();
-  return <DrawPanel pageId={row.id} winners={winners} endsAt={row.ends_at} ended={ended} {...data} />;
+  return <DrawPanel pageId={row.id} proofUrl={`/p/${row.slug}/draw`} winners={winners} endsAt={row.ends_at} ended={ended} {...data} />;
 }
 
 async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
@@ -55,6 +55,11 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
         </Link>
         <h1 className="page-title mt-1 [overflow-wrap:anywhere]">{row.title}</h1>
       </header>
+      {row.blocked_at ? (
+        <p role="status" className="notice notice-error mb-6">
+          {t.editor.blocked}
+        </p>
+      ) : null}
       {content.kind === "draw" && row.status !== "draft" ? <Draw workspaceId={ctx.workspace.id} row={row} winners={content.winners} /> : null}
       <PageEditor
         key={row.id}

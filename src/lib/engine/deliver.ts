@@ -52,10 +52,10 @@ function toOutgoing(row: QueuedRow, recipientId: string): Outgoing | null {
 async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | null> {
   const { data: channel } = await db
     .from("channels")
-    .select("id, platform, mode, status, external_id")
+    .select("id, platform, mode, status, external_id, workspaces (suspended_at)")
     .eq("id", channelId)
     .maybeSingle();
-  if (!channel || !channelActive(channel)) return null;
+  if (!channel || !channelActive(channel) || channel.workspaces.suspended_at) return null;
   if (channel.mode === "simulated") {
     return { id: channel.id, platform: channel.platform as Platform, mode: channel.mode, externalId: channel.external_id, token: null };
   }
