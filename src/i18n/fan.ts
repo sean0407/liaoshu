@@ -23,6 +23,11 @@ const zhTW = {
   notMe: "這不是我的帳號",
   /** 留言後送出的私訊 */
   dm: { body: (title: string) => `謝謝你的留言！「${title}」在這裡，點開就能參加：`, button: "打開活動" },
+  /** 私訊裡的自動訊息 */
+  chat: {
+    automatic: "你好，這裡先由 AI 自動回覆。想找真人的話，傳「真人」就可以。",
+    handoff: "已經通知真人來回覆你，請稍候。",
+  },
   loading: "載入中…",
   needScript: "這個頁面需要開啟 JavaScript 才能領取。",
   submit: "寄給我",
@@ -154,6 +159,10 @@ const en: FanText = {
     `You came here from a ${platform} message, so ${organizer} will keep this together with your ${platform} account${account ? ` (${account})` : ""}.`,
   notMe: "This isn’t my account",
   dm: { body: (title) => `Thanks for your comment! Here is “${title}”:`, button: "Open" },
+  chat: {
+    automatic: "Hi! An AI assistant answers here first. Send “human” anytime to reach a real person.",
+    handoff: "We’ve let our team know. Someone will reply to you soon.",
+  },
   loading: "Loading…",
   needScript: "Please turn on JavaScript to claim this.",
   submit: "Send it to me",

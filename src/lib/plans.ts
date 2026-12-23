@@ -28,9 +28,9 @@ export const PLANS: Record<PlanId, Plan> = {
     channels: 1,
     activeCampaigns: 1,
     monthlyTriggers: 100,
-    monthlyAiReplies: 0,
+    monthlyAiReplies: 50,
     monthlyEmails: 1000,
-    highlights: ["每個平台 1 個帳號", "1 個啟用中的活動", "每月 100 次留言觸發"],
+    highlights: ["每個平台 1 個帳號", "1 個啟用中的活動", "每月 100 次留言觸發", "每月 50 則 AI 回覆與草稿"],
   },
   starter: {
     id: "starter",

@@ -206,9 +206,12 @@ describe("寄電子報", () => {
   });
 
   it("全平台一天的電子報有上限，留額度給驗證信；隔天自動接著寄", async () => {
-    vi.stubEnv("NEWSLETTER_DAILY_LIMIT", "2");
+    const { count } = await admin.from("broadcast_recipients").select("contact_point_id, broadcasts!inner (kind)", { count: "exact" }).eq("broadcasts.kind", "email").gte("first_tried_at", `${new Date().toISOString().slice(0, 10)}T00:00:00Z`).limit(1);
+    // 資料庫裡今天已經寄過的也算，所以從那裡往上加
+    vi.stubEnv("NEWSLETTER_DAILY_LIMIT", String(count! + 2));
     await fans(3);
-    const id = await send({ expected: 3 });
+    const id = randomUUID();
+    await admin.rpc("create_broadcast", { p_id: id, p_workspace: a.workspaceId, p_user: a.userId, p_kind: "email", p_channel: null, p_tag: null, p_subject: "x", p_body: "x", p_button: null, p_expected: 3, p_batch: 2 } as never);
     await sendBroadcasts(admin);
     expect(calls.map((c) => c.mails.length)).toEqual([2]);
     expect(await load(id)).toMatchObject({ status: "sending", sent: 2, error: expect.stringContaining("明天") });
@@ -441,6 +444,8 @@ describe("退信與檢舉", () => {
     await fan([], address(), b.workspaceId);
     await send();
     mocks.ctx = a.ctx;
+    // 恢復時間用本機時鐘寫、電子報建立時間用資料庫時鐘，可能差幾十毫秒：舊的往前移，前後才分得清楚
+    await admin.from("broadcasts").update({ created_at: new Date(Date.now() - 3600_000).toISOString() }).eq("workspace_id", a.workspaceId);
     await admin.from("email_pauses").update({ released_at: new Date().toISOString() }).eq("workspace_id", a.workspaceId);
     const again = await send();
     await event("email.bounced", list[5].email, from(again, list[5]));

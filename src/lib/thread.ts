@@ -11,6 +11,8 @@ export type ThreadMessage = {
   body: string;
   /** user｜campaign｜flow｜ai｜agent｜system */
   source: string;
+  /** AI 擬的、真人確認過才送出 */
+  approved: boolean;
   /** received｜held｜queued｜sending｜sent｜simulated｜failed */
   status: string;
   error: string | null;
@@ -46,6 +48,7 @@ export function toThreadMessage(row: MessageRow): ThreadMessage {
     kind: row.kind,
     body: row.body,
     source: row.source,
+    approved: payload.approved === true,
     status: row.status,
     error: row.error,
     buttons: Array.isArray(payload.buttons) ? (payload.buttons as ThreadButton[]) : [],
@@ -55,11 +58,15 @@ export function toThreadMessage(row: MessageRow): ThreadMessage {
   };
 }
 
-export const SOURCE_LABEL: Record<string, string> = {
-  campaign: "留言回覆",
-  flow: "私訊流程",
-  ai: "AI 回覆",
-  agent: "真人客服",
-  system: "系統通知",
+const SOURCE_LABEL: Record<string, string> = {
+  campaign: "自動留言回覆",
+  flow: "自動私訊流程",
+  ai: "AI 自動回覆",
+  agent: "真人回覆",
+  system: "自動通知",
   broadcast: "發消息",
 };
+
+/** 每則送出的訊息是 AI、自動流程還是真人 */
+export const sourceLabel = (message: Pick<ThreadMessage, "source" | "approved">): string | undefined =>
+  message.source === "ai" && message.approved ? "AI 擬稿，真人確認" : SOURCE_LABEL[message.source];

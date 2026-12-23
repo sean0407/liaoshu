@@ -6,6 +6,7 @@ import { encodePayload } from "@/lib/flow/types";
 import { parseWebhook } from "@/lib/meta/webhook";
 import { monthKey } from "@/lib/plans";
 import { consumeUsage, getMonthlyUsage, releaseUsage } from "@/lib/usage";
+import { fanText } from "@/i18n/fan";
 import { encryptSecret } from "@/lib/crypto";
 import { deliverQueued, deliverStale } from "@/lib/engine/deliver";
 import { completeDeletion, requestDeletion } from "@/lib/meta/deletion";
@@ -66,6 +67,9 @@ async function outbound(contactExternalId: string, channelId: string) {
     .order("created_at", { ascending: true });
   return { contact: contact!, messages: messages ?? [] };
 }
+
+/** AI 有把握、可以直接送出的回覆 */
+const says = (text: string) => ({ text, handoff: false, topic: "general" as const, complete: true, sources: [], demo: true });
 
 let a: Tenant;
 let b: Tenant;
@@ -192,20 +196,20 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
     const channel = await createChannel(a.workspaceId, "instagram");
     await admin
       .from("channels")
-      .update({ ai_enabled: true, ai_knowledge: "營業時間 10-18", ai_handoff_keywords: ["真人"] })
+      .update({ ai_enabled: true, ai_auto: true, ai_knowledge: "營業時間 10-18", ai_handoff_keywords: ["真人"] })
       .eq("id", channel.id);
     const user = { id: "u_ai", username: "ai_user" };
     const seen: string[] = [];
     const deps = {
       ai: async (input: { history: { role: string; text: string }[] }) => {
         seen.push(input.history.at(-1)!.text);
-        return { text: "我們 10 點到 18 點營業", handoff: false };
+        return says("我們 10 點到 18 點營業");
       },
     };
 
     await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, user, { text: "請問幾點開" })), deps);
     let state = await outbound(user.id, channel.id);
-    expect(state.messages.map((m) => [m.source, m.body])).toEqual([["ai", "我們 10 點到 18 點營業"]]);
+    expect(state.messages.map((m) => [m.source, m.body])).toEqual([["system", fanText("zh-TW").chat.automatic], ["ai", "我們 10 點到 18 點營業"]]);
     expect(seen).toEqual(["請問幾點開"]);
 
     await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, user, { text: "我要找真人" })), deps);
@@ -220,9 +224,9 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
 
   it("AI 沒有產生回覆時退回額度；用量紀錄只有伺服器讀得到，刪除帳號後保留", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
-    await admin.from("channels").update({ ai_enabled: true }).eq("id", channel.id);
+    await admin.from("channels").update({ ai_enabled: true, ai_auto: true, ai_knowledge: "營業時間 10:00 到 18:00" }).eq("id", channel.id);
     const fake = await startFakeClaude({
-      answer: (_, count) => ({ json: [{ reply: "我們 10 點開", handoff: false }, { reply: "", handoff: false }, { reply: "幫你轉真人", handoff: true }][count - 1], usage: { cache_creation_input_tokens: 900 } }),
+      answer: (_, count) => ({ json: { topic: "general", sources: ["營業時間 10:00"], complete: true, ...[{ reply: "我們 10 點開", wants_human: false }, { reply: "", wants_human: false }, { reply: "", wants_human: true }][count - 1] }, usage: { cache_creation_input_tokens: 900 } }),
     });
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
     vi.stubEnv("AI_BASE_URL", fake.url);
@@ -237,13 +241,13 @@ describe("留言回覆（Instagram 模擬帳號）", () => {
       await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u2, { text: "退款" })));
       // 三次呼叫只有兩次有回覆，只扣兩則
       expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
-      expect((await outbound(u1.id, channel.id)).messages.map((m) => m.body)).toEqual(["我們 10 點開"]);
+      expect((await outbound(u1.id, channel.id)).messages.map((m) => m.body)).toEqual([fanText("zh-TW").chat.automatic, "我們 10 點開"]);
 
       // 全平台的 AI 額度用完：模擬帳號改用示範文字，不扣額度
       vi.stubEnv("AI_MONTHLY_LIMIT_USD", "0.000001");
       const u3 = { id: `u_log_${randomUUID().slice(0, 6)}`, username: "l3" };
       await ingestAndProcess(admin, parseWebhook(simulateMessage(channel, u3, { text: "幾點開" })));
-      expect((await outbound(u3.id, channel.id)).messages[0].body).toContain("AI 回覆示範");
+      expect((await outbound(u3.id, channel.id)).messages[1].body).toContain("AI 回覆示範");
       expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 2);
       expect(fake.requests).toHaveLength(3);
     } finally {
@@ -476,12 +480,12 @@ describe("用量計數", () => {
 
   it("模擬帳號的 AI 試用則數用完後改回示範文字，清除對話紀錄也不會重新計算", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
-    await admin.from("channels").update({ ai_enabled: true }).eq("id", channel.id);
+    await admin.from("channels").update({ ai_enabled: true, ai_auto: true }).eq("id", channel.id);
     const fresh = { ...channel, ai_enabled: true };
     let calls = 0;
     const ai = async () => {
       calls += 1;
-      return { text: "AI 的回答", handoff: false };
+      return says("AI 的回答");
     };
 
     const before = (await getMonthlyUsage(admin, a.workspaceId)).aiSimulated;
@@ -597,13 +601,13 @@ describe("私訊的 24 小時時限、轉真人與重試", () => {
 
   it("超過 24 小時才處理的私訊不回覆，也不會把最後傳訊時間往回改", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
-    await admin.from("channels").update({ ai_enabled: true }).eq("id", channel.id);
+    await admin.from("channels").update({ ai_enabled: true, ai_auto: true }).eq("id", channel.id);
     const fresh = { ...channel, ai_enabled: true };
     const user = { id: "u_late", username: "late" };
     let calls = 0;
     const ai = async () => {
       calls += 1;
-      return { text: "回覆", handoff: false };
+      return says("回覆");
     };
 
     await ingestAndProcess(admin, parseWebhook(simulateMessage(fresh, user, { text: "現在的問題" })), { ai });
@@ -615,7 +619,7 @@ describe("私訊的 24 小時時限、轉真人與重試", () => {
     expect(late[0]).toMatchObject({ status: "ignored", reason: "這則訊息超過 24 小時才收到，沒有自動回覆" });
     expect(calls).toBe(1);
     const { contact: after, messages } = await outbound(user.id, channel.id);
-    expect(messages).toHaveLength(1);
+    expect(messages).toHaveLength(2);
     expect(after.last_inbound_at).toBe(before.last_inbound_at);
   });
 
@@ -642,22 +646,22 @@ describe("私訊的 24 小時時限、轉真人與重試", () => {
 
     // AI 判斷要轉真人時，順便結束進行中的流程
     const ch2 = await createChannel(a.workspaceId, "instagram");
-    await admin.from("channels").update({ ai_enabled: true }).eq("id", ch2.id);
+    await admin.from("channels").update({ ai_enabled: true, ai_auto: true }).eq("id", ch2.id);
     const u2 = { id: "u_handoff2", username: "h2" };
     await ingestAndProcess(admin, parseWebhook(simulateMessage(ch2, u2, { text: "退貨" })), {
-      ai: async () => ({ text: "幫你轉真人", handoff: true }),
+      ai: async () => ({ ...says("幫你轉真人"), handoff: true }),
     });
     expect((await outbound(u2.id, ch2.id)).contact).toMatchObject({ needs_human: true, flow_state: null });
   });
 
   it("私訊事件重新處理時不會重複回覆，AI 只呼叫一次、用量只算一次", async () => {
     const channel = await createChannel(a.workspaceId, "instagram");
-    await admin.from("channels").update({ ai_enabled: true }).eq("id", channel.id);
+    await admin.from("channels").update({ ai_enabled: true, ai_auto: true }).eq("id", channel.id);
     const fresh = { ...channel, ai_enabled: true };
     let calls = 0;
     const ai = async () => {
       calls += 1;
-      return { text: "AI 回答", handoff: false };
+      return says("AI 回答");
     };
     const before = (await getMonthlyUsage(admin, a.workspaceId)).aiSimulated;
     const dmEvents = parseWebhook(simulateMessage(fresh, { id: "u_dmretry", username: "r" }, { text: "問題" }));
@@ -669,7 +673,7 @@ describe("私訊的 24 小時時限、轉真人與重試", () => {
     const again = await processEvent(admin, eventId, { ai });
     expect(again).toMatchObject({ status: "processed", reason: "這則訊息已經回覆過" });
     expect(calls).toBe(1);
-    expect((await outbound("u_dmretry", channel.id)).messages).toHaveLength(1);
+    expect((await outbound("u_dmretry", channel.id)).messages).toHaveLength(2);
     expect((await getMonthlyUsage(admin, a.workspaceId)).aiSimulated).toBe(before + 1);
   });
 

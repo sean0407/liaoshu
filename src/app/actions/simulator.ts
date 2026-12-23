@@ -13,7 +13,7 @@ import { MESSAGE_COLUMNS, toThreadMessage, type ThreadMessage } from "@/lib/thre
 // 走的是和正式環境同一套處理流程，只是最後不會真的打 Meta API。
 
 export type SimThread = {
-  contact: { id: string; isFollower: boolean | null; needsHuman: boolean; tags: string[]; email: string | null; phone: string | null } | null;
+  contact: { id: string; isFollower: boolean | null; needsHuman: boolean; draft: string | null; tags: string[]; email: string | null; phone: string | null } | null;
   messages: ThreadMessage[];
   note: string | null;
 };
@@ -38,7 +38,7 @@ async function loadThread(channelId: string, userId: string, note: string | null
   const ctx = await requireContext();
   const { data: contact } = await ctx.db
     .from("contacts")
-    .select("id, is_follower, needs_human, tags, email, phone")
+    .select("id, is_follower, needs_human, tags, email, phone, ai_drafts (body)")
     .eq("channel_id", channelId)
     .eq("external_user_id", userId)
     .maybeSingle();
@@ -57,6 +57,7 @@ async function loadThread(channelId: string, userId: string, note: string | null
       id: contact.id,
       isFollower: contact.is_follower,
       needsHuman: contact.needs_human,
+      draft: contact.ai_drafts?.body ?? null,
       tags: contact.tags,
       email: contact.email,
       phone: contact.phone,

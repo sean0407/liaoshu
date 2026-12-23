@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { t } from "@/i18n/app";
 
 const ITEMS = [
@@ -21,8 +21,14 @@ const ITEMS = [
 ];
 
 function NavList({ pathname }: { pathname: string }) {
+  const nav = useRef<HTMLElement>(null);
+  // 手機的選單是橫向捲動的，讓目前這一頁停在中間看得到的位置
+  useEffect(() => {
+    const active = nav.current?.querySelector<HTMLElement>("[aria-current]");
+    if (nav.current && active) nav.current.scrollLeft = active.offsetLeft - nav.current.offsetLeft - (nav.current.clientWidth - active.offsetWidth) / 2;
+  }, [pathname]);
   return (
-    <nav aria-label="主選單" className="flex gap-1 overflow-x-auto px-3 pb-2 md:flex-col md:overflow-visible md:pb-0">
+    <nav ref={nav} aria-label="主選單" className="flex gap-1 overflow-x-auto px-3 pb-2 md:flex-col md:overflow-visible md:pb-0">
       {ITEMS.map((item) => {
         const active = item.href === "/app" ? pathname === "/app" : pathname.startsWith(item.href);
         return (

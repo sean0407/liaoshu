@@ -2,24 +2,27 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { t } from "@/i18n/app";
-import { setNeedsHumanAction } from "@/app/actions/contacts";
+import { markHandledAction, setNeedsHumanAction } from "@/app/actions/contacts";
 import { ActionButton } from "@/components/form-bits";
-import { InboxReplyForm } from "@/components/inbox-reply-form";
+import { ContactEditForm } from "@/components/contact-edit-form";
+import { AiSwitch } from "@/components/ai-switch";
+import { InboxReplyForm, type Draft } from "@/components/inbox-reply-form";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { Thread } from "@/components/thread";
 import { requireContext } from "@/lib/auth";
 import { contactName, isUuid, readParam } from "@/lib/contact-list";
+import { pushPublicKey } from "@/lib/push";
 import { MESSAGE_COLUMNS, toThreadMessage } from "@/lib/thread";
 
-export const metadata: Metadata = { title: "收件匣" };
+export const metadata: Metadata = { title: t.inbox.title };
 
 const LIST_LIMIT = 50;
 const MESSAGE_LIMIT = 200;
 const WINDOW_MS = 24 * 3600 * 1000;
 
-function inboxHref({ human, c }: { human?: boolean; c?: string | null }): string {
+function inboxHref({ all, c }: { all?: boolean; c?: string | null }): string {
   const params = new URLSearchParams();
-  if (human) params.set("filter", "human");
+  if (all) params.set("filter", "all");
   if (c) params.set("c", c);
   const query = params.toString();
   return query ? `/app/inbox?${query}` : "/app/inbox";
@@ -59,32 +62,38 @@ const tabClass = (active: boolean) =>
 async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const db = ctx.db;
-  const human = readParam(params.filter) === "human";
+  const all = readParam(params.filter) === "all";
   const requested = readParam(params.c);
   const selectedId = isUuid(requested) ? requested : null;
 
   let listQuery = db
     .from("contacts")
-    .select("id, external_user_id, username, display_name, needs_human, last_inbound_at, channels (name, platform, mode)")
-    .not("last_inbound_at", "is", null);
-  if (human) listQuery = listQuery.eq("needs_human", true);
+    .select("id, external_user_id, username, display_name, needs_human, last_inbound_at, waiting_since, waiting_reason, channels (name, platform, mode)");
+  // 等最久的排最前面：Meta 的帳號超過 24 小時就不能回了。
+  listQuery = all
+    ? listQuery.not("last_inbound_at", "is", null).order("last_inbound_at", { ascending: false })
+    : listQuery.not("waiting_since", "is", null).order("waiting_since", { ascending: true });
 
-  const [list, humanCount, selected, messageRows] = await Promise.all([
+  const [list, waitingCount, anyChat, selected, messageRows, aiChannels, paused] = await Promise.all([
     listQuery
-      .order("last_inbound_at", { ascending: false })
       .order("id", { ascending: true })
       .limit(LIST_LIMIT)
       .then((r) => r.data ?? []),
     db
       .from("contacts")
       .select("id", { count: "exact", head: true })
-      .eq("needs_human", true)
-      .not("last_inbound_at", "is", null)
+      .not("waiting_since", "is", null)
       .then((r) => r.count ?? 0),
+    db
+      .from("contacts")
+      .select("id")
+      .not("last_inbound_at", "is", null)
+      .limit(1)
+      .then((r) => (r.data ?? []).length > 0),
     selectedId
       ? db
           .from("contacts")
-          .select("id, external_user_id, username, display_name, needs_human, is_follower, last_inbound_at, channels (name, platform, mode)")
+          .select("id, external_user_id, username, display_name, needs_human, is_follower, last_inbound_at, waiting_since, created_at, email, phone, tags, ai_drafts (id, body, question, reason, topic), channels (name, platform, mode)")
           .eq("id", selectedId)
           .maybeSingle()
           .then((r) => r.data)
@@ -100,11 +109,25 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
           .limit(MESSAGE_LIMIT)
           .then((r) => r.data ?? [])
       : [],
+    db.from("channels").select("id", { count: "exact", head: true }).eq("ai_enabled", true).then((r) => r.count ?? 0),
+    db.from("workspaces").select("ai_paused").eq("id", ctx.workspace.id).single().then((r) => r.data?.ai_paused ?? false),
   ]);
 
-  const header = <PageHeader title="收件匣" description="顧客傳來的私訊都在這裡。自動回覆處理不了的對話，可以改由真人回覆。" />;
+  const header = (
+    <PageHeader
+      title={t.inbox.title}
+      description={t.inbox.description}
+      actions={
+        pushPublicKey() ? (
+          <Link href="/app/settings#notifications" className="btn btn-sm">
+            {t.inbox.phone}
+          </Link>
+        ) : null
+      }
+    />
+  );
 
-  if (list.length === 0 && !human && !requested) {
+  if (!anyChat && !requested) {
     return (
       <>
         {header}
@@ -128,24 +151,34 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
 
   return (
     <>
-      {header}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[18rem_minmax(0,1fr)] md:items-start">
+      {/* 手機看對話時，畫面留給對話 */}
+      <div className={requested ? "hidden md:block" : ""}>
+        {header}
+        {aiChannels > 0 ? <AiSwitch paused={paused} /> : null}
+      </div>
+      <div data-wide className="grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start xl:grid-cols-[18rem_minmax(0,1fr)_18rem]">
         {/* 手機：選了對話就只顯示對話，沒選就只顯示清單 */}
         <section className={requested ? "hidden md:block" : ""} aria-label="對話清單">
           <nav aria-label="篩選對話" className="mb-3 flex gap-1">
-            <Link href={inboxHref({ c: selectedId })} aria-current={human ? undefined : "page"} className={tabClass(!human)}>
-              全部
+            <Link href={inboxHref({ c: selectedId })} aria-current={all ? undefined : "page"} className={tabClass(!all)}>
+              {t.inbox.waiting}
+              {waitingCount > 0 ? `（${waitingCount}）` : ""}
             </Link>
-            <Link href={inboxHref({ human: true, c: selectedId })} aria-current={human ? "page" : undefined} className={tabClass(human)}>
-              待真人回覆{humanCount > 0 ? `（${humanCount}）` : ""}
+            <Link href={inboxHref({ all: true, c: selectedId })} aria-current={all ? "page" : undefined} className={tabClass(all)}>
+              {t.inbox.all}
             </Link>
           </nav>
 
           <div className="panel overflow-hidden">
             {list.length === 0 ? (
-              <p className="muted px-4 py-8 text-center text-[0.93rem]">
-                {human ? "目前沒有顧客在等真人回覆。" : "還沒有顧客傳私訊進來。"}
-              </p>
+              <div className="px-4 py-8 text-center text-[0.93rem]">
+                <p className="muted">{all ? "還沒有顧客傳私訊進來。" : t.inbox.none}</p>
+                {all ? null : (
+                  <Link href={inboxHref({ all: true })} className="mt-1 inline-block underline underline-offset-2">
+                    {t.inbox.showAll}
+                  </Link>
+                )}
+              </div>
             ) : (
               <ul className="divide-line-soft divide-y">
                 {list.map((contact) => {
@@ -153,14 +186,14 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
                   return (
                     <li key={contact.id}>
                       <Link
-                        href={inboxHref({ human, c: contact.id })}
+                        href={inboxHref({ all, c: contact.id })}
                         aria-current={active ? "true" : undefined}
                         className={`block px-4 py-3 focus-visible:-outline-offset-2 ${active ? "bg-jade-tint" : "hover:bg-line-soft"}`}
                       >
                         <span className="flex items-baseline justify-between gap-3">
                           <span className="min-w-0 truncate font-medium">{contactName(contact)}</span>
                           <span className={`shrink-0 text-[0.8rem] ${active ? "text-ink-soft" : "faint"}`}>
-                            {formatDateTime(contact.last_inbound_at)}
+                            {formatDateTime(all ? contact.last_inbound_at : contact.waiting_since)}
                           </span>
                         </span>
                         <span className="mt-0.5 flex items-center justify-between gap-3 text-[0.82rem]">
@@ -169,7 +202,9 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
                               ? `${contact.channels.name}・${platformLabel(contact.channels.platform)}${contact.channels.mode === "simulated" ? "（模擬）" : ""}`
                               : ""}
                           </span>
-                          {contact.needs_human ? <span className="status status-alert shrink-0 text-[0.8rem]">待真人回覆</span> : null}
+                          {contact.waiting_reason ? (
+                            <span className="status status-alert shrink-0 text-[0.8rem]">{t.inbox.why[contact.waiting_reason as keyof typeof t.inbox.why]}</span>
+                          ) : null}
                         </span>
                       </Link>
                     </li>
@@ -180,7 +215,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
           </div>
           {list.length >= LIST_LIMIT ? (
             <p className="faint mt-2 text-[0.82rem]">
-              只列出最近傳訊的 {LIST_LIMIT} 位顧客。更早的對話請到
+              {all ? `只列出最近傳訊的 ${LIST_LIMIT} 位顧客。` : `只列出等最久的 ${LIST_LIMIT} 位顧客。`}其他對話請到
               <Link href="/app/contacts" className="underline underline-offset-2">
                 {t.contacts.title}
               </Link>
@@ -192,7 +227,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
         <section className={`min-w-0 ${requested ? "" : "hidden md:block"}`} aria-label="對話內容">
           {requested ? (
             <p className="mb-3 text-[0.9rem] md:hidden">
-              <Link href={inboxHref({ human })} className="text-ink-soft underline underline-offset-2 hover:text-ink">
+              <Link href={inboxHref({ all })} className="text-ink-soft underline underline-offset-2 hover:text-ink">
                 回到清單
               </Link>
             </p>
@@ -229,17 +264,20 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
                       </span>
                     ) : null}
                     {selected.needs_human ? (
-                      <span className="status status-alert">待真人回覆，自動回覆已暫停</span>
+                      <span className="status status-alert">自動回覆已停止</span>
                     ) : (
                       <span className="status status-on">自動回覆中</span>
                     )}
                   </p>
                 </div>
-                {selected.needs_human ? (
-                  <ActionButton action={setNeedsHumanAction.bind(null, selected.id, false)}>交還給自動回覆</ActionButton>
-                ) : (
-                  <ActionButton action={setNeedsHumanAction.bind(null, selected.id, true)}>改由真人處理</ActionButton>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {selected.waiting_since ? <ActionButton action={markHandledAction.bind(null, selected.id)}>{t.inbox.handled}</ActionButton> : null}
+                  {selected.needs_human ? (
+                    <ActionButton action={setNeedsHumanAction.bind(null, selected.id, false)}>交還給自動回覆</ActionButton>
+                  ) : (
+                    <ActionButton action={setNeedsHumanAction.bind(null, selected.id, true)}>改由真人處理</ActionButton>
+                  )}
+                </div>
               </div>
 
               {messages.length === 0 ? (
@@ -262,11 +300,23 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
               )}
 
               <div className="border-line-soft border-t px-4 py-3">
-                <InboxReplyForm key={selected.id} contactId={selected.id} rule={reply.rule} blockedReason={reply.blockedReason} />
+                <InboxReplyForm key={selected.id} draft={selected.ai_drafts as Draft | null} contactId={selected.id} rule={reply.rule} blockedReason={reply.blockedReason} />
               </div>
             </div>
           )}
         </section>
+
+        {selected ? (
+          <section className="panel hidden p-4 xl:block" aria-labelledby="inbox-contact-title">
+            <h2 id="inbox-contact-title" className="section-title mb-3">
+              {t.contacts.details}
+            </h2>
+            <ContactEditForm key={selected.id} id={selected.id} tags={selected.tags} email={selected.email} phone={selected.phone} />
+            <Link href={`/app/contacts/${selected.id}`} className="mt-4 inline-block text-[0.9rem] underline underline-offset-2">
+              {t.contacts.more}
+            </Link>
+          </section>
+        ) : null}
       </div>
     </>
   );

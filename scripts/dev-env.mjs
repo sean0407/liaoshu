@@ -6,9 +6,9 @@ import { parseEnv } from "node:util";
 const file = ".env.local";
 const text = existsSync(file) ? readFileSync(file, "utf8") : "";
 const env = parseEnv(text);
+const newJwk = () => generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
 const newKey = () => {
-  const jwk = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
-  return JSON.stringify({ ...jwk, kid: randomBytes(8).toString("hex"), alg: "ES256", use: "sig" });
+  return JSON.stringify({ ...newJwk(), kid: randomBytes(8).toString("hex"), alg: "ES256", use: "sig" });
 };
 const defaults = {
   APP_URL: () => "http://localhost:3000",
@@ -16,6 +16,7 @@ const defaults = {
   AUTH_SIGNING_KEY: newKey,
   TOKEN_ENCRYPTION_KEY: () => randomBytes(32).toString("base64"),
   CRON_SECRET: () => randomBytes(32).toString("hex"),
+  VAPID_PRIVATE_KEY: () => JSON.stringify(newJwk()),
 };
 const added = Object.entries(defaults).filter(([name]) => !env[name]).map(([name, make]) => [name, make()]);
 if (added.length > 0) {

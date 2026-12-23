@@ -51,7 +51,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
         </div>
       </aside>
       <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl px-5 py-7 md:px-8 md:py-9">{children}</div>
+        <div className="mx-auto w-full max-w-5xl has-[[data-wide]]:max-w-[88rem] px-5 py-7 md:px-8 md:py-9">{children}</div>
         <div className="border-line border-t md:hidden">
           <Suspense fallback={null}>
             <WorkspaceBadge />

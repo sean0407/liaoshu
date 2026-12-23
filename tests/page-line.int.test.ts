@@ -100,7 +100,8 @@ describe("用 LINE 領取", () => {
     const user = lineUser();
     await POST(lineRequestTo(channel, [lineFollow(user)]));
     await mocks.later!();
-    await new Promise((r) => setTimeout(r, 5));
+    // 一小時前就是好友。本機和資料庫的時鐘可能差幾十毫秒，不能只靠等幾毫秒分先後
+    await admin.from("people").update({ first_reachable_at: new Date(Date.now() - 3600_000).toISOString() }).eq("id", (await fanOf(user)).id);
     const page = await linePage();
     const got = await say(user, prepared((await start(page)).url));
     expect(got).toContain("拿去用");

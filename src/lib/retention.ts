@@ -16,5 +16,9 @@ export async function purgeExpiredRecords(db: Db, now: Date = new Date()): Promi
   const twoMonthsAgo = new Date(now.getTime());
   twoMonthsAgo.setUTCMonth(twoMonthsAgo.getUTCMonth() - 2);
   await db.from("usage_events").delete().lt("month", monthKey(twoMonthsAgo));
+
+  // 放了一個月沒處理的草稿與「等你回覆」已經不能回了（Meta 只給 24 小時），粉絲的原話不繼續留著。
+  await db.from("ai_drafts").delete().lt("created_at", cutoff);
+  await db.from("contacts").update({ waiting_since: null, waiting_reason: null, waiting_notified_at: null }).lt("waiting_since", cutoff);
   return events?.length ?? 0;
 }

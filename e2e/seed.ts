@@ -44,6 +44,7 @@ export async function seedHeavyWorkspace() {
     await insert("public.platform_admins", { user_id: userId }).catch(() => "");
 
     const channel = await insert("public.channels", { workspace_id: ws, platform: "instagram", mode: "simulated", external_id: `sim_${randomUUID()}`, name: LONG, username: WORD.slice(0, 40).toLowerCase() });
+    await db.query("update public.channels set ai_enabled = true, ai_auto = true, ai_knowledge = $2, ai_persona = $3 where id = $1", [channel, `${LONG}。\n`.repeat(20), LONG]);
     const flows: string[] = [];
     for (const [i, template] of FLOW_TEMPLATES.entries()) flows.push(await insert("public.flows", { workspace_id: ws, name: `${LONG}${i}`, definition: template.definition }));
     const campaigns: string[] = [];
@@ -69,6 +70,12 @@ export async function seedHeavyWorkspace() {
           source: j % 2 ? "ai" : "user", status: j % 2 ? "sent" : "received", created_at: new Date(Date.now() - (30 - j) * 60_000),
         }).catch((err) => { throw new Error(`messages: ${err.message}`); });
       }
+    }
+
+    for (let i = 0; i < 8; i++) await insert("public.ai_answers", { contact_id: contacts[0], workspace_id: ws, channel_id: channel, question: i % 3 ? `${LONG}？` : WORD, answer: i % 2 ? `${LONG}。`.repeat(5) : WORD.repeat(3) });
+    // 等商家確認的 AI 草稿：每一種原因各一則
+    for (const [i, [reason, topic]] of ([["sensitive", "partnership"], ["mode", null], ["unsure", null], ["busy", null]] as const).entries()) {
+      await insert("public.ai_drafts", { contact_id: contacts[i + 1], workspace_id: ws, channel_id: channel, reply_to: `m${i}`, question: LONG, asked_at: new Date(), body: i % 2 ? WORD.repeat(4) : `${LONG}。`.repeat(10), reason, topic });
     }
 
     const pages: Record<string, { id: string; slug: string }> = {};
@@ -123,6 +130,7 @@ export async function seedHeavyWorkspace() {
         await insert("public.messages", { ...comment, direction: "out", kind, body: LONG, source: "campaign", status, error, payload: { comment_id: `log_${ws}_${i}` } });
       }
     }
+    await db.query("update public.contacts set waiting_since = last_inbound_at, waiting_reason = case when needs_human then 'human' when exists (select 1 from public.ai_drafts d where d.contact_id = contacts.id) then 'draft' else 'message' end where id = any($1)", [contacts.slice(0, 20)]);
     await db.query("update public.contacts set person_id = (select id from public.people where workspace_id = $1 order by first_reachable_at desc limit 1) where id = any($2)", [ws, contacts.slice(0, 3)]);
     // LINE 官方帳號：還差一步的、已經連好的，以及從 LINE 來的粉絲
     const line = await insert("public.channels", {

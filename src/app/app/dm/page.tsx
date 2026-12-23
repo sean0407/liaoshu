@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { deleteDmRuleAction, setDmRuleStatusAction } from "@/app/actions/dm";
+import { deleteAnswerAction } from "@/app/actions/channels";
+import { AiSwitch } from "@/components/ai-switch";
+import { t } from "@/i18n/app";
 import { AiSettingsForm, DmRuleForm } from "@/components/dm-forms";
 import { ActionButton } from "@/components/form-bits";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
@@ -23,7 +26,7 @@ function HandlingOrder() {
         <li>顧客點了按鈕或快速回覆：接續那個流程的下一步。</li>
         <li>顧客正在某個流程中（例如剛被問 Email）：把這則私訊交給流程。</li>
         <li>私訊符合關鍵字規則：執行規則指定的流程。</li>
-        <li>都不符合，而且這個帳號已開啟 AI：由 AI 回覆。</li>
+        <li>都不符合，而且這個帳號有用 AI：AI 擬草稿，或在有把握時自動回。</li>
       </ol>
       <p className="muted mt-2">顧客已標記「待真人回覆」時，AI 不會插話，等你到收件匣回覆。</p>
     </section>
@@ -53,14 +56,48 @@ function AiUsage({ used, limit, planName }: { used: number; limit: number; planN
   );
 }
 
+const SHOWN_ANSWERS = 5;
+
+function LearnedAnswers({ answers }: { answers: { id: string; question: string; answer: string }[] }) {
+  if (answers.length === 0) return null;
+  const list = (items: typeof answers) => (
+    <ul className="divide-line-soft divide-y">
+      {items.map((item) => (
+        <li key={item.id} className="flex items-start justify-between gap-4 py-3">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <p className="muted text-[0.86rem]">{item.question}</p>
+            <p className="whitespace-pre-line">{item.answer}</p>
+          </div>
+          <ActionButton action={deleteAnswerAction.bind(null, item.id)} confirm={t.ai.learnedConfirm}>
+            {t.ai.learnedDelete}
+          </ActionButton>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div className="mt-6">
+      <h4 className="font-medium">{t.ai.learnedTitle}</h4>
+      <p className="hint">{t.ai.learnedHint}</p>
+      {list(answers.slice(0, SHOWN_ANSWERS))}
+      {answers.length > SHOWN_ANSWERS ? (
+        <details>
+          <summary className="cursor-pointer text-[0.9rem] text-jade-deep">{t.ai.learnedMore(answers.length - SHOWN_ANSWERS)}</summary>
+          {list(answers.slice(SHOWN_ANSWERS))}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 async function Content() {
   const ctx = await requireContext();
   const db = ctx.db;
 
-  const [channelsResult, flowsResult, rulesResult, usage] = await Promise.all([
+  const [channelsResult, flowsResult, rulesResult, usage, answersResult, pausedResult] = await Promise.all([
     db
       .from("channels")
-      .select("id, name, username, platform, mode, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords")
+      .select("id, name, username, platform, mode, ai_enabled, ai_auto, ai_persona, ai_knowledge, ai_handoff_keywords")
       .order("created_at", { ascending: true }),
     db.from("flows").select("id, name").order("created_at", { ascending: true }),
     db
@@ -68,16 +105,20 @@ async function Content() {
       .select("id, name, status, match_mode, keywords, channels (name, platform, mode), flows (id, name)")
       .order("created_at", { ascending: true }),
     getMonthlyUsage(db, ctx.workspace.id),
+    db.from("ai_answers").select("id, channel_id, question, answer").order("created_at", { ascending: false }),
+    db.from("workspaces").select("ai_paused").eq("id", ctx.workspace.id).single(),
   ]);
   const channels = channelsResult.data ?? [];
   const flows = flowsResult.data ?? [];
   const rules = rulesResult.data ?? [];
+  const answers = answersResult.data ?? [];
+  const paused = pausedResult.data?.ai_paused ?? false;
   const aiUsed = usage.aiLive;
   const aiLimit = ctx.plan.monthlyAiReplies;
   const header = <PageHeader title="私訊規則與 AI" description="設定顧客傳私訊進來時，哪些訊息要執行流程，哪些交給 AI 回覆。" />;
 
   // 任何一項沒載到就不顯示表單，避免把「讀取失敗」誤當成「還沒有資料」。
-  if (channelsResult.error || flowsResult.error || rulesResult.error) {
+  if (channelsResult.error || flowsResult.error || rulesResult.error || answersResult.error || pausedResult.error) {
     return (
       <>
         {header}
@@ -206,22 +247,15 @@ async function Content() {
 
           <section aria-labelledby="dm-ai-title">
             <h2 id="dm-ai-title" className="section-title">
-              AI 自動回覆
+              AI 回覆
             </h2>
             <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">
-              AI 只根據你填的「商家知識」回答。知識裡沒寫的事（例如價格、庫存、某一筆訂單的狀況）不會自己編，會請顧客稍候，並把這位顧客標記為「待真人回覆」，由你到收件匣接手。
+              AI 只根據你填的商家資料回答，資料裡沒寫的事不會自己編。答不了的先擬成草稿，放在收件匣等你確認。粉絲說要找真人時，AI 會停止回覆並通知你。
             </p>
 
             <AiUsage used={aiUsed} limit={aiLimit} planName={ctx.plan.name} />
 
-            {aiLimit === 0 ? (
-              <p className="notice notice-warn mb-4">
-                {ctx.plan.name}沒有 AI 回覆額度。真實帳號要升級方案才能用 AI 回覆；模擬帳號每月有試用則數，可以先開啟試試。
-                <Link href="/app/settings" className="ml-1 font-medium underline underline-offset-2">
-                  查看方案
-                </Link>
-              </p>
-            ) : aiUsed >= aiLimit ? (
+            {aiUsed >= aiLimit ? (
               <p className="notice notice-warn mb-4">
                 這個月的 AI 回覆額度用完了。真實帳號的 AI 會先停止回覆，下個月 1 日恢復；想現在繼續用，請升級方案。
                 <Link href="/app/settings" className="ml-1 font-medium underline underline-offset-2">
@@ -236,23 +270,27 @@ async function Content() {
               </p>
             ) : null}
 
+            {channels.some((channel) => channel.ai_enabled) ? <AiSwitch paused={paused} /> : null}
+
             <div className="panel">
               {channels.map((channel, index) => (
                 <div key={channel.id} className={`p-5 ${index > 0 ? "border-line-soft border-t" : ""}`}>
                   <h3 className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <ChannelName channel={channel} />
-                    {channel.ai_enabled ? <span className="status status-on">AI 已開啟</span> : <span className="status">AI 未開啟</span>}
+                    {channel.ai_enabled ? <span className="status status-on">{t.ai.modes[channel.ai_auto ? "auto" : "draft"][0]}</span> : <span className="status">{t.ai.modes.off[0]}</span>}
                   </h3>
                   <AiSettingsForm
                     channel={{
                       id: channel.id,
                       name: channel.name,
                       ai_enabled: channel.ai_enabled,
+                      ai_auto: channel.ai_auto,
                       ai_persona: channel.ai_persona,
                       ai_knowledge: channel.ai_knowledge,
                       ai_handoff_keywords: channel.ai_handoff_keywords,
                     }}
                   />
+                  <LearnedAnswers answers={answers.filter((a) => a.channel_id === channel.id)} />
                 </div>
               ))}
             </div>

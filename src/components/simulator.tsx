@@ -213,6 +213,17 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
           )}
         </div>
 
+        {contact?.draft ? (
+          <div className="notice mx-4 mb-3 [overflow-wrap:anywhere]" role="status">
+            <p className="font-medium">AI 擬好草稿，等你確認</p>
+            <p className="mt-1 whitespace-pre-line">{contact.draft}</p>
+            <p className="mt-1">
+              <Link href={`/app/inbox?c=${contact.id}`} className="font-medium underline underline-offset-2">
+                到收件匣確認
+              </Link>
+            </p>
+          </div>
+        ) : null}
         {thread.note ? (
           <p role="status" className="notice notice-warn mx-4 mb-3">
             {thread.note}

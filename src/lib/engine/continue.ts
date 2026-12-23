@@ -2,6 +2,7 @@ import "server-only";
 import { sendBroadcasts } from "../broadcast/send";
 import { workerEnv } from "../cloudflare";
 import type { Db } from "../db/client";
+import { notifyWaiting } from "../notify";
 import { leftUnfinished, subrequestLimit, withSubrequests } from "../subrequests";
 import { processEvents } from "./process";
 
@@ -30,8 +31,12 @@ async function runNow(run: () => Promise<unknown>, part: "fresh" | "broadcasts")
   }
 }
 
-/** 處理 Webhook 剛收到的事件，粉絲不必等到下一次排程才收到回覆。 */
-export const processNow = (db: Db, ids: string[]) => runNow(() => processEvents(db, ids), "fresh");
+/** 處理 Webhook 剛收到的事件，粉絲不必等到下一次排程才收到回覆；自動回覆處理不了的，馬上通知商家。 */
+export const processNow = (db: Db, ids: string[]) =>
+  runNow(async () => {
+    await processEvents(db, ids);
+    await notifyWaiting(db);
+  }, "fresh");
 
 /** 商家剛按下送出的群發消息 */
 export const broadcastNow = (db: Db) => runNow(() => sendBroadcasts(db), "broadcasts");

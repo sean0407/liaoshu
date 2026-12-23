@@ -36,7 +36,7 @@ async function Content() {
   const db = ctx.db;
   const count = (query: PromiseLike<{ count: number | null }>) => query.then((r) => r.count ?? 0);
 
-  const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, needsHuman, recent, fans, pages] = await Promise.all([
+  const [channels, flows, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages] = await Promise.all([
     count(db.from("channels").select("id", { count: "exact", head: true })),
     count(db.from("flows").select("id", { count: "exact", head: true })),
     count(db.from("campaigns").select("id", { count: "exact", head: true }).eq("status", "active")),
@@ -61,7 +61,7 @@ async function Content() {
     // 方案額度只計真實帳號，模擬帳號的測試不算。
     getMonthlyUsage(db, ctx.workspace.id),
     count(db.from("contacts").select("id", { count: "exact", head: true }).gte("created_at", since)),
-    count(db.from("contacts").select("id", { count: "exact", head: true }).eq("needs_human", true)),
+    count(db.from("contacts").select("id", { count: "exact", head: true }).not("waiting_since", "is", null)),
     db
       .from("campaign_hits")
       .select("id, created_at, campaigns (id, name), contacts (username, display_name)")
@@ -117,9 +117,9 @@ async function Content() {
         <FanHarvest summary={fans.data as FanSummary} />
       )}
 
-      {needsHuman > 0 ? (
-        <Link href="/app/inbox?filter=human" className="notice notice-warn mb-6 block">
-          有 <strong>{needsHuman}</strong> 位顧客在等真人客服回覆，點這裡到收件匣處理。
+      {waiting > 0 ? (
+        <Link href="/app/inbox" className="notice notice-warn mb-6 block">
+          {t.inbox.home(waiting)}
         </Link>
       ) : null}
 

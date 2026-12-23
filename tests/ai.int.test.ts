@@ -37,7 +37,7 @@ let fake: Awaited<ReturnType<typeof startFakeClaude>>;
 let answer: ((body: FakeBody, count: number) => FakeAnswer | Promise<FakeAnswer>) | null = null;
 const normal = (body: FakeBody): FakeAnswer => {
   const fields = body.output_config?.format?.schema?.properties ?? {};
-  return { json: fields.questions ? PAGE : fields.text ? { text: "改好的字" } : { reply: "好", handoff: false } };
+  return { json: fields.questions ? PAGE : fields.text ? { text: "改好的字" } : { topic: "general", sources: [], complete: false, wants_human: false, reply: "好" } };
 };
 
 /** 其他測試檔也會同時用到 AI 費用表，所以這裡用自己的月份 */
@@ -183,13 +183,14 @@ describe("AI 費用總閘", () => {
 describe("AI 回覆私訊", () => {
   const input = { channelName: "測試店", persona: "", knowledge: "營業時間 10-18", history: [{ role: "user" as const, text: "幾點開" }] };
   it("預設用 Haiku，可以換模型；截斷、空白與不合格式的輸出都當成沒有結果", async () => {
-    answer = () => ({ json: { reply: " 10 點開 ", handoff: false } });
-    expect(await generateAiReply(caller(), input)).toEqual({ ok: true, value: { text: "10 點開", handoff: false } });
+    const good = { topic: "general", sources: ["營業時間 10-18"], complete: true, wants_human: false, reply: " 10 點開 " };
+    answer = () => ({ json: good });
+    expect(await generateAiReply(caller(), input)).toEqual({ ok: true, value: { text: "10 點開", handoff: false, topic: "general", complete: true, sources: ["營業時間 10-18"] } });
     expect(fake.requests[0].body.model).toBe("claude-haiku-5-5");
     vi.stubEnv("AI_MODEL", "claude-sonnet-5-5");
     await generateAiReply(caller(), input);
     expect(fake.requests[1].body.model).toBe("claude-sonnet-5-5");
-    for (const bad of [{ text: '{"reply": "我們' }, { json: { reply: "  ", handoff: true } }, { json: { reply: "好", handoff: false }, stop_reason: "max_tokens" }]) {
+    for (const bad of [{ text: '{"reply": "我們' }, { json: { ...good, reply: "  " } }, { json: { ...good, topic: "別的" } }, { json: good, stop_reason: "max_tokens" }]) {
       answer = () => bad;
       expect(await generateAiReply(caller(), input)).toEqual({ ok: false, reason: "empty" });
       expect((await logs()).at(-1)).toMatchObject({ outcome: "empty" });

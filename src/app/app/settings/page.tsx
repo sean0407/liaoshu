@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader, PageSkeleton } from "@/components/page";
+import { PushSettings } from "@/components/push-settings";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { PLAN_ORDER, PLANS, type Plan } from "@/lib/plans";
+import { pushPublicKey } from "@/lib/push";
 
 export const metadata: Metadata = { title: "方案與設定" };
 
@@ -20,6 +23,7 @@ const COMPARISON: { label: string; value: (plan: Plan) => string }[] = [
 
 async function Content() {
   const ctx = await requireContext();
+  const pushKey = pushPublicKey();
   const plans = PLAN_ORDER.map((id) => PLANS[id]);
 
   return (
@@ -39,6 +43,16 @@ async function Content() {
           <dd>{ctx.plan.name}</dd>
         </dl>
       </section>
+
+      {pushKey ? (
+        <section id="notifications" className="panel mb-8 scroll-mt-4 p-5" aria-labelledby="push-title">
+          <h2 id="push-title" className="section-title mb-1">
+            {t.push.section}
+          </h2>
+          <p className="muted mb-4 max-w-2xl text-[0.93rem]">{t.push.intro}</p>
+          <PushSettings publicKey={pushKey} />
+        </section>
+      ) : null}
 
       <section aria-labelledby="plans-title">
         <h2 id="plans-title" className="section-title mb-2">

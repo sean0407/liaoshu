@@ -30,6 +30,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"ai_answers": {
+                  Row: {
+                    "answer": string,"channel_id": string,"contact_id": string,"created_at": string,"id": string,"question": string,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answer": string,"channel_id": string,"contact_id": string,"created_at"?: string,"id"?: string,"question": string,"workspace_id": string
+                  }
+                  Update: {
+                    "answer"?: string,"channel_id"?: string,"contact_id"?: string,"created_at"?: string,"id"?: string,"question"?: string,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_answers_channel_id_fkey"
+      columns: ["channel_id"]
+isOneToOne: false
+      referencedRelation: "channels"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ai_answers_contact_id_fkey"
+      columns: ["contact_id"]
+isOneToOne: false
+      referencedRelation: "contacts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ai_answers_workspace_id_fkey"
+      columns: ["workspace_id"]
+isOneToOne: false
+      referencedRelation: "workspaces"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"ai_budget": {
                   Row: {
                     "month": string,"spent_microusd": number,"warned_at": string | null
@@ -43,6 +75,38 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"ai_drafts": {
+                  Row: {
+                    "asked_at": string,"body": string,"channel_id": string,"contact_id": string,"created_at": string,"id": string,"question": string,"reason": string,"reply_to": string,"topic": string | null,"workspace_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asked_at": string,"body": string,"channel_id": string,"contact_id": string,"created_at"?: string,"id"?: string,"question": string,"reason": string,"reply_to": string,"topic"?: string | null,"workspace_id": string
+                  }
+                  Update: {
+                    "asked_at"?: string,"body"?: string,"channel_id"?: string,"contact_id"?: string,"created_at"?: string,"id"?: string,"question"?: string,"reason"?: string,"reply_to"?: string,"topic"?: string | null,"workspace_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_drafts_channel_id_fkey"
+      columns: ["channel_id"]
+isOneToOne: false
+      referencedRelation: "channels"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ai_drafts_contact_id_fkey"
+      columns: ["contact_id"]
+isOneToOne: true
+      referencedRelation: "contacts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ai_drafts_workspace_id_fkey"
+      columns: ["workspace_id"]
+isOneToOne: false
+      referencedRelation: "workspaces"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"ai_usage_log": {
                   Row: {
@@ -234,14 +298,14 @@ isOneToOne: true
                   ]
                 },"channels": {
                   Row: {
-                    "ai_enabled": boolean,"ai_handoff_keywords": (string)[],"ai_knowledge": string,"ai_persona": string,"avatar_url": string | null,"created_at": string,"external_id": string,"id": string,"mode": string,"name": string,"platform": string,"status": string,"status_detail": string | null,"username": string | null,"workspace_id": string
+                    "ai_auto": boolean,"ai_enabled": boolean,"ai_handoff_keywords": (string)[],"ai_knowledge": string,"ai_persona": string,"avatar_url": string | null,"created_at": string,"external_id": string,"id": string,"mode": string,"name": string,"platform": string,"status": string,"status_detail": string | null,"username": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_enabled"?: boolean,"ai_handoff_keywords"?: (string)[],"ai_knowledge"?: string,"ai_persona"?: string,"avatar_url"?: string | null,"created_at"?: string,"external_id": string,"id"?: string,"mode"?: string,"name": string,"platform": string,"status"?: string,"status_detail"?: string | null,"username"?: string | null,"workspace_id": string
+                    "ai_auto"?: boolean,"ai_enabled"?: boolean,"ai_handoff_keywords"?: (string)[],"ai_knowledge"?: string,"ai_persona"?: string,"avatar_url"?: string | null,"created_at"?: string,"external_id": string,"id"?: string,"mode"?: string,"name": string,"platform": string,"status"?: string,"status_detail"?: string | null,"username"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "ai_enabled"?: boolean,"ai_handoff_keywords"?: (string)[],"ai_knowledge"?: string,"ai_persona"?: string,"avatar_url"?: string | null,"created_at"?: string,"external_id"?: string,"id"?: string,"mode"?: string,"name"?: string,"platform"?: string,"status"?: string,"status_detail"?: string | null,"username"?: string | null,"workspace_id"?: string
+                    "ai_auto"?: boolean,"ai_enabled"?: boolean,"ai_handoff_keywords"?: (string)[],"ai_knowledge"?: string,"ai_persona"?: string,"avatar_url"?: string | null,"created_at"?: string,"external_id"?: string,"id"?: string,"mode"?: string,"name"?: string,"platform"?: string,"status"?: string,"status_detail"?: string | null,"username"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -318,14 +382,14 @@ isOneToOne: false
                   ]
                 },"contacts": {
                   Row: {
-                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"friend_changed_at": string | null,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"workspace_id": string
+                    "channel_id": string,"created_at": string,"display_name": string | null,"email": string | null,"external_user_id": string,"fields": NonNullable<Json>,"flow_state": Json | null,"flow_version": number,"friend_changed_at": string | null,"id": string,"is_follower": boolean | null,"last_inbound_at": string | null,"needs_human": boolean,"person_id": string | null,"phone": string | null,"tags": (string)[],"updated_at": string,"username": string | null,"waiting_notified_at": string | null,"waiting_reason": string | null,"waiting_since": string | null,"workspace_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id": string
+                    "channel_id": string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id": string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_since"?: string | null,"workspace_id": string
                   }
                   Update: {
-                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"workspace_id"?: string
+                    "channel_id"?: string,"created_at"?: string,"display_name"?: string | null,"email"?: string | null,"external_user_id"?: string,"fields"?: NonNullable<Json>,"flow_state"?: Json | null,"flow_version"?: number,"friend_changed_at"?: string | null,"id"?: string,"is_follower"?: boolean | null,"last_inbound_at"?: string | null,"needs_human"?: boolean,"person_id"?: string | null,"phone"?: string | null,"tags"?: (string)[],"updated_at"?: string,"username"?: string | null,"waiting_notified_at"?: string | null,"waiting_reason"?: string | null,"waiting_since"?: string | null,"workspace_id"?: string
                   }
                   Relationships: [
                     {
@@ -614,6 +678,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"push_devices": {
+                  Row: {
+                    "auth": string,"created_at": string,"endpoint": string,"id": string,"p256dh": string,"session_hash": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth": string,"created_at"?: string,"endpoint": string,"id"?: string,"p256dh": string,"session_hash": string,"user_id": string
+                  }
+                  Update: {
+                    "auth"?: string,"created_at"?: string,"endpoint"?: string,"id"?: string,"p256dh"?: string,"session_hash"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"rate_limits": {
                   Row: {
                     "count": number,"key": string,"window_start": string
@@ -704,14 +782,14 @@ isOneToOne: false
                   ]
                 },"workspaces": {
                   Row: {
-                    "created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string
+                    "ai_paused": boolean,"created_at": string,"created_by": string,"id": string,"mail_address": string | null,"name": string,"plan": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by": string,"id"?: string,"mail_address"?: string | null,"name": string,"plan"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string
+                    "ai_paused"?: boolean,"created_at"?: string,"created_by"?: string,"id"?: string,"mail_address"?: string | null,"name"?: string,"plan"?: string
                   }
                   Relationships: [
                     
@@ -859,6 +937,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"claim_waiting_notices":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "claim_webhook_event":
 { Args: { "p_id": string }; Returns: {
               "attempts": number,
@@ -954,6 +1035,9 @@ isOneToOne: false
 "line_fan":
 { Args: { "p_at": string,"p_contact": string,"p_friend": boolean }; Returns: undefined
                            },
+"mark_waiting":
+{ Args: { "p_at": string,"p_contact": string,"p_reason": string }; Returns: undefined
+                           },
 "merge_people":
 { Args: { "p_from": string,"p_into": string }; Returns: boolean
                            },
@@ -988,6 +1072,12 @@ isOneToOne: false
               "contact_id": string,"event_id": string,"result": string
             }[]
                            },
+"save_ai_draft":
+{ Args: { "p_asked_at": string,"p_body": string,"p_contact": string,"p_question": string,"p_reason": string,"p_reply_to": string,"p_topic": string }; Returns: undefined
+                           },
+"save_push_device":
+{ Args: { "p_auth": string,"p_endpoint": string,"p_p256dh": string,"p_session": string,"p_user": string }; Returns: undefined
+                           },
 "search_people":
 { Args: { "p_query": string,"p_workspace": string }; Returns: {
               "created_at": string,
@@ -1006,6 +1096,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"send_inbox_reply":
+{ Args: { "p_body": string,"p_contact": string,"p_draft": string,"p_learn_question": string,"p_workspace": string }; Returns: boolean
+                           },
 "settle_broadcast":
 { Args: { "p_broadcast": string }; Returns: undefined
                            },

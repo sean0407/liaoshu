@@ -31,7 +31,9 @@ function defaultAnswer(body) {
   if (said.includes("測試故障")) return { status: 500 };
   if (fields.questions) return { json: said.includes("測試看不懂") ? { ...PAGE, status: "unclear" } : PAGE };
   if (fields.text) return { json: { text: "三題就知道你的豆子。" } };
-  return { json: { reply: "我們 10 點開門。", handoff: false } };
+  const last = JSON.stringify(body.messages.at(-1));
+  const known = JSON.stringify(body.system).includes("每天 10:00 開門");
+  return { json: { topic: "general", sources: known ? ["每天 10:00 開門"] : [], complete: known && last.includes("幾點"), wants_human: false, reply: known && last.includes("幾點") ? "我們每天 10 點開門。" : "這題我確認一下，再回覆你。" } };
 }
 
 /** answer 回傳 { json }、{ text }、{ status }；另外可以帶 usage、stop_reason、delay（毫秒） */

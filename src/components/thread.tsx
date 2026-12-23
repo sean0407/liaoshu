@@ -1,4 +1,4 @@
-import { SOURCE_LABEL, type ThreadButton, type ThreadMessage, type ThreadQuickReply } from "@/lib/thread";
+import { sourceLabel, type ThreadButton, type ThreadMessage, type ThreadQuickReply } from "@/lib/thread";
 
 // 對話泡泡：模擬器、收件匣與活動預覽共用。
 // 傳入 onButton／onQuickReply 時按鈕可以點（模擬器用）；沒傳就只是顯示。
@@ -25,9 +25,8 @@ function Meta({ message, align }: { message: ThreadMessage; align: "left" | "rig
   if (message.kind === "comment") parts.push(message.postId ? `在貼文 ${message.postId} 留言` : "留言");
   if (message.kind === "public_reply") parts.push("公開回覆留言");
   if (message.kind === "private_reply") parts.push("留言觸發的私訊");
-  if (message.direction === "out" && SOURCE_LABEL[message.source] && message.kind !== "public_reply") {
-    parts.push(SOURCE_LABEL[message.source]);
-  }
+  const source = message.direction === "out" && message.kind !== "public_reply" && sourceLabel(message);
+  if (source) parts.push(source);
   if (message.status === "held" || message.status === "queued" || message.status === "sending") parts.push("傳送中");
   if (parts.length === 0) return null;
   return <p className={`faint mb-0.5 text-[0.76rem] ${align === "right" ? "text-right" : ""}`}>{parts.join("・")}</p>;

@@ -71,7 +71,7 @@ export async function removeChannelAction(channelId: string): Promise<ActionStat
 
 const aiSettings = z.object({
   channelId: z.string().uuid(),
-  enabled: z.boolean(),
+  mode: z.enum(["off", "draft", "auto"]),
   persona: z.string().trim().max(2000, "品牌語氣最多 2,000 字"),
   knowledge: z.string().trim().max(20000, "商家知識最多 20,000 字"),
   handoff: z.string().max(1000),
@@ -80,7 +80,7 @@ const aiSettings = z.object({
 export async function saveAiSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const parsed = aiSettings.safeParse({
     channelId: formData.get("channelId"),
-    enabled: formData.get("enabled") === "on",
+    mode: formData.get("mode"),
     persona: formData.get("persona") ?? "",
     knowledge: formData.get("knowledge") ?? "",
     handoff: formData.get("handoff") ?? "",
@@ -90,7 +90,9 @@ export async function saveAiSettingsAction(_prev: ActionState, formData: FormDat
   const { data, error } = await ctx.db
     .from("channels")
     .update({
-      ai_enabled: parsed.data.enabled,
+      ai_enabled: parsed.data.mode !== "off",
+      // 關掉時記得要先擬草稿：之後再打開不會直接自動送出
+      ai_auto: parsed.data.mode === "auto",
       ai_persona: parsed.data.persona,
       ai_knowledge: parsed.data.knowledge,
       ai_handoff_keywords: splitList(parsed.data.handoff, 20),
@@ -100,4 +102,22 @@ export async function saveAiSettingsAction(_prev: ActionState, formData: FormDat
   if (error || !data || data.length === 0) return fail("無法儲存設定，請稍後再試。");
   revalidatePath("/app/dm");
   return done("已儲存 AI 回覆設定。");
+}
+
+/** 一鍵暫停或恢復全部帳號的 AI */
+export async function setAiPausedAction(paused: boolean): Promise<ActionState> {
+  const ctx = await requireContext();
+  const { data, error } = await ctx.db.from("workspaces").update({ ai_paused: paused === true }).eq("id", ctx.workspace.id).select("id");
+  if (error || data.length === 0) return fail("無法更新，請稍後再試。");
+  revalidatePath("/app", "layout");
+  return done();
+}
+
+export async function deleteAnswerAction(id: string): Promise<ActionState> {
+  if (!z.string().uuid().safeParse(id).success) return fail("找不到這則回答。");
+  const ctx = await requireContext();
+  const { error } = await ctx.db.from("ai_answers").delete().eq("id", id);
+  if (error) return fail("無法刪除，請稍後再試。");
+  revalidatePath("/app/dm");
+  return done();
 }

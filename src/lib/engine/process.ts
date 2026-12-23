@@ -1,6 +1,7 @@
 import "server-only";
 import { aiConfigured } from "../ai/claude";
-import { demoAiReply, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
+import { asksForHuman, grounded, harmlessClosing, sensitiveTopic, type DraftReason } from "../ai/guard";
+import { demoAiReply, factsOf, generateAiReply, type AiInput, type AiResult, type AiTurn } from "../ai/reply";
 import { decryptSecret } from "../crypto";
 import { lineCredentials } from "../line/credentials";
 import type { Database, Json } from "../database.types";
@@ -57,6 +58,7 @@ type ChannelRow = {
   username: string | null;
   external_id: string;
   ai_enabled: boolean;
+  ai_auto: boolean;
   ai_persona: string;
   ai_knowledge: string;
   ai_handoff_keywords: string[];
@@ -75,6 +77,7 @@ type ContactRow = {
   fields: Json;
   is_follower: boolean | null;
   needs_human: boolean;
+  waiting_since: string | null;
   flow_state: Json | null;
   flow_version: number;
   last_inbound_at: string | null;
@@ -92,7 +95,12 @@ const FLOW_STATE_TTL_MS = 24 * 3600 * 1000;
 export const REPLY_WINDOW_MS = 24 * 3600 * 1000;
 /** 平台規定：留言後 7 天內才能公開回覆或私訊 */
 const COMMENT_WINDOW_MS = 7 * 24 * 3600 * 1000;
-const HANDOFF_NOTICE = "已為你轉接真人客服，請稍候，我們會盡快回覆你。";
+/** 私訊裡的自動訊息用粉絲的語言：訊息裡有中文字就用中文 */
+const chatText = (text: string) => fanText(/[\u3400-\u9fff]/.test(text) ? "zh-TW" : "en").chat;
+/** 真人剛回過的對話，多久之內 AI 不自己插話 */
+const HUMAN_ACTIVE_MS = 60 * 60_000;
+/** 多久沒有 AI 回覆，就算新的一段對話，要再說明一次是自動回覆 */
+const NEW_CHAT_MS = 24 * 3600_000;
 
 const ignored = (reason: string, contactId?: string): Outcome => ({ status: "ignored", reason, contactId });
 const processed = (contactId: string, reason?: string): Outcome => ({ status: "processed", reason, contactId });
@@ -188,7 +196,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
   const { data: channel, error: channelError } = await db
     .from("channels")
     .select(
-      "id, workspace_id, platform, mode, name, username, external_id, status, created_at, ai_enabled, ai_persona, ai_knowledge, ai_handoff_keywords",
+      "id, workspace_id, platform, mode, name, username, external_id, status, created_at, ai_enabled, ai_auto, ai_persona, ai_knowledge, ai_handoff_keywords",
     )
     .eq("platform", event.platform)
     .eq("external_id", event.channelExternalId)
@@ -225,7 +233,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
 
 async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): Promise<ContactRow> {
   const columns =
-    "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at, person_id";
+    "id, workspace_id, channel_id, external_user_id, username, display_name, email, phone, tags, fields, is_follower, needs_human, flow_state, flow_version, last_inbound_at, person_id, waiting_since";
   const base = {
     workspace_id: channel.workspace_id,
     channel_id: channel.id,
@@ -333,11 +341,14 @@ async function discard(db: Db, batch: Batch): Promise<void> {
   batch.ids = [];
 }
 
+/** 排進「等你回覆」，並且一定要通知 */
+const waitingForHuman = (contact: ContactRow) => ({ waiting_since: contact.waiting_since ?? new Date().toISOString(), waiting_reason: "human", waiting_notified_at: null });
+
 /** 標記為待真人處理並結束進行中的流程。和流程狀態用同一個版本號，避免被同時進來的訊息蓋掉。 */
 async function markHandoff(db: Db, contact: ContactRow): Promise<void> {
   const { data, error } = await db
     .from("contacts")
-    .update({ needs_human: true, flow_state: null, flow_version: contact.flow_version + 1 })
+    .update({ needs_human: true, ...waitingForHuman(contact), flow_state: null, flow_version: contact.flow_version + 1 })
     .eq("id", contact.id)
     .eq("flow_version", contact.flow_version)
     .select("id");
@@ -403,7 +414,7 @@ async function applyRun(
   if (result.patch.email) update.email = result.patch.email;
   if (result.patch.phone) update.phone = result.patch.phone;
   if (result.patch.fields) update.fields = result.patch.fields;
-  if (result.needsHuman) update.needs_human = true;
+  if (result.needsHuman) Object.assign(update, { needs_human: true }, contact.needs_human ? {} : waitingForHuman(contact));
   // 只在版本號沒變時才寫入：同一位顧客的另一則訊息已經先更新流程狀態的話，這次就整個重來。
   const { data: updated, error } = await db
     .from("contacts")
@@ -659,6 +670,9 @@ async function refreshProfile(
   return { ...contact, ...update };
 }
 
+const RECENT_COLUMNS = "id, direction, kind, body, source, payload, external_id, created_at";
+type RecentRow = Pick<Database["public"]["Tables"]["messages"]["Row"], "id" | "direction" | "kind" | "body" | "source" | "payload" | "external_id" | "created_at">;
+
 async function handleMessage(
   db: Db,
   channel: ChannelRow,
@@ -718,7 +732,16 @@ async function handleMessage(
       .filter("payload->>reply_to", "eq", replyTo)
       .limit(1);
     if (replied && replied.length > 0) return processed(contact.id, "這則訊息已經回覆過");
+    const { data: drafted } = await db.from("ai_drafts").select("id").eq("contact_id", contact.id).eq("reply_to", replyTo).limit(1);
+    if (drafted && drafted.length > 0) return processed(contact.id, "這則訊息已經擬好草稿");
   }
+
+  /** 自動回覆處理不了：排進「等你回覆」 */
+  const wait = async (reason: string, kind: "human" | "message" = "message") => {
+    const { error } = await db.rpc("mark_waiting", { p_contact: contact.id, p_reason: kind, p_at: now.toISOString() });
+    if (error) throw new Error(`無法排進等你回覆：${error.message}`);
+    return ignored(reason, contact.id);
+  };
 
   // 0. 粉絲在活動頁選了用 LINE 領取，傳來一次性代碼
   if (channel.platform === "line" && channel.mode === "live" && event.kind === "message") {
@@ -746,7 +769,7 @@ async function handleMessage(
 
   // 已轉給真人客服：顧客打字進來的訊息不再自動回覆（流程、關鍵字規則、AI 都暫停），等商家在收件匣處理。
   // 只有顧客自己點按鈕（上一步）時照常接續，那是顧客明確選的。
-  if (contact.needs_human) return ignored("等待真人客服回覆", contact.id);
+  if (contact.needs_human) return wait("等待真人客服回覆", "human");
 
   // 2. 顧客正在流程中：把這則文字交給流程
   const state = parseFlowState(contact.flow_state);
@@ -767,7 +790,7 @@ async function handleMessage(
     }
   }
 
-  if (!text) return ignored("沒有文字內容", contact.id);
+  if (!text) return wait("沒有文字內容");
 
   // 3. 私訊關鍵字規則
   const { data: rules, error: rulesError } = await db
@@ -790,36 +813,52 @@ async function handleMessage(
   }
 
   // 4. AI 回覆
-  if (!channel.ai_enabled) return ignored("沒有符合的規則", contact.id);
+  const { data: workspace, error: workspaceError } = await db.from("workspaces").select("plan, ai_paused").eq("id", channel.workspace_id).single();
+  if (workspaceError) throw new Error(`無法讀取工作區：${workspaceError.message}`);
+  const aiOn = channel.ai_enabled && !workspace.ai_paused;
 
+  // 說要找真人就停止自動回覆，並通知商家。
   // 先排通知再標記轉真人：標記失敗時通知會一起撤回，重試時重新處理一次。
-  const handoff = async (notice: string) => {
-    await queue(db, batch, contact, [{ kind: "dm", message: { text: notice, buttons: [], quickReplies: [] }, source: "system" }], replyAt, replyTo);
+  const handoff = async () => {
+    await queue(db, batch, contact, [{ kind: "dm", message: { text: chatText(text).handoff, buttons: [], quickReplies: [] }, source: "system" }], replyAt, replyTo);
     await markHandoff(db, contact);
-  };
-
-  if (matchKeywords("contains_any", channel.ai_handoff_keywords, text)) {
-    await handoff(HANDOFF_NOTICE);
     return processed(contact.id, "顧客要求真人客服");
-  }
+  };
+  const human = asksForHuman(text) || (channel.ai_enabled && matchKeywords("contains_any", channel.ai_handoff_keywords, text));
+  // 沒有用 AI 的時候不替商家說話，流程與關鍵字規則也照常，只排進等你回覆並通知。
+  if (!aiOn) return wait(human ? "顧客要求真人客服" : channel.ai_enabled ? "AI 已全部暫停" : "沒有符合的規則", human ? "human" : "message");
+  if (human) return handoff();
 
-  const { data: workspace } = await db.from("workspaces").select("plan").eq("id", channel.workspace_id).single();
-  const plan = getPlan(workspace?.plan);
-  const { data: recent } = await db
+  const plan = getPlan(workspace.plan);
+  const { data: latestFirst } = await db
     .from("messages")
-    .select("direction, kind, body, created_at")
+    .select(RECENT_COLUMNS)
     .eq("contact_id", contact.id)
     .in("kind", ["dm", "private_reply", "postback"])
     .order("created_at", { ascending: false })
     .limit(12);
-  const history: AiTurn[] = (recent ?? [])
+  const recent = latestFirst ?? [];
+  // 顧客連傳好幾則時，由最後一則一起回答，前面的不各回各的。
+  const superseded = (rows: RecentRow[]) => {
+    const mine = recent.find((m) => m.external_id === replyTo)?.created_at ?? now.toISOString();
+    const newer = rows.find((m) => m.direction === "in" && m.kind !== "comment" && m.external_id !== replyTo && Date.parse(m.created_at) > Date.parse(mine));
+    if (!newer) return null;
+    const reason = "顧客又傳了新訊息，併到後面那則一起回";
+    return rows.some((m) => m.direction === "out" && m.created_at > newer.created_at) ? ignored(reason, contact.id) : wait(reason);
+  };
+  const skipped = superseded(recent);
+  if (skipped) return skipped;
+
+  const history: AiTurn[] = [...recent]
     .reverse()
     .map((m) => ({ role: m.direction === "in" ? ("user" as const) : ("assistant" as const), text: m.body }));
 
+  const { data: answers } = await db.from("ai_answers").select("question, answer").eq("channel_id", channel.id).order("created_at", { ascending: false }).limit(50);
   const input: AiInput = {
     channelName: channel.name,
     persona: channel.ai_persona,
     knowledge: channel.ai_knowledge,
+    answers: answers ?? [],
     history,
   };
   const simulated = channel.mode === "simulated";
@@ -830,7 +869,7 @@ async function handleMessage(
   let charged = false;
   let reply: AiResult | null;
   if (!willCallAi) {
-    if (!simulated) return ignored("尚未設定 AI 金鑰", contact.id);
+    if (!simulated) return wait("尚未設定 AI 金鑰");
     reply = demoAiReply(text);
   } else {
     // 先佔用額度再呼叫 AI，每一次呼叫都算得到。真實帳號照方案額度；
@@ -844,7 +883,7 @@ async function handleMessage(
       aiUsageKey,
     );
     if (!allowed) {
-      if (!simulated) return ignored("本月 AI 回覆則數已達方案上限", contact.id);
+      if (!simulated) return wait("本月 AI 回覆則數已達方案上限");
       reply = demoAiReply(text, "used-up");
     } else {
       charged = true;
@@ -869,20 +908,83 @@ async function handleMessage(
           console.error(`[ai-usage] 無法退回 AI 額度：${err instanceof Error ? err.message : String(err)}`),
         );
       }
-      if (failure && !reply) return ignored(failure, contact.id);
+      if (failure && !reply) return wait(failure);
     }
   }
 
-  if (!reply) return ignored("AI 沒有產生回覆", contact.id);
+  if (!reply) return wait("AI 沒有產生回覆");
+  // 寫好的回覆最後沒有用上，不算方案額度。
+  const refund = async () => {
+    if (charged) await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
+  };
   try {
-    await queue(db, batch, contact, [{ kind: "dm", message: { text: reply.text, buttons: [], quickReplies: [] }, source: "ai" }], replyAt, replyTo);
-    if (reply.handoff) await markHandoff(db, contact);
+    if (reply.handoff) return await handoff();
+    // AI 想的時候，商家可能剛回覆、按了暫停或轉真人，顧客也可能又傳了新訊息：用最新的狀態決定。
+    const { data: latest, error: latestError } = await db
+      .from("contacts")
+      .select(`needs_human, waiting_reason, ai_drafts (id), channels!inner (ai_enabled, ai_auto), workspaces!inner (ai_paused), messages (${RECENT_COLUMNS})`)
+      .eq("id", contact.id)
+      .order("created_at", { referencedTable: "messages", ascending: false })
+      .limit(8, { referencedTable: "messages" })
+      .single();
+    if (latestError) throw new Error(`無法讀取最新狀態：${latestError.message}`);
+    if (latest.needs_human || !latest.channels.ai_enabled || latest.workspaces.ai_paused) {
+      await refund();
+      return await wait("AI 已暫停，沒有送出", latest.needs_human ? "human" : "message");
+    }
+    const seen = new Set(recent.map((m) => m.id));
+    const approved = (m: RecentRow) => (m.payload as { approved?: boolean } | null)?.approved === true;
+    if (latest.messages.some((m) => m.direction === "out" && !seen.has(m.id) && (m.source === "agent" || approved(m)))) {
+      await refund();
+      return ignored("商家已經自己回覆", contact.id);
+    }
+    const late = superseded(latest.messages);
+    if (late) {
+      await refund();
+      return await late;
+    }
+
+    const within = (m: RecentRow, ms: number) => now.getTime() - Date.parse(m.created_at) < ms;
+    const texts = [text, ...recent.filter((m) => m.direction === "in" && within(m, NEW_CHAT_MS)).map((m) => m.body), reply.text];
+    const topic = texts.map(sensitiveTopic).find(Boolean) ?? (reply.topic === "general" || reply.topic === "closing" ? null : reply.topic);
+    if (reply.topic === "closing" && !topic) {
+      return harmlessClosing(text) ? ignored("顧客只是道謝或結束對話，不用回覆", contact.id) : await wait("顧客結束對話，請看一下");
+    }
+
+    const reason: DraftReason | null = topic
+      ? "sensitive"
+      : !latest.channels.ai_auto
+        ? "mode"
+        : latest.ai_drafts || recent.some((m) => m.source === "agent" && within(m, HUMAN_ACTIVE_MS))
+          ? "busy"
+          : !reply.demo && !(reply.complete && grounded(reply, factsOf(input)))
+            ? "unsure"
+            : null;
+    if (reason) {
+      const { error } = await db.rpc("save_ai_draft", {
+        p_contact: contact.id,
+        p_reply_to: replyTo,
+        p_question: text.slice(0, 2000),
+        p_asked_at: now.toISOString(),
+        p_body: reply.text || "收到，我確認後再回覆你。",
+        p_reason: reason,
+        p_topic: topic as string,
+      });
+      if (error) throw new Error(`無法儲存草稿：${error.message}`);
+      return processed(contact.id, "AI 擬好草稿，等商家確認");
+    }
+
+    const say = (body: string, source: "ai" | "system") => ({ kind: "dm" as const, message: { text: body, buttons: [], quickReplies: [] }, source });
+    const known = recent.some((m) => m.source === "ai" && !approved(m) && within(m, NEW_CHAT_MS));
+    await queue(db, batch, contact, [...(known ? [] : [say(chatText(text).automatic, "system")]), say(reply.text, "ai")], replyAt, replyTo);
+    // 這則把前面沒回到的一起回答了
+    if (latest.waiting_reason === "message") await db.from("contacts").update({ waiting_since: null, waiting_reason: null, waiting_notified_at: null }).eq("id", contact.id).eq("waiting_reason", "message");
   } catch (err) {
     // 回覆沒有成功送出排程就不算用量。
-    if (charged) await releaseUsage(db, channel.workspace_id, usageKind, now, aiUsageKey).catch(() => undefined);
+    await refund();
     throw err;
   }
-  return processed(contact.id, reply.handoff ? "AI 回覆並轉真人" : "AI 回覆");
+  return processed(contact.id, "AI 回覆");
 }
 
 // ───────────────────────── 入口 ─────────────────────────
@@ -895,7 +997,7 @@ export async function ingestAndProcess(db: Db, events: InboundEvent[], deps: Eng
   return outcomes;
 }
 
-/** 處理一個事件最多大約用幾次對外連線（含送出訊息；送出那一段自己也會看剩下夠不夠） */
+/** 處理一個事件最多大約用幾次對外連線（含送出訊息；送出那一段自己也會看剩下夠不夠）。Webhook 那次執行只分到 30 次（continue.ts），這裡不能更大，不然剛收到的事件永遠不會當場處理。 */
 const EVENT_COST = 30;
 const RETRY_AFTER_MS = 5 * 60_000;
 

@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, type FormEvent } fr
 import { saveAiSettingsAction } from "@/app/actions/channels";
 import { createDmRuleAction } from "@/app/actions/dm";
 import type { ActionState } from "@/app/actions/types";
+import { t } from "@/i18n/app";
 import { ActionMessage } from "./form-bits";
 import { platformLabel } from "./page";
 
@@ -124,6 +125,7 @@ export type AiChannel = {
   id: string;
   name: string;
   ai_enabled: boolean;
+  ai_auto: boolean;
   ai_persona: string;
   ai_knowledge: string;
   ai_handoff_keywords: string[];
@@ -137,17 +139,24 @@ export function AiSettingsForm({ channel }: { channel: AiChannel }) {
     <form onSubmit={onSubmit} className="space-y-4">
       <input type="hidden" name="channelId" value={channel.id} />
 
-      <label className="flex items-start gap-2">
-        <input type="checkbox" name="enabled" className="mt-1" defaultChecked={channel.ai_enabled} />
-        <span>
-          開啟 AI 自動回覆
-          <span className="muted block text-[0.84rem]">沒有流程或規則可以處理的私訊，由 AI 依下方內容回覆。</span>
-        </span>
-      </label>
+      <fieldset>
+        <legend className="label">{t.ai.modeLabel}</legend>
+        <div className="space-y-2">
+          {(["off", "draft", "auto"] as const).map((mode) => (
+            <label key={mode} className="flex items-start gap-2">
+              <input type="radio" name="mode" value={mode} className="mt-1" defaultChecked={mode === (!channel.ai_enabled ? "off" : channel.ai_auto ? "auto" : "draft")} />
+              <span className="min-w-0">
+                {t.ai.modes[mode][0]}
+                <span className="muted block text-[0.84rem]">{t.ai.modes[mode][1]}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <div>
         <label className="label" htmlFor={id("knowledge")}>
-          商家知識
+          商家資料
         </label>
         <textarea
           id={id("knowledge")}
@@ -193,12 +202,12 @@ export function AiSettingsForm({ channel }: { channel: AiChannel }) {
           rows={2}
           maxLength={1000}
           defaultValue={channel.ai_handoff_keywords.join("\n")}
-          placeholder={"真人\n客服\n退款"}
+          placeholder={"團購\n包場"}
           className="field"
           aria-describedby={id("handoff-hint")}
         />
         <p id={id("handoff-hint")} className="hint">
-          一行一個，或用逗號分隔，最多 20 個。顧客的私訊包含這些字時，AI 不回答，直接告訴顧客已轉接真人，並標記為「待真人回覆」。
+          一行一個，或用逗號分隔，最多 20 個。顧客的私訊包含這些字時，AI 不回答，直接告訴顧客已通知真人，並標記為「待真人回覆」。顧客說要找真人時一定會轉，不用自己填。
         </p>
       </div>
 

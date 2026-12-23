@@ -54,10 +54,10 @@ export async function handleMailEvent(db: Db, { event, to, at, broadcast, point 
   if (paused) await notifyPaused(db, paused);
 }
 
-/** 排程用：上次沒寄成功的暫停通知再寄一次 */
+/** 排程用：上次沒寄成功的暫停通知再寄一次。先寄最近的，一直寄不出去的舊通知才不會把名額占滿。 */
 export async function retryPauseNotices(db: Db): Promise<number> {
   if (!mailReady()) return 0;
-  const { data, error } = await db.from("email_pauses").select("workspace_id").is("released_at", null).is("notified_at", null).limit(3);
+  const { data, error } = await db.from("email_pauses").select("workspace_id").is("released_at", null).is("notified_at", null).order("paused_at", { ascending: false }).limit(3);
   if (error) throw new Error(`無法讀取暫停中的工作區：${error.message}`);
   for (const row of data) if (hasRoom(8)) await notifyPaused(db, row.workspace_id);
   return data.length;

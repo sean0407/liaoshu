@@ -4,6 +4,7 @@ import { retryPauseNotices } from "@/lib/email/events";
 import { deliverStale } from "@/lib/engine/deliver";
 import { purgeAccounts } from "@/lib/accounts";
 import { processFreshEvents, retryPendingEvents } from "@/lib/engine/process";
+import { notifyWaiting } from "@/lib/notify";
 import { processPendingDeletions } from "@/lib/meta/deletion";
 import { purgePageLeftovers } from "@/lib/pages/entries";
 import { purgeExpiredRecords } from "@/lib/retention";
@@ -30,9 +31,9 @@ const PARTS = {
   // 資料刪除請求最優先
   cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts },
   events: { events: retryPendingEvents },
-  messages: { messages: deliverStale },
+  messages: { messages: deliverStale, notices: notifyWaiting },
   broadcasts: { broadcasts: sendBroadcasts, pauseNotices: retryPauseNotices },
-  fresh: { events: processFreshEvents, messages: (db: Db) => deliverStale(db, 0) },
+  fresh: { events: processFreshEvents, messages: (db: Db) => deliverStale(db, 0), notices: notifyWaiting },
 };
 
 export async function GET(request: Request) {
