@@ -10,6 +10,8 @@
   "triggers": { "crons": ["*/30 * * * *"] },
   // 沒設定 SMTP_URL 時用 Cloudflare 寄信；寄件網域要先在 Cloudflare 開通。
   "send_email": [{ "name": "EMAIL" }],
+  // 來訪、錯誤與排程的次數，不經過資料庫。資料集會自動建立。
+  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "liaoshu_events" }],
   "observability": { "enabled": true },
   // 網址與寄件地址在部署時用 --var 帶入，密鑰用 wrangler secret 設定，都不寫在這裡。見 docs/deploy.md。
   "keep_vars": true

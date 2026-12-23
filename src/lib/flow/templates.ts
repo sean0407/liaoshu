@@ -31,7 +31,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: "follow-gate",
     name: "追蹤後領取",
-    description: "先請顧客追蹤帳號，點「我已追蹤」後確認追蹤狀態，再送出連結。",
+    description: "先請粉絲追蹤帳號，點「我已追蹤」後確認追蹤狀態，再送出連結。",
     definition: {
       start: "ask",
       nodes: [
@@ -67,7 +67,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: "collect-email",
     name: "收集 Email 名單",
-    description: "請顧客留下 Email，存進私訊名單並貼上標籤，再送出資料連結。",
+    description: "請粉絲留下 Email，存進私訊名單並貼上標籤，再送出資料連結。",
     definition: {
       start: "hello",
       nodes: [
@@ -139,7 +139,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: "faq-menu",
     name: "常見問題選單",
-    description: "顧客私訊關鍵字後，用快速回覆列出常見問題，答不了的轉真人客服。",
+    description: "粉絲私訊關鍵字後，用快速回覆列出常見問題，答不了的轉真人客服。",
     definition: {
       start: "menu",
       nodes: [

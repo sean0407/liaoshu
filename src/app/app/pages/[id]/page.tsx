@@ -12,6 +12,7 @@ import { isUuid } from "@/lib/contact-list";
 import { toTaipeiInput } from "@/lib/pages/draft";
 import { loadDraws } from "@/lib/pages/lists";
 import { pageContentSchema, readLocale } from "@/lib/pages/types";
+import { officialUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: t.editor.editTitle };
 
@@ -75,7 +76,9 @@ async function Content({ params, searchParams }: PageProps<"/app/pages/[id]">) {
           endsAt: toTaipeiInput(row.ends_at),
           url: `${appUrl()}/p/${row.slug}`,
           lineChannelId: row.line_channel_id ?? "",
+          searchListed: row.search_listed,
         }}
+        searchOpen={officialUrl() !== null}
         lineChannels={(line ?? []).map((c) => ({ id: c.id, name: c.name, ready: c.status === "connected" }))}
       />
     </>

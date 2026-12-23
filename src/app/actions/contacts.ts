@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { t } from "@/i18n/app";
 import { learnable } from "@/lib/ai/guard";
+import { flushErasedNow } from "@/lib/erased";
 import { requireContext } from "@/lib/auth";
 import { deliverQueued } from "@/lib/engine/deliver";
 import { normalizeEmail, normalizePhone } from "@/lib/flow/runner";
@@ -47,7 +48,7 @@ export async function updateContactAction(_prev: ActionState, formData: FormData
 }
 
 export async function setNeedsHumanAction(contactId: string, needsHuman: boolean): Promise<ActionState> {
-  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
+  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位粉絲。");
   const ctx = await requireContext();
   const { data, error } = await ctx.db
     .from("contacts")
@@ -65,12 +66,12 @@ export async function setNeedsHumanAction(contactId: string, needsHuman: boolean
 }
 
 /**
- * 刪除一位顧客：連同對話紀錄、觸發紀錄一起刪除，無法復原（用來處理顧客的資料刪除要求）。
- * 客戶端不能直接刪除顧客資料表，這裡確認是自己工作區的顧客後用伺服器權限刪除。
- * 顧客之後再留言或傳私訊，會被當成新顧客重新建立。
+ * 刪除一位粉絲：連同對話紀錄、觸發紀錄一起刪除，無法復原（用來處理粉絲的資料刪除要求）。
+ * 客戶端不能直接刪除粉絲資料表，這裡確認是自己工作區的粉絲後用伺服器權限刪除。
+ * 粉絲之後再留言或傳私訊，會被當成新粉絲重新建立。
  */
 export async function deleteContactAction(contactId: string): Promise<ActionState> {
-  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
+  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位粉絲。");
   const ctx = await requireContext();
   // 刪除與相關的原始事件在資料庫裡一次完成，並限定在自己的工作區。
   const { data: result, error } = await adminDb().rpc("delete_contact", {
@@ -78,11 +79,12 @@ export async function deleteContactAction(contactId: string): Promise<ActionStat
     p_contact: contactId,
   });
   if (error) return fail("無法刪除，請稍後再試。");
-  if (result === "not_found") return fail("找不到這位顧客。");
-  if (result === "busy") return fail("這位顧客有訊息正在處理或送出，請過幾秒再試一次。");
+  if (result === "not_found") return fail("找不到這位粉絲。");
+  if (result === "busy") return fail("這位粉絲有訊息正在處理或送出，請過幾秒再試一次。");
+  await flushErasedNow(adminDb());
   revalidatePath("/app/contacts");
   revalidatePath("/app/inbox");
-  return done("已刪除這位顧客的資料。");
+  return done("已刪除這位粉絲的資料。");
 }
 
 const replyInput = z.object({
@@ -108,7 +110,7 @@ export async function discardDraftAction(draftId: string): Promise<ActionState> 
 
 /** 這位粉絲不用回：從「等你回覆」移除，草稿也一起丟掉 */
 export async function markHandledAction(contactId: string): Promise<ActionState> {
-  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位顧客。");
+  if (!z.string().uuid().safeParse(contactId).success) return fail("找不到這位粉絲。");
   const ctx = await requireContext();
   const { data, error } = await ctx.db.from("contacts").update(NOT_WAITING).eq("id", contactId).select("id");
   if (error || data.length === 0) return fail("無法更新，請稍後再試。");
@@ -118,7 +120,7 @@ export async function markHandledAction(contactId: string): Promise<ActionState>
   return done(t.inbox.handledDone);
 }
 
-/** 真人客服從收件匣回覆顧客 */
+/** 真人客服從收件匣回覆粉絲 */
 export async function sendAgentReplyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const parsed = replyInput.safeParse({ contactId: formData.get("contactId"), text: formData.get("text"), draftId: formData.get("draftId"), learn: formData.get("learn") === "on", messageId: formData.get("messageId") });
   if (!parsed.success) return fail(parsed.error.issues[0].message);
@@ -129,7 +131,7 @@ export async function sendAgentReplyAction(_prev: ActionState, formData: FormDat
     .select("id, last_inbound_at, is_follower, display_name, username, channels (mode, platform)")
     .eq("id", parsed.data.contactId)
     .maybeSingle();
-  if (!contact) return fail("找不到這位顧客。");
+  if (!contact) return fail("找不到這位粉絲。");
 
   if (contact.channels?.platform === "threads") {
     if (!parsed.data.messageId) return fail(t.threads.stale);
@@ -142,13 +144,13 @@ export async function sendAgentReplyAction(_prev: ActionState, formData: FormDat
     return failed > 0 ? fail("訊息送出失敗，原因已記錄在對話裡。") : done(t.inbox.sent);
   }
 
-  // Meta 規定：只能在顧客最後一次傳訊後的 24 小時內回覆。LINE 沒有期限，但封鎖後就送不到。
+  // Meta 規定：只能在粉絲最後一次傳訊後的 24 小時內回覆。LINE 沒有期限，但封鎖後就送不到。
   const line = contact.channels?.platform === "line";
   if (line && contact.channels?.mode === "live" && contact.is_follower === false) return fail(t.line.fanBlocked);
   const lastInbound = contact.last_inbound_at ? Date.parse(contact.last_inbound_at) : 0;
-  if (!line && !lastInbound) return fail("這位顧客還沒有傳過私訊，平台不允許主動發訊息給他。");
+  if (!line && !lastInbound) return fail("這位粉絲還沒有傳過私訊，平台不允許主動發訊息給他。");
   if (!line && contact.channels?.mode === "live" && Date.now() - lastInbound > WINDOW_MS) {
-    return fail("距離顧客上次傳訊已超過 24 小時，平台不允許再發訊息。要等顧客再次傳訊後才能回覆。");
+    return fail("距離粉絲上次傳訊已超過 24 小時，平台不允許再發訊息。要等粉絲再次傳訊後才能回覆。");
   }
 
   const db = adminDb();

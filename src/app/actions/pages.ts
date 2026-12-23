@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { t } from "@/i18n/app";
+import { flushErasedNow } from "@/lib/erased";
 import { requireContext } from "@/lib/auth";
 import { mailReady } from "@/lib/email/send";
 import type { Plan } from "@/lib/plans";
@@ -22,6 +23,8 @@ const pageInput = z.object({
   tags: z.array(z.string().trim().min(1).max(PAGE_LIMITS.tag, text.badTags)).max(10, text.badTags),
   /** 用哪個 LINE 官方帳號領取 */
   lineChannelId: uuid.nullable().optional(),
+  /** 給搜尋引擎收錄 */
+  searchListed: z.boolean().optional(),
   endsAt: z
     .string()
     .nullable()
@@ -56,7 +59,7 @@ export async function savePageAction(input: PageInput): Promise<ActionState> {
   const parsed = pageInput.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const { id, title, locale, content, endsAt } = parsed.data;
-  const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt, line_channel_id: parsed.data.lineChannelId };
+  const row = { title, locale, content, tags: [...new Set(parsed.data.tags)], ends_at: endsAt, line_channel_id: parsed.data.lineChannelId, search_listed: parsed.data.searchListed };
   const ctx = await requireContext();
 
   const query = ctx.db.from("activity_pages").update(row).eq("id", id);
@@ -111,6 +114,7 @@ export async function deletePageAction(id: string): Promise<ActionState> {
   const { data, error } = await ctx.db.from("activity_pages").delete().eq("id", id).select("id");
   if (error) return fail(guardMessage(error.message, ctx.plan) ?? text.statusFailed);
   if (data.length === 0) return fail(text.notFound);
+  await flushErasedNow(adminDb());
   refresh();
   return done();
 }
@@ -121,6 +125,7 @@ export async function deleteFanAction(id: string): Promise<ActionState> {
   const { data, error } = await adminDb().rpc("delete_person", { p_workspace: ctx.workspace.id, p_person: id });
   if (error) return fail(t.fans.deleteFailed);
   if (!data) return fail(t.fans.notFound);
+  await flushErasedNow(adminDb());
   revalidatePath("/app");
   revalidatePath("/app/fans");
   return done();

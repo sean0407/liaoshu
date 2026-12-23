@@ -32,9 +32,9 @@ const TYPE_LABEL: Record<FlowNode["type"], string> = {
 
 const TYPE_HELP: Record<FlowNode["type"], string> = {
   message: "傳一則文字訊息，可以加按鈕或快速回覆。",
-  collect: "請顧客輸入 Email、手機或其他答案，存進私訊名單。",
-  condition: "依顧客的狀態走不同的路，例如是否已追蹤。",
-  tag: "幫顧客貼上或拿掉標籤，方便之後篩選與匯出。",
+  collect: "請粉絲輸入 Email、手機或其他答案，存進私訊名單。",
+  condition: "依粉絲的狀態走不同的路，例如是否已追蹤。",
+  tag: "幫粉絲貼上或拿掉標籤，方便之後篩選與匯出。",
   handoff: "停止自動回覆，把對話放進收件匣等真人處理。",
 };
 
@@ -261,7 +261,7 @@ export function FlowEditor({
             onChange={(e) => update(node.id, (n) => (n.type === "message" ? { ...n, text: e.target.value } : n))}
           />
           <p className="hint">
-            可以用 {"{{name}}"} 帶入顧客名稱。{node.text.length}／{FLOW_LIMITS.text} 字
+            可以用 {"{{name}}"} 帶入粉絲名稱。{node.text.length}／{FLOW_LIMITS.text} 字
             {node.buttons.length > 0 && node.text.length > 80 ? "。有按鈕的訊息超過 80 字時，Instagram 上按鈕可能改用文字選項顯示。" : ""}
           </p>
         </div>
@@ -270,7 +270,7 @@ export function FlowEditor({
           <legend className="label">按鈕（最多 {FLOW_LIMITS.buttons} 個）</legend>
           <div className="space-y-2">
             {node.buttons.map((button, index) => (
-              <div key={index} className="border-line-soft grid gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-end">
+              <div key={index} className="subpanel grid gap-2 p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-end">
                 <div>
                   <label className="label" htmlFor={`${node.id}-b${index}-title`}>
                     按鈕文字
@@ -362,7 +362,7 @@ export function FlowEditor({
           <legend className="label">快速回覆（訊息下方的選項，最多 {FLOW_LIMITS.quickReplies} 個）</legend>
           <div className="space-y-2">
             {node.quickReplies.map((reply, index) => (
-              <div key={index} className="border-line-soft grid gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] sm:items-end">
+              <div key={index} className="subpanel grid gap-2 p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] sm:items-end">
                 <div>
                   <label className="label" htmlFor={`${node.id}-q${index}-title`}>
                     選項文字
@@ -418,7 +418,7 @@ export function FlowEditor({
         <TargetSelect
                     nodes={nodes}
           id={`${node.id}-next`}
-          label={node.buttons.some((b) => b.type === "postback") || node.quickReplies.length > 0 ? "顧客沒點選項、直接回文字時" : "送出後接著"}
+          label={node.buttons.some((b) => b.type === "postback") || node.quickReplies.length > 0 ? "粉絲沒點選項、直接回文字時" : "送出後接著"}
           value={node.next}
           nodeId={node.id}
           onPick={(value) =>
@@ -457,7 +457,7 @@ export function FlowEditor({
               {node.field === "text" ? (
                 <div>
                   <label className="label" htmlFor={`${node.id}-save`}>
-                    存到顧客的哪個欄位
+                    存到粉絲的哪個欄位
                   </label>
                   <input
                     id={`${node.id}-save`}
@@ -472,7 +472,7 @@ export function FlowEditor({
             </div>
             <div>
               <label className="label" htmlFor={`${node.id}-prompt`}>
-                怎麼問顧客
+                怎麼問粉絲
               </label>
               <textarea
                 id={`${node.id}-prompt`}
@@ -532,10 +532,10 @@ export function FlowEditor({
                     );
                   }}
                 >
-                  <option value="is_follower">顧客是否已追蹤帳號</option>
-                  <option value="has_tag">顧客有沒有某個標籤</option>
-                  <option value="has_email">顧客是否已留 Email</option>
-                  <option value="has_phone">顧客是否已留手機</option>
+                  <option value="is_follower">粉絲是否已追蹤帳號</option>
+                  <option value="has_tag">粉絲有沒有某個標籤</option>
+                  <option value="has_email">粉絲是否已留 Email</option>
+                  <option value="has_phone">粉絲是否已留手機</option>
                 </select>
               </div>
               {node.check.kind === "has_tag" ? (
@@ -557,7 +557,7 @@ export function FlowEditor({
             </div>
             {node.check.kind === "is_follower" ? (
               <p className="hint">
-                Instagram 要顧客傳過訊息或點過按鈕後才查得到追蹤狀態，所以這一步請放在按鈕之後。Facebook 粉專沒有追蹤狀態可查，一律視為「是」。
+                Instagram 要粉絲傳過訊息或點過按鈕後才查得到追蹤狀態，所以這一步請放在按鈕之後。Facebook 粉專沒有追蹤狀態可查，一律視為「是」。
               </p>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -618,7 +618,7 @@ export function FlowEditor({
         return (
           <div>
             <label className="label" htmlFor={`${node.id}-text`}>
-              先跟顧客說什麼（可留空）
+              先跟粉絲說什麼（可留空）
             </label>
             <textarea
               id={`${node.id}-text`}
@@ -628,7 +628,7 @@ export function FlowEditor({
               value={node.text}
               onChange={(e) => update(node.id, (n) => (n.type === "handoff" ? { ...n, text: e.target.value } : n))}
             />
-            <p className="hint">之後這位顧客的訊息不會再自動回覆，會出現在收件匣的「待真人回覆」。</p>
+            <p className="hint">之後這位粉絲的訊息不會再自動回覆，會出現在收件匣的「等真人回覆」。</p>
           </div>
         );
     }
@@ -703,7 +703,7 @@ export function FlowEditor({
             <button
               key={type}
               type="button"
-              className="border-line bg-surface hover:border-ink rounded-md border px-3 py-2.5 text-left"
+              className="choice"
               onClick={() => addNode(type)}
             >
               <span className="block font-medium">{TYPE_LABEL[type]}</span>
@@ -713,12 +713,12 @@ export function FlowEditor({
         </div>
       </section>
 
-      {feedback ? (
-        <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice mt-6 ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
-          {feedback.text}
-        </p>
-      ) : null}
-      <div className="border-line bg-paper sticky bottom-0 mt-6 flex flex-wrap items-center gap-2 border-t py-4">
+      <div className="save-bar !justify-start">
+        {feedback ? (
+          <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
+            {feedback.text}
+          </p>
+        ) : null}
         <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
           {pending ? "處理中…" : "儲存流程"}
         </button>
@@ -726,15 +726,15 @@ export function FlowEditor({
         <Link href="/app/simulator" className="btn">
           到模擬測試試跑
         </Link>
-        <button type="button" className="btn btn-danger ml-auto" disabled={pending} onClick={removeFlow}>
-          刪除流程
-        </button>
       </div>
       <p className="faint text-[0.84rem]">
         {usedBy.campaigns + usedBy.dmRules === 0
           ? "目前沒有活動或私訊規則使用這個流程。"
           : `目前有 ${usedBy.campaigns} 組留言回覆、${usedBy.dmRules} 個私訊規則使用這個流程，儲存後立即生效。`}
       </p>
+      <button type="button" className="btn btn-danger" disabled={pending} onClick={removeFlow}>
+        刪除流程
+      </button>
     </div>
   );
 }

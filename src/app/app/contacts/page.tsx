@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { t } from "@/i18n/app";
+import { List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { requireContext } from "@/lib/auth";
 import { contactName, contactSearchFilter, contactsHref, readPage, readParam, tagArrayLiteral } from "@/lib/contact-list";
@@ -33,7 +34,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
       .order("created_at", { ascending: false })
       .order("id", { ascending: true })
       .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
-    // 標籤選單：從最近更新、有標籤的顧客整理出來。
+    // 標籤選單：從最近更新、有標籤的粉絲整理出來。
     ctx.db
       .from("contacts")
       .select("tags")
@@ -47,7 +48,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
   const total = result.count ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   // 頁碼超出範圍時查詢會失敗（沒有那一頁），這種情況不算載入錯誤。
-  const loadFailed = Boolean(result.error) && page === 1;
+  const loadFailed = result.error !== null && result.error.code !== "PGRST103";
 
   const tagOptions = [...new Set(tagRows.flatMap((row) => row.tags))].sort((a, b) => a.localeCompare(b, "zh-Hant"));
   if (tag && !tagOptions.includes(tag)) tagOptions.unshift(tag);
@@ -56,7 +57,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
     <>
       <PageHeader
         title={t.contacts.title}
-        description="留過言或傳過私訊的顧客都會自動加進來。可以依名稱、帳號、Email 或標籤找人。"
+        description="留過言或傳過私訊的人，會自動加進來。"
         actions={
           <a href={contactsHref("/app/contacts/export", { q, tag })} className="btn">
             匯出 CSV
@@ -108,7 +109,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
         </p>
       ) : rows.length === 0 && page > 1 ? (
         <EmptyState
-          title="這一頁沒有顧客"
+          title="這一頁沒有粉絲"
           action={
             <Link href={contactsHref("/app/contacts", { q, tag })} className="btn">
               回到第 1 頁
@@ -119,7 +120,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
         </EmptyState>
       ) : rows.length === 0 && filtered ? (
         <EmptyState
-          title="找不到符合的顧客"
+          title="找不到符合的粉絲"
           action={
             <Link href="/app/contacts" className="btn">
               清除條件
@@ -130,7 +131,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
         </EmptyState>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="還沒有顧客"
+          title="還沒有粉絲"
           action={
             <Link href="/app/simulator" className="btn btn-primary">
               到模擬測試試試看
@@ -141,73 +142,46 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/contact
         </EmptyState>
       ) : (
         <>
-          <div className="panel relative overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>顧客</th>
-                  <th>社群帳號</th>
-                  <th>標籤</th>
-                  <th>Email</th>
-                  <th>電話</th>
-                  <th>最後傳訊</th>
-                  <th>狀態</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((contact) => (
-                  <tr key={contact.id}>
-                    <td>
-                      <Link
-                        href={`/app/contacts/${contact.id}`}
-                        className="block max-w-56 font-medium underline-offset-2 hover:underline"
-                      >
-                        {contactName(contact)}
-                      </Link>
-                      {contact.display_name && contact.username ? (
-                        <span className="faint block text-[0.82rem]">@{contact.username}</span>
-                      ) : null}
-                    </td>
-                    <td className="min-w-40">
-                      {contact.channels ? <ChannelName channel={contact.channels} /> : <span className="faint">—</span>}
-                    </td>
-                    <td className="min-w-48">
-                      {contact.tags.length > 0 ? (
-                        <span className="flex max-w-xs flex-wrap gap-1">
-                          {contact.tags.map((t) => (
-                            <Link
-                              key={t}
-                              href={contactsHref("/app/contacts", { q, tag: t })}
-                              className="tag tag-wrap hover:bg-line"
-                              title={`只看「${t}」的顧客`}
-                            >
-                              {t}
-                            </Link>
-                          ))}
-                        </span>
-                      ) : (
-                        <span className="faint">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap">{contact.email ?? <span className="faint">—</span>}</td>
-                    <td className="whitespace-nowrap">{contact.phone ?? <span className="faint">—</span>}</td>
-                    <td className="muted whitespace-nowrap">{formatDateTime(contact.last_inbound_at)}</td>
-                    <td>
-                      {contact.needs_human ? (
-                        <Link href={`/app/inbox?c=${contact.id}`} className="status status-alert underline-offset-2 hover:underline">
-                          待真人回覆
+          <List label={t.contacts.title}>
+            {rows.map((contact) => (
+              <ListItem
+                key={contact.id}
+                title={
+                  <Link href={`/app/contacts/${contact.id}`} className="underline-offset-2 hover:underline">
+                    {contactName(contact)}
+                  </Link>
+                }
+                status={contact.needs_human ? <span className="status status-alert">等真人回覆</span> : null}
+                actions={
+                  <Link href={`/app/inbox?c=${contact.id}`} className="btn btn-sm">
+                    {t.comments.openChat}
+                  </Link>
+                }
+              >
+                <p className="muted flex flex-wrap gap-x-4">
+                  {contact.display_name && contact.username ? <span>@{contact.username}</span> : null}
+                  {contact.channels ? <ChannelName channel={contact.channels} /> : null}
+                  {contact.last_inbound_at ? <span>{formatDateTime(contact.last_inbound_at)} 傳訊</span> : null}
+                </p>
+                {contact.email || contact.phone ? <p>{[contact.email, contact.phone].filter(Boolean).join("　")}</p> : null}
+                {contact.tags.length > 0 ? (
+                  <ul className="flex flex-wrap gap-1.5 pt-1">
+                    {contact.tags.map((tag) => (
+                      <li key={tag} className="min-w-0">
+                        <Link href={contactsHref("/app/contacts", { q, tag })} className="tag tag-wrap hover:bg-jade-tint" title={`只看「${tag}」的粉絲`}>
+                          {tag}
                         </Link>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </ListItem>
+            ))}
+          </List>
 
           <nav aria-label="分頁" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[0.9rem]">
             <p className="muted">
-              共 {total.toLocaleString("zh-TW")} 位顧客，第 {page}／{pageCount} 頁
+              共 {total.toLocaleString("zh-TW")} 位粉絲，第 {page}／{pageCount} 頁
             </p>
             {pageCount > 1 ? (
               <div className="flex gap-2">

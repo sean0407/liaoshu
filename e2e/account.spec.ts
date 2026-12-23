@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
-import { mailLink, newEmail, sql, test } from "./helpers";
+import { seedHeavyWorkspace } from "./seed";
+import { layoutProblems, mailHtml, mailLink, newEmail, newTenant, signInAs, sql, test } from "./helpers";
 
 test("註冊、驗證信箱、建立工作區、登出、忘記密碼、用新密碼登入", async ({ page, browser }) => {
   const [email, password, next] = [newEmail(), `Aa-${randomUUID()}`, `Bb-${randomUUID()}`];
@@ -80,3 +81,161 @@ test("別人先用你的信箱註冊，你完成驗證時要自己設定密碼",
   await page.waitForURL("**/reset-password");
   await expect(page.getByText(`替 ${email} 設定新密碼`)).toBeVisible();
 });
+
+test("從 Instagram 的連結進來，逛過幾頁再註冊，也記得來源；全程不放 Cookie", async ({ page, context }) => {
+  const email = newEmail();
+  await page.goto("/online-draw?utm_source=ig");
+  await page.getByRole("link", { name: "看免費方案的額度" }).first().click();
+  await page.waitForURL("**/pricing");
+  await page.getByRole("banner").getByRole("link", { name: "免費註冊" }).click();
+  await page.waitForURL("**/signup");
+  expect(await context.cookies()).toEqual([]);
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("密碼").fill(`Aa-${randomUUID()}`);
+  await page.getByRole("button", { name: "建立帳號" }).click();
+  await expect(page.getByText(`請到 ${email} 收信`)).toBeVisible();
+  const { rows } = await sql((db) => db.query("select source from accounts.users where email = $1", [email]));
+  expect(rows).toEqual([{ source: "instagram" }]);
+});
+
+for (const width of [320, 375]) {
+  test(`自己刪除帳號：密碼不對不會刪，刪完登不進去也收到信（${width}px）`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 740 });
+    const who = await newTenant("名字很長的店".repeat(6));
+    const password = `Aa-${randomUUID()}`;
+    await sql((db) => db.query("update accounts.users set password_hash = accounts.hash_password($1) where id = $2", [password, who.userId]));
+    await signInAs(context, who.userId);
+    await page.goto("/app/settings");
+    await page.getByText("我要刪除帳號").click();
+    await expect(page.getByRole("link", { name: "粉絲名單" }).last()).toHaveAttribute("href", "/app/fans/export");
+    await page.getByLabel("輸入登入密碼確認").fill("wrong");
+    await page.getByRole("button", { name: "永久刪除帳號" }).click();
+    await expect(page.getByText("密碼不正確")).toBeVisible();
+    expect(await layoutProblems(page)).toEqual([]);
+    await page.screenshot({ path: `e2e-results/screens/close-account-${width}.png`, fullPage: true });
+
+    await page.getByLabel("輸入登入密碼確認").fill(password);
+    await page.getByRole("button", { name: "永久刪除帳號" }).click();
+    await page.waitForURL("**/account-closed");
+    await expect(page.getByRole("heading", { name: "帳號已停用" })).toBeVisible();
+    await page.goto("/app");
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(async () => {
+      expect(await mailHtml(who.email, /已經刪除/)).toContain("無法復原");
+      const { rows } = await sql((db) => db.query("select (select count(*) from accounts.users where id = $1) + (select count(*) from workspaces where id = $2) as n", [who.userId, who.workspaceId]));
+      expect(Number(rows[0].n)).toBe(0);
+    }).toPass({ timeout: 15_000 });
+  });
+}
+
+test("每一種資料都有的商家也刪得乾淨", async () => {
+  const { userId, ws } = await seedHeavyWorkspace();
+  await sql(async (db) => {
+    await db.query("delete from public.platform_admins where user_id = $1", [userId]);
+    // 沒有開始刪除的不會被刪
+    expect((await db.query("select public.account_erase($1) as done", [userId])).rows).toEqual([{ done: false }]);
+    await db.query("update accounts.users set closing_at = now() where id = $1", [userId]);
+    expect((await db.query("select public.account_erase($1) as done", [userId])).rows).toEqual([{ done: true }]);
+    await db.query("select public.account_forget($1)", [userId]);
+    const { rows: tables } = await db.query("select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname in ('public', 'accounts') order by 1");
+    for (const { name } of tables) {
+      const { rows } = await db.query(`select count(*)::int as n from ${name} t where t::text like $1 or t::text like $2`, [`%${userId}%`, `%${ws}%`]);
+      expect(rows[0].n, name).toBe(0);
+    }
+  });
+});
+
+/** 驗證 App：從畫面上的密鑰算出 6 位數 */
+function appCode(secret: string, offset = 0) {
+  const bits = [...secret.replace(/\s/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+  const digest = createHmac("sha1", key).update(counter).digest();
+  return String((digest.readUInt32BE(digest[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+for (const width of [320, 375]) {
+  test(`兩步驟驗證：管理員沒開啟進不了平台管理，開啟後要驗證碼才登得進來（${width}px）`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 740 });
+    const who = await newTenant("名字很長的店".repeat(6));
+    const password = `Aa-${randomUUID()}`;
+    await sql(async (db) => {
+      await db.query("update accounts.users set password_hash = accounts.hash_password($1) where id = $2", [password, who.userId]);
+      await db.query("insert into public.platform_admins (user_id) values ($1)", [who.userId]);
+    });
+    const shot = async (name: string) => {
+      await page.waitForTimeout(400); // 等展開與訊息的動畫跑完
+      expect(await layoutProblems(page), name).toEqual([]);
+      await page.screenshot({ path: `e2e-results/screens/two-step-${name}-${width}.png`, fullPage: true });
+    };
+    await signInAs(context, who.userId);
+    await page.goto("/admin");
+    await expect(page).toHaveURL(/\/app\/settings#two-step$/);
+    await expect(page.getByText("平台管理要先開啟兩步驟驗證才能進去")).toBeVisible();
+
+    const section = page.getByRole("region", { name: "兩步驟驗證" });
+    await section.getByText("開啟兩步驟驗證", { exact: true }).click();
+    await section.getByLabel("先輸入登入密碼").fill("wrong");
+    await section.getByRole("button", { name: "開始設定" }).click();
+    await expect(section.getByText("密碼不正確")).toBeVisible();
+    await section.getByLabel("先輸入登入密碼").fill(password);
+    await section.getByRole("button", { name: "開始設定" }).click();
+    await expect(section.getByRole("img", { name: "加入驗證 App 用的 QR Code" })).toBeVisible();
+    const secret = (await section.locator("code").textContent())!;
+    await shot("scan");
+    await section.getByLabel("輸入驗證 App 顯示的 6 位數").fill("12345");
+    await section.getByRole("button", { name: "確認並開啟" }).click();
+    await expect(section.getByText("驗證碼不正確")).toBeVisible();
+    await section.getByLabel("輸入驗證 App 顯示的 6 位數").fill(appCode(secret, -1));
+    await section.getByRole("button", { name: "確認並開啟" }).click();
+    await expect(section.getByText("請先存好備用碼")).toBeVisible();
+    const codes = await section.getByRole("listitem").allTextContents();
+    expect(codes).toHaveLength(10);
+    await shot("codes");
+    await section.getByRole("button", { name: "我存好了" }).click();
+    await expect(section.getByText("備用碼還有 10 組")).toBeVisible();
+    await expect(page.getByText("平台管理要先開啟")).toBeHidden();
+    await page.goto("/admin");
+    await expect(page).toHaveURL(/\/admin$/);
+    expect(await mailHtml(who.email, /已開啟兩步驟驗證/)).toContain("備用碼");
+
+    // 重新登入：只有密碼還不算登入
+    const signIn = async () => {
+      await context.clearCookies();
+      await page.goto("/login");
+      await page.getByLabel("Email").fill(who.email);
+      await page.getByLabel("密碼").fill(password);
+      await page.getByRole("button", { name: "登入" }).click();
+      await page.waitForURL("**/two-step");
+    };
+    await signIn();
+    await page.goto("/app");
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto("/two-step");
+    await page.getByLabel("6 位數或備用碼").fill("000000000");
+    await page.getByRole("button", { name: "登入" }).click();
+    await expect(page.getByText("驗證碼不正確")).toBeVisible();
+    await shot("sign-in");
+    await page.getByLabel("6 位數或備用碼").fill(appCode(secret));
+    await page.getByRole("button", { name: "登入" }).click();
+    await page.waitForURL("**/app");
+
+    await signIn();
+    await page.getByLabel("6 位數或備用碼").fill(codes[0]);
+    await page.getByRole("button", { name: "登入" }).click();
+    await page.waitForURL("**/app");
+
+    await page.goto("/app/settings");
+    await expect(section.getByText("備用碼還有 9 組")).toBeVisible();
+    await section.getByText("關閉兩步驟驗證", { exact: true }).first().click();
+    await shot("off");
+    await section.getByLabel("先輸入登入密碼").fill(password);
+    await section.getByLabel("驗證 App 的 6 位數，或一組備用碼").fill(codes[1]);
+    await section.getByRole("button", { name: "關閉兩步驟驗證" }).click();
+    await expect(section.getByText("開啟兩步驟驗證", { exact: true })).toBeVisible();
+    await page.goto("/admin");
+    await expect(page).toHaveURL(/\/app\/settings#two-step$/);
+  });
+}

@@ -39,7 +39,7 @@ describe("查詢條件的純函式", () => {
   it("顧客顯示名稱的順序：名稱、@帳號、末 4 碼", () => {
     expect(contactName({ display_name: "小美", username: "mei", external_user_id: "123456" })).toBe("小美");
     expect(contactName({ display_name: null, username: "mei", external_user_id: "123456" })).toBe("@mei");
-    expect(contactName({ display_name: null, username: null, external_user_id: "123456" })).toBe("顧客 3456");
+    expect(contactName({ display_name: null, username: null, external_user_id: "123456" })).toBe("粉絲 3456");
   });
 });
 

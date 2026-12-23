@@ -92,7 +92,7 @@
 | 7 | 留言底下出現公開回覆 | The public reply is posted. | `instagram_manage_comments`、`pages_manage_engagement` |
 | 8 | 粉絲收到私訊，打開活動頁連結 | The fan receives one private reply with the link. | `instagram_manage_messages`、`pages_messaging` |
 | 9 | 粉絲回一句話，切到後台「收件匣」，由真人回覆，手機收到 | The fan writes back and a person answers from the inbox. | `instagram_manage_messages`、`pages_messaging` |
-| 10 | 「私訊規則與 AI」：新增一條關鍵字規則，打開 AI 回覆，粉絲各傳一則訊息 | Optional: keyword answers and the AI assistant. The first AI answer says it is automated, and the fan can ask for a person. | `instagram_manage_messages`、`pages_messaging` |
+| 10 | 「私訊與 AI」：新增一條關鍵字規則，打開 AI 回覆，粉絲各傳一則訊息 | Optional: keyword answers and the AI assistant. The first AI answer says it is automated, and the fan can ask for a person. | `instagram_manage_messages`、`pages_messaging` |
 | 11 | 「社群帳號」→ 移除帳號 | The business can disconnect at any time. The token and the data of this account are deleted. | |
 
 Threads 另錄一支：連結 Threads → 用另一個帳號回覆貼文 → 收件匣出現 → 由真人公開回覆 → Threads 上看得到。

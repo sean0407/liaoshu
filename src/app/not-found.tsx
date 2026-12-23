@@ -11,9 +11,14 @@ export default function NotFound() {
       <div className="mx-auto w-full max-w-md">
         <h1 className="h-display text-[2rem] text-balance">{t.notFound.title}</h1>
         <p className="muted mt-2">{t.notFound.body}</p>
-        <Link href="/" className="btn mt-6">
-          {t.notFound.home(BRAND.name)}
-        </Link>
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <Link href="/" className="btn">
+            {t.notFound.home(BRAND.name)}
+          </Link>
+          <Link href="/help" className="muted underline underline-offset-4">
+            {t.help.center}
+          </Link>
+        </div>
       </div>
     </main>
   );

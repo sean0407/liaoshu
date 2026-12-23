@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { searchWorkspacesAction } from "@/app/actions/admin";
+import { Funnel, readDays } from "@/components/admin-funnel";
 import { WorkspacePlanForm } from "@/components/admin-plan-form";
 import { ModerationButtons } from "@/components/moderation";
+import { List, ListItem } from "@/components/list";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { pageInstead, Pager } from "@/components/pager";
 import { ReleaseEmail } from "@/components/release-email";
@@ -149,6 +151,10 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
         </p>
       )}
 
+      <Suspense fallback={<p className="muted mb-8">正在計算來訪與註冊…</p>}>
+        <Funnel days={readDays(params.days)} />
+      </Suspense>
+
       <section className="mb-8">
         <h2 className="section-title mb-2">{t.reports.title}</h2>
         {reports.data?.length === MAX_REPORTS ? <p className="muted mb-2 text-[0.88rem]">檢舉很多，先列出最早的 {MAX_REPORTS} 筆，處理完會接著顯示後面的。</p> : null}
@@ -159,7 +165,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
         ) : reported.size === 0 ? (
           <p className="muted text-[0.93rem]">{t.reports.none}</p>
         ) : (
-          <ul className="panel divide-line-soft divide-y">
+          <List>
             {[...reported.values()].map((rows) => {
               const { page: activity } = rows[0];
               return (
@@ -189,14 +195,14 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
                 </li>
               );
             })}
-          </ul>
+          </List>
         )}
       </section>
 
       {blocked.data?.length ? (
         <section className="mb-8">
           <h2 className="section-title mb-2">{t.reports.blockedTitle}</h2>
-          <ul className="panel divide-line-soft divide-y">
+          <List>
             {blocked.data.map((activity) => (
               <li key={activity.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -208,14 +214,14 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
                 <ModerationButtons name={activity.title} actions={[{ kind: "unblock", id: activity.id }]} />
               </li>
             ))}
-          </ul>
+          </List>
         </section>
       ) : null}
 
       {pauses.data?.length ? (
         <section className="mb-8">
           <h2 className="section-title mb-2">電子報暫停中</h2>
-          <ul className="panel divide-line-soft divide-y">
+          <List>
             {pauses.data.map((pause) => (
               <li key={pause.workspace_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -229,7 +235,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
                 </div>
               </li>
             ))}
-          </ul>
+          </List>
         </section>
       ) : null}
 
@@ -255,11 +261,11 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
         ) : (
           <>
             <p className="muted mb-2 text-[0.88rem]">共 {number(total)} 個，新的在前。用量從每月 1 日台北時間 00:00 起算，不含模擬帳號；AI 費用則包含模擬測試。</p>
-            <ul className="panel divide-line-soft divide-y" aria-label="客戶">
+            <List label="客戶">
               {workspaces.data.map((w) => (
                 <Workspace key={w.id} w={w} />
               ))}
-            </ul>
+            </List>
             <Pager page={page} pageCount={Math.ceil(total / PER_PAGE)} href={href} />
           </>
         )}
@@ -275,38 +281,27 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin">["se
         ) : aiRows.length === 0 ? (
           <p className="panel muted px-5 py-8 text-center">這個月還沒有用到 AI。</p>
         ) : (
-          <div className="panel relative overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>模型</th>
-                  <th>帳號</th>
-                  <th>呼叫次數</th>
-                  <th>輸入</th>
-                  <th>快取寫入</th>
-                  <th>快取讀取</th>
-                  <th>輸出</th>
-                  <th>估算費用</th>
-                  <th>每次平均</th>
-                </tr>
-              </thead>
-              <tbody>
-                {aiRows.map((row) => (
-                  <tr key={`${row.model}:${row.simulated}`}>
-                    <td className="whitespace-nowrap">{row.model}</td>
-                    <td className="whitespace-nowrap">{row.simulated ? "模擬" : "真實"}</td>
-                    <td>{number(row.calls)}</td>
-                    <td>{number(row.input_tokens)}</td>
-                    <td>{number(row.cache_write_tokens)}</td>
-                    <td>{number(row.cache_read_tokens)}</td>
-                    <td>{number(row.output_tokens)}</td>
-                    <td className="whitespace-nowrap">{row.cost === null ? "沒有價格資料" : usd(row.cost)}</td>
-                    <td className="whitespace-nowrap">{row.cost === null || row.calls === 0 ? "—" : usd(row.cost / row.calls)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <List label="本月 AI 用量">
+            {aiRows.map((row) => (
+              <ListItem key={`${row.model}:${row.simulated}`} title={`${row.model}（${row.simulated ? "模擬" : "真實"}帳號）`} status={<span>{row.cost === null ? "沒有價格資料" : usd(row.cost)}</span>}>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 pt-1 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    ["呼叫次數", number(row.calls)],
+                    ["每次平均", row.cost === null || row.calls === 0 ? "—" : usd(row.cost / row.calls)],
+                    ["輸入", number(row.input_tokens)],
+                    ["快取寫入", number(row.cache_write_tokens)],
+                    ["快取讀取", number(row.cache_read_tokens)],
+                    ["輸出", number(row.output_tokens)],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="muted text-[0.84rem]">{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </ListItem>
+            ))}
+          </List>
         )}
       </section>
     </>

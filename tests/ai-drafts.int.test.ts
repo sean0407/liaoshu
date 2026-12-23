@@ -346,7 +346,7 @@ describe("真人與暫停", () => {
     // 沒有真的連平台：只看引擎的決定，訊息會留在佇列
     await admin.from("channels").update({ status: "connected" }).eq("id", channel.id);
     const id = user();
-    expect(await say(channel, id, "可以找真人嗎")).toMatchObject({ reason: "顧客要求真人客服" });
+    expect(await say(channel, id, "可以找真人嗎")).toMatchObject({ reason: "粉絲要求真人客服" });
     await notifyWaiting(admin);
     let state = await chat(channel, id);
     expect(state).toMatchObject({ human: true, waiting: "human", out: [["system", fanText("zh-TW").chat.handoff]] });

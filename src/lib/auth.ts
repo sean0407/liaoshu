@@ -70,12 +70,13 @@ export const requireContext = cache(async (): Promise<AppContext> => {
   };
 });
 
-/** 平台管理員才能進 /admin */
+/** 平台管理員才能進 /admin，而且要先開啟兩步驟驗證 */
 export const requirePlatformAdmin = cache(async () => {
   const { user } = await requireUser();
   const db = adminDb();
-  const { data } = await db.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (!data) redirect("/app");
+  const { data } = await db.rpc("platform_admin_state", { p_user: user.id });
+  if (data === "two_step") redirect("/app/settings#two-step");
+  if (data !== "ok") redirect("/app");
   return { user, db };
 });
 

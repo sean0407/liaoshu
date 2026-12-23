@@ -59,7 +59,7 @@ export const collectNodeSchema = z.object({
   field: z.enum(["email", "phone", "text"]),
   prompt: text,
   retry: text,
-  /** field 為 text 時，答案存到顧客自訂欄位的名稱 */
+  /** field 為 text 時，答案存到粉絲自訂欄位的名稱 */
   saveAs: z
     .string()
     .trim()
@@ -95,7 +95,7 @@ export const tagNodeSchema = z.object({
 export const handoffNodeSchema = z.object({
   id: nodeId,
   type: z.literal("handoff"),
-  /** 轉真人時先告知顧客的話，可留空 */
+  /** 轉真人時先告知粉絲的話，可留空 */
   text: z.string().trim().max(FLOW_LIMITS.text).default(""),
 });
 
@@ -136,12 +136,12 @@ export function nodeTargets(node: FlowNode): (string | null)[] {
   }
 }
 
-/** 訊息節點是否帶有需要顧客點選的選項 */
+/** 訊息節點是否帶有需要粉絲點選的選項 */
 export function hasChoices(node: MessageNode): boolean {
   return node.quickReplies.length > 0 || node.buttons.some((b) => b.type === "postback");
 }
 
-/** 不用等顧客回應就會自動接下去的步驟（訊息有選項時會停下來等顧客點選） */
+/** 不用等粉絲回應就會自動接下去的步驟（訊息有選項時會停下來等粉絲點選） */
 function autoTargets(node: FlowNode): (string | null)[] {
   switch (node.type) {
     case "message":
@@ -156,7 +156,7 @@ function autoTargets(node: FlowNode): (string | null)[] {
   }
 }
 
-/** 找出「不等顧客回應就繞回前面」的循環，回傳循環上其中一個步驟的代號；沒有循環回傳 null */
+/** 找出「不等粉絲回應就繞回前面」的循環，回傳循環上其中一個步驟的代號；沒有循環回傳 null */
 export function findAutoLoop(nodes: FlowNode[]): string | null {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const state = new Map<string, "visiting" | "done">();
@@ -217,7 +217,7 @@ export const flowStructureSchema = z
     }
   });
 
-/** 存檔用：結構檢查，再加上「不能不等顧客回應就繞回前面」 */
+/** 存檔用：結構檢查，再加上「不能不等粉絲回應就繞回前面」 */
 export const flowDefinitionSchema = flowStructureSchema.superRefine((def, ctx) => {
     const loop = findAutoLoop(def.nodes);
     if (loop) {
@@ -225,7 +225,7 @@ export const flowDefinitionSchema = flowStructureSchema.superRefine((def, ctx) =
         code: "custom",
         // 帶上步驟的位置，編輯器會顯示成「第 N 步」。
         path: ["nodes", def.nodes.findIndex((n) => n.id === loop)],
-        message: "這一步會不停重複：中間沒有任何一步等顧客回應就繞回來了。請在中間加上按鈕或收集資料的步驟，或改接到別的步驟",
+        message: "這一步會不停重複：中間沒有任何一步等粉絲回應就繞回來了。請在中間加上按鈕或收集資料的步驟，或改接到別的步驟",
       });
     }
   });
@@ -243,11 +243,11 @@ export function parseFlowDefinition(value: unknown): FlowDefinition {
   return parsed.success ? parsed.data : EMPTY_FLOW;
 }
 
-/** 顧客進行到一半的流程狀態，存在 contacts.flow_state */
+/** 粉絲進行到一半的流程狀態，存在 contacts.flow_state */
 export const flowStateSchema = z.object({
   flow_id: z.string().uuid(),
   node_id: nodeId,
-  /** choice：等顧客點選項；input：等顧客輸入資料；any：等顧客回任何訊息後繼續 */
+  /** choice：等粉絲點選項；input：等粉絲輸入資料；any：等粉絲回任何訊息後繼續 */
   awaiting: z.enum(["choice", "input", "any"]),
   attempts: z.number().int().min(0).default(0),
   started_at: z.string(),
@@ -279,7 +279,7 @@ export function usesFollowerCheck(def: FlowDefinition): boolean {
 
 /**
  * 給編輯器用的提醒（不擋存檔）。
- * 留言觸發的第一則私訊，平台規定只能送一則，之後要等顧客回應才能繼續。
+ * 留言觸發的第一則私訊，平台規定只能送一則，之後要等粉絲回應才能繼續。
  */
 export function flowWarnings(def: FlowDefinition): string[] {
   const warnings: string[] = [];
@@ -289,7 +289,7 @@ export function flowWarnings(def: FlowDefinition): string[] {
 
   if (start.type === "message" && !hasChoices(start) && start.next) {
     warnings.push(
-      "第一則訊息沒有按鈕或快速回覆：用在留言回覆時，顧客要先回覆任何訊息，後面的步驟才會送出。建議在第一則訊息加上按鈕。",
+      "第一則訊息沒有按鈕或快速回覆：用在留言回覆時，粉絲要先回覆任何訊息，後面的步驟才會送出。建議在第一則訊息加上按鈕。",
     );
   }
   if (start.type === "condition" || start.type === "tag") {

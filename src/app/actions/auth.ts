@@ -5,13 +5,18 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { t } from "@/i18n/app";
-import { confirmLink, newToken, passwordProblem, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
+import { closeAccount, confirmLink, newToken, passwordProblem, requestLink, setPassword, signIn, signOut, signUp } from "@/lib/accounts";
 import { requireContext, requireUser } from "@/lib/auth";
+import { eraseClosing } from "@/lib/closing";
 import { clientIp } from "@/lib/client-ip";
 import { adminDb } from "@/lib/db/client";
+import { accountMail } from "@/lib/email/account-mail";
 import { mailReady, sendEmail, type SendEmail } from "@/lib/email/send";
 import { acceptProof } from "@/lib/proof-of-work";
 import { browserCookie, sessionCookie } from "@/lib/session-cookie";
+import { withSubrequests } from "@/lib/subrequests";
+import { isSource } from "@/lib/source";
+import { disableTwoStep, enableTwoStep, passTwoStep, startTwoStep, type Setup } from "@/lib/two-step";
 import { done, fail, type ActionState } from "./types";
 
 // 登入、註冊與重設密碼的表單動作。規則在 src/lib/accounts.ts。
@@ -56,9 +61,9 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
     return { ...fail(FAILED), email: email.data };
   }
   if (signedIn.result === "busy") return { ...fail("嘗試太多次了，請過幾分鐘再試，或按「忘記密碼」用信箱登入。"), email: email.data };
-  if (signedIn.result !== "ok") return bad;
+  if (signedIn.result !== "ok" && signedIn.result !== "second") return bad;
   await startSession(signedIn.session);
-  redirect("/app");
+  redirect(signedIn.result === "second" ? "/two-step" : "/app");
 }
 
 export async function signUpAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -70,9 +75,10 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   if (problem) return { ...fail(problem), email: email.data };
   if (!mailReady()) return { ...fail(NO_MAIL), email: email.data };
   const browser = (await browserCookie.read()) ?? newToken();
+  const source = formData.get("source");
   try {
     if (!(await acceptProof(adminDb(), "signup", formData.get("proof")))) return { ...fail("剛剛的自動檢查沒有完成，請再按一次「建立帳號」。"), email: email.data };
-    if ((await signUp({ email: email.data, password: password.data, browser }, await deps())) === "busy") return { ...fail(BUSY), email: email.data };
+    if ((await signUp({ email: email.data, password: password.data, browser, source: isSource(source) ? source : undefined }, await deps())) === "busy") return { ...fail(BUSY), email: email.data };
   } catch (err) {
     logFailure("註冊失敗", err);
     return { ...fail(FAILED), email: email.data };
@@ -138,7 +144,7 @@ export async function confirmLinkAction(_prev: ActionState, formData: FormData):
   if (confirmed.result === "expired") return expired;
   await startSession(confirmed.session);
   await browserCookie.clear();
-  redirect(confirmed.result === "verified" ? "/onboarding" : "/reset-password");
+  redirect({ verified: "/onboarding", set_password: "/reset-password", second: "/two-step" }[confirmed.result]);
 }
 
 /** 透過信件連結登入後設定新密碼。完成後登出其他裝置。 */
@@ -167,6 +173,99 @@ export async function signOutAction(): Promise<void> {
   await sessionCookie.clear();
   if (session) await signOut(session, adminDb()).catch((err: unknown) => logFailure("登出失敗", err));
   redirect("/login");
+}
+
+const CODE_BUSY = { busy: "嘗試太多次了，請過 15 分鐘再試。", busy_day: "今天嘗試太多次了，請明天再試。" };
+
+/** 登入的第二步：驗證 App 的 6 位數或備用碼 */
+export async function twoStepAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const code = textField.safeParse(formData.get("code"));
+  let passed;
+  try {
+    passed = await passTwoStep((await sessionCookie.read()) ?? "", code.data ?? "", adminDb());
+  } catch (err) {
+    logFailure("兩步驟驗證失敗", err);
+    return fail(FAILED);
+  }
+  if (passed.result === "busy" || passed.result === "busy_day") return fail(CODE_BUSY[passed.result]);
+  if (passed.result === "bad") {
+    if (passed.warn && mailReady()) await sendLater(accountMail(passed.warn, { kind: "twoStepWrong" }));
+    return fail(t.settings.twoStep.badCode);
+  }
+  if (passed.result !== "ok") redirect("/login");
+  redirect(passed.canReset ? "/reset-password" : "/app");
+}
+
+export async function startTwoStepAction(_prev: ActionState, formData: FormData): Promise<ActionState & { setup?: Setup }> {
+  await requireUser();
+  const password = textField.safeParse(formData.get("password"));
+  let started;
+  try {
+    started = await startTwoStep((await sessionCookie.read())!, password.data ?? "", adminDb());
+  } catch (err) {
+    logFailure("無法開始設定兩步驟驗證", err);
+    return fail(FAILED);
+  }
+  if (started.result === "busy") return fail("嘗試太多次了，請過 1 小時再試。");
+  if (started.result === "bad") return fail(t.settings.close.badPassword);
+  if (started.result !== "ok") return fail(t.settings.twoStep.expired);
+  return { ok: true, setup: started.setup };
+}
+
+/** 成功時回傳備用碼，畫面只顯示這一次 */
+export async function enableTwoStepAction(_prev: ActionState, formData: FormData): Promise<ActionState & { codes?: string[] }> {
+  await requireUser();
+  const code = textField.safeParse(formData.get("code"));
+  let enabled;
+  try {
+    enabled = await enableTwoStep((await sessionCookie.read())!, code.data ?? "", adminDb());
+  } catch (err) {
+    logFailure("無法開啟兩步驟驗證", err);
+    return fail(FAILED);
+  }
+  if (enabled.result === "busy" || enabled.result === "busy_day") return fail(CODE_BUSY[enabled.result]);
+  if (enabled.result === "bad") return fail(t.settings.twoStep.badCode);
+  if (enabled.result !== "ok") return fail(t.settings.twoStep.expired);
+  if (mailReady()) await sendLater(accountMail(enabled.email, { kind: "twoStepOn" }));
+  return { ok: true, codes: enabled.codes };
+}
+
+export async function disableTwoStepAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireUser();
+  const input = z.object({ password: textField, code: textField }).safeParse({ password: formData.get("password"), code: formData.get("code") });
+  if (!input.success) return fail(t.settings.twoStep.badBoth);
+  let disabled;
+  try {
+    disabled = await disableTwoStep((await sessionCookie.read())!, input.data.password, input.data.code, adminDb());
+  } catch (err) {
+    logFailure("無法關閉兩步驟驗證", err);
+    return fail(FAILED);
+  }
+  if (disabled.result === "busy" || disabled.result === "busy_day") return fail(CODE_BUSY[disabled.result]);
+  if (disabled.result === "bad") return fail(t.settings.twoStep.badBoth);
+  if (disabled.result !== "ok") return fail(t.settings.twoStep.expired);
+  if (mailReady()) await sendLater(accountMail(disabled.email, { kind: "twoStepOff" }));
+  revalidatePath("/app/settings");
+  return done(t.settings.twoStep.turnedOff);
+}
+
+/** 刪除帳號。先停用與登出，回應送出後才刪資料；沒刪完的由排程接著做。 */
+export async function closeAccountAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const { user } = await requireContext();
+  const password = textField.safeParse(formData.get("password"));
+  let result;
+  try {
+    result = password.success ? await closeAccount((await sessionCookie.read())!, user.id, password.data, adminDb()) : "bad";
+  } catch (err) {
+    logFailure("刪除帳號失敗", err);
+    return fail(FAILED);
+  }
+  if (result === "busy") return fail("嘗試太多次了，請過 1 小時再試。");
+  if (result === "bad") return fail(t.settings.close.badPassword);
+  if (result === "admin") return fail(t.settings.close.admin);
+  if (result === "ok") after(() => withSubrequests(() => eraseClosing(adminDb())).catch((err: unknown) => logFailure("還沒刪完，留給排程", err)));
+  await sessionCookie.clear();
+  redirect(result === "ok" ? "/account-closed" : "/login");
 }
 
 const workspaceName = z.string().trim().min(1, "請輸入名稱").max(80, "名稱最多 80 字");

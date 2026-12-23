@@ -2,61 +2,100 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense } from "react";
+import { Icon } from "@/components/icons";
 import { t } from "@/i18n/app";
+import { helpTopicOf, SECTIONS, SETTINGS, sectionOf, tabsOf } from "@/lib/menu";
 
-const ITEMS = [
-  { href: "/app", label: "總覽" },
-  { href: "/app/pages", label: t.nav.pages },
-  { href: "/app/fans", label: t.nav.fans },
-  { href: "/app/broadcasts", label: t.nav.broadcasts },
-  { href: "/app/inbox", label: t.nav.inbox },
-  { href: "/app/campaigns", label: "留言回覆" },
-  { href: "/app/flows", label: "私訊流程" },
-  { href: "/app/dm", label: "私訊規則與 AI" },
-  { href: "/app/contacts", label: t.nav.contacts },
-  { href: "/app/channels", label: "社群帳號" },
-  { href: "/app/simulator", label: "模擬測試" },
-  { href: "/app/settings", label: "方案與設定" },
-];
-
-function NavList({ pathname }: { pathname: string }) {
-  const nav = useRef<HTMLElement>(null);
-  // 手機的選單是橫向捲動的，讓目前這一頁停在中間看得到的位置
-  useEffect(() => {
-    const active = nav.current?.querySelector<HTMLElement>("[aria-current]");
-    if (nav.current && active) nav.current.scrollLeft = active.offsetLeft - nav.current.offsetLeft - (nav.current.clientWidth - active.offsetWidth) / 2;
-  }, [pathname]);
+/** 目前所在頁面要到瀏覽器端才知道（動態路由），先顯示沒有標示的選單再補上 */
+function WithPath({ render }: { render: (pathname: string) => React.ReactNode }) {
   return (
-    <nav ref={nav} aria-label="主選單" className="flex gap-1 overflow-x-auto px-3 pb-2 md:flex-col md:overflow-visible md:pb-0">
-      {ITEMS.map((item) => {
-        const active = item.href === "/app" ? pathname === "/app" : pathname.startsWith(item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-            className={`shrink-0 rounded-md px-3 py-1.5 text-[0.93rem] whitespace-nowrap ${
-              active ? "bg-jade-tint font-medium text-jade-deep" : "text-ink-soft hover:bg-line-soft hover:text-ink"
-            }`}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <Suspense fallback={render("")}>
+      <Current render={render} />
+    </Suspense>
   );
 }
 
-function ActiveNav() {
-  return <NavList pathname={usePathname()} />;
+/** 停在這一項底下的其他頁時是 true，正好在這一頁才是 page */
+const current = (pathname: string, item: { href: string }) => (sectionOf(pathname) !== item ? undefined : pathname === item.href ? "page" : "true");
+
+function Current({ render }: { render: (pathname: string) => React.ReactNode }) {
+  return render(usePathname());
 }
 
-/** 目前所在頁面要到瀏覽器端才知道（動態路由），先顯示沒有標示的選單再補上 */
+/** 主選單：手機固定在畫面底部，電腦在左側 */
 export function NavLinks() {
   return (
-    <Suspense fallback={<NavList pathname="" />}>
-      <ActiveNav />
-    </Suspense>
+    <WithPath
+      render={(pathname) => (
+        <nav aria-label="主選單" className="main-nav">
+          {SECTIONS.map((item) => (
+            <Link key={item.href} href={item.href} aria-current={current(pathname, item)} className="main-nav-item">
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
+    />
+  );
+}
+
+export function SettingsLink() {
+  return (
+    <WithPath
+      render={(pathname) => (
+        <Link href={SETTINGS.href} aria-current={current(pathname, SETTINGS)} className="settings-link">
+          <Icon name="settings" className="size-5" />
+          {SETTINGS.label}
+        </Link>
+      )}
+    />
+  );
+}
+
+/** 每一頁最下面的說明與客服。開新分頁，寫到一半的內容才不會不見 */
+export function HelpLinks({ titles }: { titles: Record<string, string> }) {
+  return (
+    <WithPath
+      render={(pathname) => {
+        const topic = helpTopicOf(pathname);
+        return (
+          <nav aria-label={t.help.title} className="help-links">
+            <span>{t.help.link}</span>
+            <a href={`/help/${topic}`} target="_blank" rel="noopener">
+              {titles[topic]}
+            </a>
+            <a href="/help" target="_blank" rel="noopener">
+              {t.help.center}
+            </a>
+            <a href="/help/contact" target="_blank" rel="noopener">
+              {t.help.contact}
+            </a>
+          </nav>
+        );
+      }}
+    />
+  );
+}
+
+/** 同一項底下的頁面切換 */
+export function SectionTabs() {
+  return (
+    <WithPath
+      render={(pathname) => {
+        const tabs = tabsOf(pathname);
+        if (tabs.length === 0) return null;
+        return (
+          <nav aria-label={t.nav.tabs(sectionOf(pathname)!.label)} className="tabs">
+            {tabs.map((tab) => (
+              <Link key={tab.href} href={tab.href} aria-current={tab.href === pathname ? "page" : undefined} className="tab">
+                {tab.label}
+              </Link>
+            ))}
+          </nav>
+        );
+      }}
+    />
   );
 }

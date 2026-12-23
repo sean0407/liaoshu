@@ -9,7 +9,7 @@ import { SIM_USERS } from "@/lib/sim-users";
 import { adminDb } from "@/lib/db/client";
 import { MESSAGE_COLUMNS, toThreadMessage, type ThreadMessage } from "@/lib/thread";
 
-// 模擬器：以假顧客的身分留言、傳訊、點按鈕。事件格式與 Meta 的 Webhook 相同，
+// 模擬器：以假粉絲的身分留言、傳訊、點按鈕。事件格式與 Meta 的 Webhook 相同，
 // 走的是和正式環境同一套處理流程，只是最後不會真的打 Meta API。
 
 export type SimThread = {
@@ -122,7 +122,7 @@ export async function simPostbackAction(channelId: string, userId: string, title
   return loadThread(parsed.channelId, parsed.userId, describe(outcomes));
 }
 
-/** 切換假顧客是否已追蹤帳號（測試「追蹤後領取」流程用） */
+/** 切換假粉絲是否已追蹤帳號（測試「追蹤後領取」流程用） */
 export async function simSetFollowerAction(channelId: string, userId: string, isFollower: boolean): Promise<SimThread> {
   const parsed = base.parse({ channelId, userId });
   const { ctx, channel } = await resolve(parsed.channelId, parsed.userId);
@@ -135,7 +135,7 @@ export async function simSetFollowerAction(channelId: string, userId: string, is
   return loadThread(parsed.channelId, parsed.userId);
 }
 
-/** 清掉這位假顧客的所有紀錄，重新測試 */
+/** 清掉這位假粉絲的所有紀錄，重新測試 */
 export async function simResetAction(channelId: string, userId: string): Promise<SimThread> {
   const parsed = base.parse({ channelId, userId });
   const { ctx, channel } = await resolve(parsed.channelId, parsed.userId);
@@ -145,5 +145,5 @@ export async function simResetAction(channelId: string, userId: string): Promise
     .eq("workspace_id", ctx.workspace.id)
     .eq("channel_id", channel.id)
     .eq("external_user_id", parsed.userId);
-  return loadThread(parsed.channelId, parsed.userId, "已清除這位顧客的紀錄。");
+  return loadThread(parsed.channelId, parsed.userId, "已清除這位粉絲的紀錄。");
 }

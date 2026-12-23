@@ -67,7 +67,7 @@ describe("內容格式", () => {
     });
   });
 
-  const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", lineChannelId: "", ...sample("claim", organizer) });
+  const newDraft = (organizer: string): PageDraft => ({ id: "a", status: "draft", locale: "zh-TW", tags: "", endsAt: "", url: "", lineChannelId: "", searchListed: false, ...sample("claim", organizer) });
 
   it("換玩法：沒改過就換成新範例，改過就保留寫好的字並補上缺的部分", () => {
     const fresh = switchKind(newDraft("小安"), "quiz");

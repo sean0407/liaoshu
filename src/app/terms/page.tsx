@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import { ContactEmail, LegalPage, operatorName } from "@/components/legal-page";
+import { ContactEmail, operatorName } from "@/components/legal-page";
+import { LegalPage } from "@/components/site/legal-article";
 import { BRAND } from "@/lib/brand";
+import { publicMetadata } from "@/lib/site";
 
-export const metadata: Metadata = { title: "服務條款" };
+export const metadata = publicMetadata({ path: "/terms", title: "服務條款", description: "使用聊熟的條款：帳號責任、不能做的事、平台規則、費用、資料與終止服務。" });
 
 export default function TermsPage() {
   return (
@@ -33,7 +34,7 @@ export default function TermsPage() {
         </li>
         <li>你透過本服務傳送的內容（回覆、私訊、連結、AI 回覆依據的商家資訊）由你負責，不得違法、侵權、詐騙或誤導。</li>
         <li>
-          你透過本服務蒐集的顧客資料，你是資料的控制者，應告知顧客蒐集目的並依法處理。顧客要求查詢或刪除時，你應配合處理。
+          你透過本服務蒐集的粉絲資料，你是資料的控制者，應告知粉絲蒐集目的並依法處理。粉絲要求查詢或刪除時，你應配合處理。
         </li>
         <li>
           活動由你主辦。你要照活動頁寫的內容送出禮物與獎品，並自行負責抽獎的規則、兌獎、稅務與相關法令。本服務提供隨機抽選與公開的抽獎紀錄，但不是主辦人，也不負責兌獎。
@@ -55,7 +56,7 @@ export default function TermsPage() {
 
       <h2>方案與費用</h2>
       <p>
-        目前提供免費方案，功能與用量上限列在後台的「方案與設定」。用完只會暫停對應的功能，不會自動扣款，也不會自動升級；你的名單與內容都會保留，可以匯出。日後推出付費方案時，付費方案的價格、付款方式與退費規則，以你訂購時的說明為準。我們調整價格時，會在生效前通知你。
+        目前提供免費方案，功能與用量上限列在後台的「設定 → 方案」。用完只會暫停對應的功能，不會自動扣款，也不會自動升級；你的名單與內容都會保留，可以匯出。日後推出付費方案時，付費方案的價格、付款方式與退費規則，以你訂購時的說明為準。我們調整價格時，會在生效前通知你。
       </p>
 
       <h2>服務變更與中斷</h2>
@@ -70,7 +71,7 @@ export default function TermsPage() {
 
       <h2>終止</h2>
       <p>
-        你可以隨時停止使用本服務，並寫信到 <ContactEmail /> 要求刪除帳號。帳號刪除後，你的資料會依
+        你可以隨時停止使用本服務，並在後台的「設定」刪除帳號，或寫信到 <ContactEmail /> 要求刪除。帳號刪除後，你的資料會依
         <Link href="/privacy">隱私權政策</Link>刪除，無法復原。
       </p>
 

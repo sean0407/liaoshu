@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import { deletePageAction, savePageAction, setPageStatusAction } from "@/app/actions/pages";
+import { GET as exportFans } from "@/app/app/fans/export/route";
 import { fanText } from "@/i18n/fan";
 import { accountMail } from "@/lib/email/account-mail";
 import { MailError } from "@/lib/email/send";
 import type { Database } from "@/lib/database.types";
 import type { Db } from "@/lib/db/client";
 import type { Email } from "@/lib/email/send";
-import { confirmEntry, entryEmail, getPublicPage, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
+import { confirmEntry, entryEmail, getPublicPage, listedPages, purgePageLeftovers, submitEntry, type EntryInput } from "@/lib/pages/entries";
 import { listFans, listPages } from "@/lib/pages/lists";
 import { emailKey, pageContentSchema, resolveAnswers, type PageContent } from "@/lib/pages/types";
 import { PLANS, weekStartIso } from "@/lib/plans";
@@ -107,6 +109,48 @@ afterAll(async () => {
     await admin.from("workspaces").delete().eq("id", t.workspaceId);
     await removeUser(t.userId);
   }
+});
+
+describe("搜尋引擎收錄", () => {
+  const listed = async () => (await listedPages(admin)).map((p) => p.slug);
+
+  it("預設不收錄；商家打開後才收錄，別人改不到", async () => {
+    const page = await newPage(a.workspaceId);
+    expect((await getPublicPage(admin, page.slug))!.listed).toBe(false);
+    expect(await listed()).not.toContain(page.slug);
+
+    const edit = { id: page.id, title: page.title, locale: "zh-TW" as const, content: CONTENT, tags: [], endsAt: null, searchListed: true };
+    signedIn.as = { db: b.client, workspace: { id: b.workspaceId }, plan: PLANS.business };
+    expect((await savePageAction(edit)).error).toBeTruthy();
+    expect(await listed()).not.toContain(page.slug);
+
+    signedIn.as = { db: a.client, workspace: { id: a.workspaceId }, plan: PLANS.business };
+    expect(await savePageAction(edit)).toMatchObject({ ok: true });
+    expect((await getPublicPage(admin, page.slug))!.listed).toBe(true);
+    expect(await listed()).toContain(page.slug);
+
+    // 舊的分頁沒有送這個欄位時，不會把設定改掉
+    expect(await savePageAction({ ...edit, searchListed: undefined })).toMatchObject({ ok: true });
+    expect(await listed()).toContain(page.slug);
+  });
+
+  it("草稿、暫停、過期、被停用的活動與帳號，打開了也不收錄", async () => {
+    const now = new Date();
+    const pages = {
+      live: await newPage(b.workspaceId, { search_listed: true }),
+      draft: await newPage(b.workspaceId, { search_listed: true, status: "draft" }),
+      paused: await newPage(b.workspaceId, { search_listed: true, status: "paused" }),
+      past: await newPage(b.workspaceId, { search_listed: true, ends_at: new Date(now.getTime() - 1000).toISOString() }),
+      blocked: await newPage(b.workspaceId, { search_listed: true, status: "paused", blocked_at: now.toISOString() }),
+    };
+    const slugs = await listed();
+    expect(Object.entries(pages).filter(([, p]) => slugs.includes(p.slug)).map(([name]) => name)).toEqual(["live"]);
+    for (const name of ["paused", "past"] as const) expect((await getPublicPage(admin, pages[name].slug))!.listed, name).toBe(false);
+
+    await admin.from("workspaces").update({ suspended_at: now.toISOString() }).eq("id", b.workspaceId);
+    expect(await listed()).not.toContain(pages.live.slug);
+    await admin.from("workspaces").update({ suspended_at: null }).eq("id", b.workspaceId);
+  });
 });
 
 describe("純函式", () => {
@@ -699,6 +743,19 @@ describe("後台的活動列表與粉絲名單", () => {
 
       expect(await listPages(b.client, t.workspaceId, 1)).toEqual({ rows: [], total: 0 });
       expect((await listFans(b.client, t.workspaceId, all)).total).toBe(0);
+
+      // 匯出和畫面用同一套篩選，也拿不到別人的名單
+      const csv = async (as: { client: Db; workspaceId: string }, query = "") => {
+        signedIn.as = { db: as.client, workspace: { id: as.workspaceId } };
+        const response = await exportFans(new NextRequest(`https://x.test/app/fans/export${query}`));
+        expect(response.status).toBe(200);
+        return (await response.text()).trim().split("\r\n").slice(1);
+      };
+      const lines = await csv(t);
+      expect(lines).toHaveLength(3);
+      expect(lines.find((l) => l.toLowerCase().includes(`find_${id}@example.test`))).toMatch(/"可以聯絡","一",".+","一：膚質？ 油：預算？ 五百內"$/);
+      expect(await csv(t, `?tag=${encodeURIComponent("乾肌")}&from=${p1.id}`)).toEqual([expect.stringContaining(`other.${id}@example.test`)]);
+      expect(await csv(b)).not.toContainEqual(expect.stringContaining(id));
     } finally {
       await admin.from("workspaces").delete().eq("id", t.workspaceId);
       await removeUser(t.userId);

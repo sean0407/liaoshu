@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 // 真瀏覽器測試：狀態碼、主要流程、每一頁在手機寬度的版面。
 // 需要先 npm run setup 與 npm run build。
 // E2E_TARGET=cloudflare 改在 Workers 的執行環境裡跑（要先 npm run cf:build）；E2E_URL 測已經在跑的網站。
-//截圖存在 e2e-results/，在 GitHub Actions 會附在執行紀錄裡。
+// 截圖存在 e2e-results/，在 GitHub Actions 會附在執行紀錄裡。
 
 const PORT = 3199;
 /** 假的 Claude，見 tests/helpers/fake-claude.mjs */
@@ -22,8 +22,10 @@ const command = process.env.E2E_TARGET === "cloudflare" ? `npx wrangler dev --po
 
 export default defineConfig({
   testDir: "e2e",
+  // 速度測試很久，而且同時跑別的會不準，分開執行：SPEED=1 npx playwright test speed
+  testIgnore: process.env.SPEED ? [] : "speed.spec.ts",
   outputDir: "e2e-results/failures",
-  workers: process.env.CI ? 2 : 3,
+  workers: process.env.SPEED ? 1 : process.env.CI ? 2 : 4,
   forbidOnly: Boolean(process.env.CI),
   reporter: [["list"]],
   timeout: 60_000,

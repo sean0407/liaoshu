@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect } from "@playwright/test";
-import { layoutProblems, newTenant, signInAs, sql, test } from "./helpers";
+import { layoutProblems, newTenant, signInAs, sql, turnOnTwoStep, test } from "./helpers";
 
 // 額度用完的活動頁、粉絲檢舉、平台停用活動與帳號：從畫面走一次，並看手機版面。
 
@@ -15,9 +16,14 @@ const livePage = (workspaceId: string) =>
 for (const width of [320, 375]) {
   test(`檢舉、停用活動、停用帳號（${width}）`, async ({ browser }) => {
     test.setTimeout(120_000);
+    // 每次用不同的店名，不會認到以前留下的資料
+    const shopName = `${LONG}${width}${randomUUID().slice(0, 4)}`;
     const phone = { viewport: { width, height: 740 }, hasTouch: true, isMobile: true, locale: "zh-TW" };
-    const [shop, boss] = [await newTenant(`${LONG}${width}`), await newTenant("平台")];
+    const [shop, boss] = [await newTenant(shopName), await newTenant("平台")];
     await sql((db) => db.query("insert into public.platform_admins (user_id) values ($1)", [boss.userId]));
+    await sql((db) => turnOnTwoStep(db, boss.userId));
+    // 平台管理先列最早的 200 筆檢舉；本機跑很多次之後，以前留下的會把這次的擠到後面
+    await sql((db) => db.query("update public.page_reports set resolved_at = now() where resolved_at is null and created_at < now() - interval '10 minutes' and workspace_id in (select id from public.workspaces where name like $1)", [`${LONG}%`]));
     const activity = await livePage(shop.workspaceId);
     const fan = await (await browser.newContext(phone)).newPage();
     const adminContext = await browser.newContext(phone);
@@ -54,7 +60,7 @@ for (const width of [320, 375]) {
     // 平台停用活動
     admin.on("dialog", (dialog) => dialog.accept());
     await admin.goto("/admin");
-    const row = admin.getByRole("listitem").filter({ hasText: "對方要我先匯款才給獎品" }).filter({ hasText: `${LONG}${width}` });
+    const row = admin.getByRole("listitem").filter({ hasText: "對方要我先匯款才給獎品" }).filter({ hasText: shopName });
     await row.getByRole("button", { name: "停用這個活動" }).click();
     await expect(row).toHaveCount(0);
     expect((await fan.goto(`/p/${activity.slug}`))!.status()).toBe(404);
@@ -64,7 +70,7 @@ for (const width of [320, 375]) {
     await shot(owner, "page-blocked");
 
     // 處理錯了可以恢復，主辦人再自己上線
-    const stopped = admin.getByRole("listitem").filter({ hasText: `${LONG}${width}` }).filter({ has: admin.getByRole("button", { name: "恢復活動" }) });
+    const stopped = admin.getByRole("listitem").filter({ hasText: shopName }).filter({ has: admin.getByRole("button", { name: "恢復活動" }) });
     await expect(stopped).toBeVisible();
     await shot(admin, "admin-blocked");
     await stopped.getByRole("button", { name: "恢復活動" }).click();
@@ -83,7 +89,7 @@ for (const width of [320, 375]) {
     await expect(admin.getByRole("button", { name: "看全部" })).toHaveCount(0);
 
     // 停用整個帳號，再恢復
-    const workspace = admin.getByRole("list", { name: "客戶" }).getByRole("listitem").filter({ hasText: `${LONG}${width}` }).first();
+    const workspace = admin.getByRole("list", { name: "客戶" }).getByRole("listitem").filter({ hasText: shopName }).first();
     await workspace.getByRole("button", { name: "停用整個帳號" }).click();
     await expect(workspace.getByText("已停用")).toBeVisible();
     await owner.goto("/app/pages");

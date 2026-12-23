@@ -14,3 +14,33 @@ export function csvCell(value: string): string {
   const safe = risky || /^[\t\r]/.test(value) ? `'${value}` : value;
   return `"${safe.replace(/"/g, '""')}"`;
 }
+
+const DATE_TIME = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Taipei",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** 台灣時間的 YYYY-MM-DD HH:mm */
+export const csvTime = (iso: string | null): string => (iso ? DATE_TIME.format(new Date(iso)) : "");
+
+/** 下載用的回應。檔名是「<name>-YYYYMMDD.csv」 */
+export function csvResponse(name: string, rows: string[][]): Response {
+  // 開頭的 BOM 讓 Excel 用 UTF-8 開啟，中文才不會變亂碼。
+  return new Response(`\ufeff${rows.map((cells) => cells.map(csvCell).join(",")).join("\r\n")}\r\n`, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${name}-${DATE.format(new Date()).replaceAll("-", "")}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export const csvError = (message: string): Response =>
+  new Response(message, { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });

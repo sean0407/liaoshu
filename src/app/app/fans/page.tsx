@@ -6,6 +6,7 @@ import { deleteFanAction } from "@/app/actions/pages";
 import { ActionButton } from "@/components/form-bits";
 import { sourceName } from "@/components/pages/fan-harvest";
 import { pageInstead, Pager } from "@/components/pager";
+import { List, ListItem } from "@/components/list";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
@@ -106,24 +107,23 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
         <>
           <p className="muted mb-2 flex flex-wrap gap-x-4 text-[0.88rem] [overflow-wrap:anywhere]">
             {text.count(total.toLocaleString("zh-TW"))}
+            <a href={href(filters).replace("/app/fans", "/app/fans/export")} className="text-jade-deep underline underline-offset-2">
+              {text.export.button}
+            </a>
             {tag && !q && !from ? (
               <Link href={`/app/broadcasts/new?tag=${encodeURIComponent(tag)}`} className="min-w-0 text-jade-deep underline underline-offset-2">
                 {t.broadcasts.toFans(tag)}
               </Link>
             ) : null}
           </p>
-          <ul className="panel divide-line-soft divide-y">
+          <List label={text.title}>
             {rows.map((fan) => {
               const mail = fan.contact_points.find((c) => c.kind === "email");
               const email = mail?.value;
               const reachable = fan.contact_points.some((c) => !c.opted_out_at);
               const name = fan.display_name || email || (fan.contacts[0] ? contactName(fan.contacts[0]) : "—");
               return (
-                <li key={fan.id} className="px-4 py-4 sm:px-5">
-                  <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
-                    <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{name}</p>
-                    <span className={reachable ? "status status-ripe" : "status"}>{reachable ? text.reachable : text.optedOut}</span>
-                  </div>
+                <ListItem key={fan.id} title={name} status={<span className={reachable ? "status status-ripe" : "status"}>{reachable ? text.reachable : text.optedOut}</span>}>
                   <p className="muted mt-0.5 text-[0.88rem] [overflow-wrap:anywhere]">
                     {fan.display_name && email ? `${email}　` : ""}
                     {formatDateTime(fan.first_reachable_at)}　{text.from(sourceName(fan.page?.title, fan.source))}
@@ -176,10 +176,10 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/fans">[
                       </ActionButton>
                     </div>
                   </details>
-                </li>
+                </ListItem>
               );
             })}
-          </ul>
+          </List>
         </>
       )}
       <Pager page={page} pageCount={pageCount} href={(n) => href(filters, n)} />

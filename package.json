@@ -15,6 +15,7 @@
     "db:deploy": "node scripts/migrate.mjs --deploy",
     "db:reset": "docker compose down -v && npm run setup",
     "e2e": "playwright test",
+    "launch:check": "node scripts/launch-check.mjs",
     "cf:build": "opennextjs-cloudflare build && opennextjs-cloudflare populateCache local"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@opennextjs/cloudflare": "^1.21.2",
     "@playwright/test": "1.66.0",
     "@tailwindcss/turbopack": "4.3.3",
@@ -38,9 +40,11 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "age-encryption": "0.4.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "jsdom": "^31.3.0",
+    "lighthouse": "^13.9.1",
     "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",

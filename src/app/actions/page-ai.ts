@@ -10,7 +10,7 @@ import { requireContext } from "@/lib/auth";
 import { adminDb } from "@/lib/db/client";
 import { fillTemplate, TEMPLATE_LIMITS } from "@/lib/pages/template";
 import { findText, listTexts } from "@/lib/pages/texts";
-import { PAGE_KINDS, PAGE_LIMITS, pageContentSchema } from "@/lib/pages/types";
+import { httpUrl, PAGE_KINDS, PAGE_LIMITS, pageContentSchema } from "@/lib/pages/types";
 import { PAGE_AI_MONTHLY, REWRITE_AI_MONTHLY } from "@/lib/plans";
 import { allow, limitKey } from "@/lib/rate-limit";
 import { consumeUsage, releaseUsage, type UsageKind } from "@/lib/usage";
@@ -98,11 +98,11 @@ export async function makePageAction(wish: string): Promise<CreateState> {
   return { error: start.errors.save };
 }
 
-const templateSchema = z.object({ kind: z.enum(PAGE_KINDS), topic: z.string().trim().max(TEMPLATE_LIMITS.topic), gift: z.string().trim().max(TEMPLATE_LIMITS.gift) });
+const templateSchema = z.object({ kind: z.enum(PAGE_KINDS), topic: z.string().trim().max(TEMPLATE_LIMITS.topic), gift: z.string().trim().max(TEMPLATE_LIMITS.gift), giftUrl: httpUrl.default("") });
 
 export async function fromTemplateAction(input: z.input<typeof templateSchema>): Promise<CreateState> {
   const parsed = templateSchema.safeParse(input);
-  if (!parsed.success) return { error: start.errors.save };
+  if (!parsed.success) return { error: parsed.error.issues.find((issue) => issue.path[0] === "giftUrl")?.message ?? start.errors.save };
   const { workspace } = await requireContext();
   const id = await saveDraft(workspace.id, fillTemplate(parsed.data.kind, parsed.data, workspace.name));
   return id ? { id } : { error: start.errors.save };

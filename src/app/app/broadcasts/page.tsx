@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { StopBroadcast } from "@/components/stop-broadcast";
 import { RefreshWhile } from "@/components/refresh-while";
@@ -70,17 +71,13 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/broadca
         </div>
       ) : null}
       <div className="mb-4">{create}</div>
-      <ul className="panel divide-line-soft divide-y">
+      <List label={text.title}>
         {rows.map((row) => {
           const status = row.status === "done" && (row.failed > 0 || row.error) ? "partly" : (row.status as keyof typeof STATUS);
           const skipped = row.status === "done" ? row.total - row.sent - row.failed : 0;
           const problems = [skipped > 0 ? text.skipped(skipped) : "", text.mailProblems(row.bounced, row.complained)].filter(Boolean).join("、");
           return (
-            <li key={row.id} className="px-4 py-4 sm:px-5">
-              <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
-                <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{text.audience(row.tag)}</p>
-                <span className={STATUS[status]}>{text.status[status]}</span>
-              </div>
+            <ListItem key={row.id} title={text.audience(row.tag)} status={<span className={STATUS[status]}>{text.status[status]}</span>}>
               <p className="muted mt-0.5 text-[0.88rem]">
                 {formatDateTime(row.created_at)}　{text.counts(row.sent, row.total)}
                 {problems ? `　${problems}` : ""}
@@ -95,10 +92,10 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/broadca
               <p className="mt-2 line-clamp-3 whitespace-pre-line [overflow-wrap:anywhere]">{row.subject ?? row.body}</p>
               {row.error ? <p className={`mt-1 text-[0.88rem] [overflow-wrap:anywhere] ${status === "sending" || status === "stopped" ? "muted" : "text-alert"}`}>{row.error}</p> : null}
               {status === "sending" ? <StopBroadcast id={row.id} /> : null}
-            </li>
+            </ListItem>
           );
         })}
-      </ul>
+      </List>
     </>
   );
 }

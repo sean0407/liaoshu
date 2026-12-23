@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { pageInstead, Pager } from "@/components/pager";
+import { List, ListItem } from "@/components/list";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { CopyLink } from "@/components/pages/copy-link";
 import { t } from "@/i18n/app";
@@ -20,7 +21,7 @@ const href = (page: number) => (page > 1 ? `/app/pages?page=${page}` : "/app/pag
 
 type Search = Pick<PageProps<"/app/pages">, "searchParams">;
 
-async function List({ searchParams }: Search) {
+async function Content({ searchParams }: Search) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
   const current = readPage(params.page);
   const data = await listPages(ctx.db, ctx.workspace.id, current).catch((err: Error) => {
@@ -53,42 +54,46 @@ async function List({ searchParams }: Search) {
   const now = new Date().getTime();
   return (
     <>
-    <ul className="panel divide-line-soft divide-y">
-      {data.rows.map((page) => {
-        const ended = page.status === "live" && page.ends_at !== null && Date.parse(page.ends_at) <= now;
-        const status = ended ? "ended" : (page.status as keyof typeof STATUS_CLASS);
-        const url = `${appUrl()}/p/${page.slug}`;
-        return (
-          <li key={page.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-4 sm:px-5">
-            <div className="min-w-0 flex-1 basis-60">
-              <Link href={`/app/pages/${page.id}`} className="font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline">
-                {page.title}
-              </Link>
-              <p className="muted mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.88rem]">
-                <span className={STATUS_CLASS[status]}>{t.pages.status[status]}</span>
+      <List label={t.pages.title}>
+        {data.rows.map((page) => {
+          const ended = page.status === "live" && page.ends_at !== null && Date.parse(page.ends_at) <= now;
+          const status = ended ? "ended" : (page.status as keyof typeof STATUS_CLASS);
+          const url = `${appUrl()}/p/${page.slug}`;
+          return (
+            <ListItem
+              key={page.id}
+              title={
+                <Link href={`/app/pages/${page.id}`} className="underline-offset-2 hover:underline">
+                  {page.title}
+                </Link>
+              }
+              status={<span className={STATUS_CLASS[status]}>{t.pages.status[status]}</span>}
+              actions={
+                <>
+                  {status === "live" ? (
+                    <>
+                      <CopyLink url={url} />
+                      <a href={url} target="_blank" rel="noopener" className="btn btn-sm">
+                        {t.pages.open}
+                      </a>
+                    </>
+                  ) : null}
+                  <Link href={`/app/pages/${page.id}`} className="btn btn-sm">
+                    {t.pages.edit}
+                  </Link>
+                </>
+              }
+            >
+              <p className="muted flex flex-wrap gap-x-4">
                 <span>{t.pages.kinds[page.kind as PageKind]}</span>
                 <span>{t.pages.fans(page.fans)}</span>
                 {page.ends_at ? <span>{t.pages.endsAt(formatDateTime(page.ends_at))}</span> : null}
               </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {status === "live" ? (
-                <>
-                  <CopyLink url={url} />
-                  <a href={url} target="_blank" rel="noopener" className="btn btn-sm">
-                    {t.pages.open}
-                  </a>
-                </>
-              ) : null}
-              <Link href={`/app/pages/${page.id}`} className="btn btn-sm">
-                {t.pages.edit}
-              </Link>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-    <Pager page={current} pageCount={Math.ceil(data.total / PAGES_PER_PAGE)} href={href} />
+            </ListItem>
+          );
+        })}
+      </List>
+      <Pager page={current} pageCount={Math.ceil(data.total / PAGES_PER_PAGE)} href={href} />
     </>
   );
 }
@@ -98,7 +103,6 @@ export default function PagesPage({ searchParams }: Search) {
     <>
       <PageHeader
         title={t.pages.title}
-        description={t.pages.description}
         actions={
           <Link href="/app/pages/new" className="btn btn-primary">
             {t.pages.create}
@@ -106,7 +110,7 @@ export default function PagesPage({ searchParams }: Search) {
         }
       />
       <Suspense fallback={<PageSkeleton />}>
-        <List searchParams={searchParams} />
+        <Content searchParams={searchParams} />
       </Suspense>
     </>
   );

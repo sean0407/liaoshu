@@ -6,6 +6,7 @@ import type { Db } from "./db/client";
 import { accountMail, type AccountMail } from "./email/account-mail";
 import { mailAdmins } from "./email/admins";
 import type { SendEmail } from "./email/send";
+import type { Source } from "./source";
 import { allow, ipBucket, limitKey, takeAll, type Quota } from "./rate-limit";
 
 // 帳號：註冊、驗證信箱、登入、重設密碼。密碼比對與狀態都在資料庫（db/migrations/*_accounts.sql），
@@ -79,8 +80,8 @@ async function mailQuota({ db, ip }: AccountDeps, kind: LinkKind, email: string,
   return over === null ? "ok" : over === "email" ? "quiet" : "busy";
 }
 
-/** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。 */
-export async function signUp(input: { email: string; password: string; browser: string }, deps: AccountDeps): Promise<"sent" | "busy"> {
+/** 註冊。browser 是存在這個瀏覽器的亂數，只有在同一個瀏覽器完成驗證，註冊時填的密碼才會生效。source 是從哪一類來源來的，只用來統計。 */
+export async function signUp(input: { email: string; password: string; browser: string; source?: Source }, deps: AccountDeps): Promise<"sent" | "busy"> {
   const quota = await mailQuota(deps, "email", input.email, true);
   if (quota !== "ok") return quota === "busy" ? "busy" : "sent";
   const token = newToken();
@@ -89,6 +90,7 @@ export async function signUp(input: { email: string; password: string; browser: 
     p_password: input.password,
     p_browser: hashToken(input.browser),
     p_token: hashToken(token),
+    p_source: input.source,
   });
   check(error, "無法註冊");
   const mail: AccountMail = data === "exists" ? { kind: "exists", link: `${appUrl()}/login` } : { kind: "email", link: linkUrl("email", token) };
@@ -117,7 +119,8 @@ export async function requestLink(kind: LinkKind, input: { email: string; browse
   return "sent";
 }
 
-export type Confirmed = { result: "verified" | "set_password"; session: string } | { result: "expired" };
+/** second：還要第二步（src/lib/two-step.ts），這時的憑證只能用來輸入驗證碼 */
+export type Confirmed = { result: "verified" | "set_password" | "second"; session: string } | { result: "expired" };
 
 /** 使用信件裡的連結。成功時回傳新的登入憑證，由呼叫的人存進 cookie。 */
 export async function confirmLink(kind: LinkKind, token: string, browser: string | undefined, db: Db): Promise<Confirmed> {
@@ -130,10 +133,10 @@ export async function confirmLink(kind: LinkKind, token: string, browser: string
     p_session: hashToken(session),
   });
   check(error, "無法使用信件連結");
-  return data === "verified" || data === "set_password" ? { result: data, session } : { result: "expired" };
+  return data === "verified" || data === "set_password" || data === "second" ? { result: data, session } : { result: "expired" };
 }
 
-export type SignedIn = { result: "ok"; session: string } | { result: "bad" | "busy" };
+export type SignedIn = { result: "ok" | "second"; session: string } | { result: "bad" | "busy" };
 
 export async function signIn(input: { email: string; password: string }, { db, ip }: Omit<AccountDeps, "send">): Promise<SignedIn> {
   const source = ipBucket(ip);
@@ -147,9 +150,9 @@ export async function signIn(input: { email: string; password: string }, { db, i
   const session = newToken();
   const { data, error } = await db.rpc("account_sign_in", { p_email: input.email, p_password: input.password, p_session: hashToken(session) });
   check(error, "無法登入");
-  if (data !== "ok") return { result: "bad" };
+  if (data !== "ok" && data !== "second") return { result: "bad" };
   await quota.release();
-  return { result: "ok", session };
+  return { result: data, session };
 }
 
 export type SessionUser = { id: string; email: string; canReset: boolean };
@@ -171,6 +174,18 @@ export async function setPassword(session: string, password: string, db: Db): Pr
 export async function signOut(session: string, db: Db): Promise<void> {
   const { error } = await db.rpc("account_sign_out", { p_session: hashToken(session) });
   check(error, "無法登出");
+}
+
+/** 刪除帳號時確認密碼。猜的人要先登入，所以只限這個帳號 */
+const CLOSE_TRIES = { window: HOUR, max: 10 };
+
+/** 確認密碼後開始刪除帳號：立刻停用並登出所有裝置，資料由 eraseClosing 刪除 */
+export async function closeAccount(session: string, userId: string, password: string, db: Db): Promise<"ok" | "bad" | "admin" | "expired" | "busy"> {
+  const quota = await takeAll(db, [{ name: "user", key: limitKey("account-close", userId), limit: CLOSE_TRIES }]);
+  if (quota.over !== null) return "busy";
+  const { data, error } = await db.rpc("account_close", { p_session: hashToken(session), p_password: password });
+  check(error, "無法刪除帳號");
+  return data as "ok" | "bad" | "admin" | "expired";
 }
 
 /** 排程清理：過期的登入與連結，以及 7 天內沒完成驗證的帳號 */

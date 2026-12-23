@@ -33,6 +33,9 @@ export async function signInAs(context: BrowserContext, userId: string) {
   await context.addCookies([{ name: "__Host-session", value: token, url: baseURL.replace("http:", "https:"), secure: true, httpOnly: true, sameSite: "Lax" }]);
 }
 
+/** 平台管理員要開啟兩步驟驗證才進得了 /admin。這裡只要「已開啟」，不會真的拿來輸入驗證碼。 */
+export const turnOnTwoStep = (db: Client, userId: string) => db.query("insert into accounts.second_factors (user_id, secret_enc, enabled_at) values ($1, 'test', now())", [userId]);
+
 /** 等這個信箱收到信，回傳信裡指向網站的連結 */
 export async function mailLink(to: string, subject: RegExp, pattern = /https?:\/\/\S+/): Promise<string> {
   let link = "";

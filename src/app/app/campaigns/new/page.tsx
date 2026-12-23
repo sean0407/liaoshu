@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 import { CampaignEditor, type CampaignDraft } from "@/components/campaign-editor";
+import { DEFAULT_REPLY } from "@/lib/reply-promise";
+import { TryOutButton } from "@/components/channel-forms";
 import { EmptyState, PageHeader, PageSkeleton } from "@/components/page";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
 import { loadEditorOptions } from "@/lib/campaign-editor-data";
 
@@ -15,14 +17,10 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/campaig
   if (channels.length === 0) {
     return (
       <EmptyState
-        title="先加入一個社群帳號"
-        action={
-          <Link href="/app/channels" className="btn btn-primary">
-            前往社群帳號
-          </Link>
-        }
+        title={t.tryOut.title}
+        action={<TryOutButton next="/app/campaigns/new" />}
       >
-        留言回覆要用在某個 Instagram 帳號或 Facebook 粉專底下。還沒有真實帳號也可以先建立模擬帳號。
+        {t.tryOut.campaigns}
       </EmptyState>
     );
   }
@@ -41,7 +39,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/campaig
     excludeKeywords: [],
     minMentions: 0,
     publicReplyEnabled: true,
-    publicReplies: ["已私訊你囉，請查看訊息"],
+    publicReplies: [page || flows.length > 0 ? DEFAULT_REPLY.withDm : DEFAULT_REPLY.withoutDm],
     flowId: page ? null : (flows[0]?.id ?? null),
     pageId: page?.id ?? null,
     dmText: "",
@@ -56,7 +54,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/campaig
 export default function NewCampaignPage({ searchParams }: PageProps<"/app/campaigns/new">) {
   return (
     <>
-      <PageHeader title="建立留言回覆" description="照順序設定：什麼留言會觸發、要不要公開回覆、要私訊什麼。" />
+      <PageHeader title="建立留言回覆" />
       <Suspense fallback={<PageSkeleton />}>
         <Content searchParams={searchParams} />
       </Suspense>

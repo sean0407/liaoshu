@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { retryCommentAction } from "@/app/actions/campaigns";
 import { ActionButton } from "@/components/form-bits";
+import { List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { pageInstead, Pager } from "@/components/pager";
 import { t } from "@/i18n/app";
@@ -58,9 +59,9 @@ async function Content({ searchParams }: PageProps<"/app/campaigns/comments">) {
 
   return (
     <>
-      <nav aria-label={text.title} className="mb-4 flex flex-wrap gap-2">
+      <nav aria-label={text.title} className="mb-4 flex flex-wrap gap-1">
         {FILTERS.map((f) => (
-          <Link key={f} href={href(f)} aria-current={f === filter ? "page" : undefined} className={`btn btn-sm ${f === filter ? "btn-primary" : ""}`}>
+          <Link key={f} href={href(f)} aria-current={f === filter ? "page" : undefined} className="pill">
             {text.filters[f]}
           </Link>
         ))}
@@ -75,13 +76,21 @@ async function Content({ searchParams }: PageProps<"/app/campaigns/comments">) {
           }
         />
       ) : (
-        <ul className="panel divide-line-soft divide-y">
+        <List label={text.title}>
           {rows.map((c) => (
-            <li key={c.id} className="px-4 py-4 sm:px-5">
-              <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1">
-                <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{c.contact?.display_name || (c.contact?.username ? `@${c.contact.username}` : text.unknown)}</p>
-                <span className={STATE_CLASS[c.state]}>{text.state[c.state]}</span>
-              </div>
+            <ListItem
+              key={c.id}
+              title={c.contact?.display_name || (c.contact?.username ? `@${c.contact.username}` : text.unknown)}
+              status={<span className={STATE_CLASS[c.state]}>{text.state[c.state]}</span>}
+              actions={
+                <>
+                  {c.can_retry ? <ActionButton action={retryCommentAction.bind(null, c.id)}>{text.retry}</ActionButton> : null}
+                  <Link href={`/app/inbox?c=${c.contact_id}`} className="btn btn-sm">
+                    {text.openChat}
+                  </Link>
+                </>
+              }
+            >
               <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{c.body || <span className="muted">{text.noText}</span>}</p>
               <div className="muted mt-1.5 space-y-0.5 text-[0.88rem] [overflow-wrap:anywhere]">
                 {c.note ? <p>{c.note}</p> : null}
@@ -93,15 +102,9 @@ async function Content({ searchParams }: PageProps<"/app/campaigns/comments">) {
                   {c.campaign ? `　${c.campaign.name}` : ""}
                 </p>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {c.can_retry ? <ActionButton action={retryCommentAction.bind(null, c.id)}>{text.retry}</ActionButton> : null}
-                <Link href={`/app/inbox?c=${c.contact_id}`} className="btn btn-sm btn-ghost">
-                  {text.openChat}
-                </Link>
-              </div>
-            </li>
+            </ListItem>
           ))}
-        </ul>
+        </List>
       )}
       <Pager page={page} pageCount={Math.max(1, Math.ceil(total / COMMENTS_PER_PAGE))} href={(n) => href(filter, n)} />
     </>

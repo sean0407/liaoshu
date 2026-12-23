@@ -1,12 +1,13 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ContactEmail, LegalPage } from "@/components/legal-page";
+import { ContactEmail } from "@/components/legal-page";
+import { LegalPage } from "@/components/site/legal-article";
 import { BRAND } from "@/lib/brand";
 import { CONFIRMATION_CODE_PATTERN } from "@/lib/meta/deletion";
 import { adminDb } from "@/lib/db/client";
+import { publicMetadata } from "@/lib/site";
 
-export const metadata: Metadata = { title: "資料刪除說明" };
+export const metadata = publicMetadata({ path: "/data-deletion", title: "資料刪除說明", description: "怎麼刪除你留在聊熟的資料：參加活動的粉絲、使用後台的商家，以及用 Facebook 連結帳號的人。" });
 
 const DATE_TIME = new Intl.DateTimeFormat("zh-TW", {
   timeZone: "Asia/Taipei",
@@ -58,7 +59,7 @@ export default function DataDeletionPage(props: PageProps<"/data-deletion">) {
   return (
     <LegalPage title="資料刪除說明">
       <p>
-        這一頁說明怎麼要求{BRAND.name}刪除你的資料。刪除後無法復原。資料的使用方式詳見
+        這一頁說明怎麼要求{BRAND.name}刪除你的資料。刪除後無法復原，加密的備份最多再保留 14 天。資料的使用方式詳見
         <Link href="/privacy">隱私權政策</Link>。
       </p>
 
@@ -67,15 +68,15 @@ export default function DataDeletionPage(props: PageProps<"/data-deletion">) {
       <ol>
         <li>
           在 Facebook 的「設定和隱私 &gt; 設定 &gt; 應用程式和網站」找到{BRAND.name}，移除並要求刪除資料。我們收到 Facebook
-          的通知後，會自動刪除你授權連結的所有帳號（包含之後由其他人重新授權的），連同存取權杖、顧客名單、對話紀錄、留言活動與私訊規則。Facebook 會顯示一組確認碼，可以在本頁下方查詢處理狀態。
+          的通知後，會自動刪除你授權連結的所有帳號（包含之後由其他人重新授權的），連同存取權杖、粉絲名單、對話紀錄、留言活動與私訊規則。Facebook 會顯示一組確認碼，可以在本頁下方查詢處理狀態。
         </li>
         <li>登入{BRAND.name}後台，在「社群帳號」移除帳號。效果和上一種相同，只刪除你選的帳號。</li>
         <li>
-          要刪除整個{BRAND.name}帳號（包含登入資料與私訊流程），請用註冊的 Email 寫信到 <ContactEmail />。
+          要刪除整個{BRAND.name}帳號（包含登入資料、活動與私訊流程），登入後台，在「設定」的「一般」最下面輸入密碼就能刪除。無法登入的話，請用註冊的 Email 寫信到 <ContactEmail />。
         </li>
       </ol>
 
-      <h2>如果你是參加活動、留言或傳私訊的顧客</h2>
+      <h2>如果你是參加活動、留言或傳私訊的粉絲</h2>
       <p>
         參加活動時留過 Email 的話，到<Link href="/me">我的資料</Link>輸入那個 Email，就能自己查看與刪除。只傳過訊息的話，在 LINE、Instagram 或 Messenger
         的對話裡傳「我的資料」，會收到同樣的連結。

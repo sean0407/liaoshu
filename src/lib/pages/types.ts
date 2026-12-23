@@ -22,7 +22,7 @@ export type PageLocale = (typeof PAGE_LOCALES)[number];
 
 const line = (name: string, max: number) => z.string().trim().min(1, t.pageErrors.required(name)).max(max, t.pageErrors.tooLong(name, max));
 
-const httpUrl = z
+export const httpUrl = z
   .string()
   .trim()
   .max(500, t.pageErrors.tooLong(t.editor.giftUrl, 500))

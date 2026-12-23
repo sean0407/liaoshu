@@ -73,7 +73,7 @@ async function loadChannel(db: Db, channelId: string): Promise<ChannelInfo | nul
 
 /** LINE 的回覆代碼一分鐘內有效，留一點時間給連線 */
 const LINE_REPLY_MS = 50_000;
-/** Meta 規定：顧客最後一次傳訊後 24 小時內才能再傳私訊給他（LINE 沒有這個限制） */
+/** Meta 規定：粉絲最後一次傳訊後 24 小時內才能再傳私訊給他（LINE 沒有這個限制） */
 const REPLY_WINDOW_MS = 24 * 3600 * 1000;
 const STUCK_MS = 5 * 60 * 1000;
 const RETRY_AFTER_MS = 2 * 60 * 1000;
@@ -84,8 +84,8 @@ const MAX_PER_CALL = 30;
 const MESSAGE_COST = 12;
 
 /**
- * 送出某位顧客所有排隊中的訊息，依建立順序一則一則送。
- * 每則都由資料庫鎖住顧客後才認領：同一位顧客同時只會有一則訊息在送出，兩個處理程序同時跑也不會插隊。
+ * 送出某位粉絲所有排隊中的訊息，依建立順序一則一則送。
+ * 每則都由資料庫鎖住粉絲後才認領：同一位粉絲同時只會有一則訊息在送出，兩個處理程序同時跑也不會插隊。
  */
 export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: number; failed: number }> {
   const { data: contact } = await db
@@ -105,7 +105,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
     const { data: claimed, error: claimError } = await db.rpc("claim_next_message", { p_contact: contactId });
     if (claimError) throw new Error(`無法認領訊息：${claimError.message}`);
     const row = claimed?.[0] as QueuedRow | undefined;
-    // 沒有要送的，或另一個處理程序正在送這位顧客的訊息（交給它接著送）。
+    // 沒有要送的，或另一個處理程序正在送這位粉絲的訊息（交給它接著送）。
     if (!row) break;
     const now = new Date();
 
@@ -142,7 +142,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
       if (!(now.getTime() - last < REPLY_WINDOW_MS)) {
         await db
           .from("messages")
-          .update({ status: "failed", error: "顧客超過 24 小時沒有傳訊，平台不允許再傳私訊給他" })
+          .update({ status: "failed", error: "粉絲超過 24 小時沒有傳訊，平台不允許再傳私訊給他" })
           .eq("id", row.id);
         failed += 1;
         continue;
@@ -245,7 +245,7 @@ export async function deliverQueued(db: Db, contactId: string): Promise<{ sent: 
 /** 補送卡在佇列裡的訊息（例如上次遇到暫時性錯誤），回傳送出幾則 */
 export async function deliverStale(db: Db, olderThanSeconds = 30): Promise<number> {
   // 送到一半就中斷的訊息（開始送出超過 5 分鐘還沒有結果）標記為失敗，不自動重送以免重複。
-  // 先做這一步，卡住的訊息才不會一直擋住同一位顧客後面的訊息。
+  // 先做這一步，卡住的訊息才不會一直擋住同一位粉絲後面的訊息。
   const stuck = new Date(Date.now() - STUCK_MS).toISOString();
   const interrupted = { status: "failed", error: "發送中斷，不確定對方有沒有收到", unsure: true };
   await db.from("messages").update(interrupted).eq("status", "sending").lt("sending_at", stuck);

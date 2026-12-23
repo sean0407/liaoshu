@@ -5,7 +5,7 @@ import { hasRoom } from "../subrequests";
 
 // Meta 資料刪除請求（Data Deletion Request Callback）。
 // 使用者在 Facebook 的「應用程式與網站」移除這個 App 並要求刪除資料時，Meta 會 POST 一個 signed_request 過來。
-// 我們刪除由這位使用者授權連結的社群帳號，連同這些帳號的權杖、顧客名單、對話紀錄與活動設定，
+// 我們刪除由這位使用者授權連結的社群帳號，連同這些帳號的權杖、粉絲名單、對話紀錄與活動設定，
 // 並回傳一個確認碼，讓使用者可以在 /data-deletion 查詢處理狀態。
 
 export type SignedRequest = { user_id: string; issued_at: number };
@@ -99,7 +99,7 @@ export async function completeDeletion(db: Db, requestId: string): Promise<numbe
       .eq("platform", channel.platform)
       .eq("channel_external_id", channel.external_id);
     if (eventsError) throw new Error(`無法刪除事件紀錄：${eventsError.message}`);
-    // 刪除帳號時，權杖、授權紀錄、顧客、對話紀錄、留言活動、私訊規則會跟著一起刪除（資料表設定了連帶刪除）。
+    // 刪除帳號時，權杖、授權紀錄、粉絲、對話紀錄、留言活動、私訊規則會跟著一起刪除（資料表設定了連帶刪除）。
     const { error: deleteError } = await db.from("channels").delete().eq("id", channel.id);
     if (deleteError) throw new Error(`無法刪除帳號：${deleteError.message}`);
   }

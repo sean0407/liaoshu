@@ -35,7 +35,7 @@ for (const [name, width] of [["320", 320], ["375", 375], ["desktop", 1440]] as c
     const list = page.getByRole("region", { name: "對話清單" });
     // 等最久的排第一個
     await expect(list.getByRole("listitem").first()).toContainText("early_fan");
-    // 手機選單會捲到目前這一頁
+    // 主選單看得到目前這一項
     await expect(page.getByRole("navigation", { name: "主選單" }).getByRole("link", { name: "收件匣" })).toBeInViewport({ ratio: 1 });
     await shot("list");
 

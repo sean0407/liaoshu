@@ -1,192 +1,106 @@
 import Link from "next/link";
-import { DemoThread, type DemoStep } from "@/components/landing/demo-thread";
-import { Faq } from "@/components/landing/faq";
-import { Features } from "@/components/landing/features";
-import { PlanTable } from "@/components/landing/plan-table";
 import { UseCases } from "@/components/landing/use-cases";
-import { LEGAL_LINKS } from "@/components/legal-page";
+import { OtherKinds, SignUpBand, TEXT_LINK, TryPhone, WRAP } from "@/components/site/feature-page";
+import { SiteShell } from "@/components/site/shell";
 import { site } from "@/i18n/site";
 import { BRAND } from "@/lib/brand";
+import { publicMetadata, siteUrl } from "@/lib/site";
 
 // 產品首頁。純靜態：不讀 cookies、不查資料庫。
 
-const { hero } = site;
+const { hero, kinds, after, comments } = site;
 
-const HERO_THREAD: DemoStep[] = [
-  { type: "dm_in", body: hero.demo.ask },
-  { type: "dm_out", body: hero.demo.answer },
-  { type: "dm_in", body: hero.demo.askEmail },
-  { type: "dm_out", body: hero.demo.email },
-  {
-    type: "note",
-    body: (
-      <>
-        {hero.demo.joined} <span className="tag">{hero.demo.tag}</span>
-      </>
-    ),
-  },
-];
+export const metadata = publicMetadata({ path: "/", title: `${BRAND.name}｜${BRAND.tagline}`, description: "給創作者和小品牌的粉絲互動工具：做線上抽獎、互動測驗和限時領取活動，把粉絲留在 LINE 與 Email 名單，之後還能再聯絡。免費就能開始。", absolute: true });
 
-const SECTION = "mx-auto w-full max-w-5xl scroll-mt-6 px-5 py-14 md:py-20";
-const SECTION_TITLE = "h-display text-[1.75rem] md:text-[2rem]";
-const TEXT_LINK = "font-medium text-jade-deep underline underline-offset-4 hover:text-ink";
+const BLOCK = `${WRAP} py-14 md:py-20`;
+const TITLE = "h-display text-[1.75rem] text-balance md:text-[2rem]";
+
+/** 告訴搜尋引擎網站名稱與營運的組織。只寫頁面上看得到的事實 */
+const ABOUT = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "Organization", "@id": `${siteUrl()}/#organization`, name: BRAND.name, url: siteUrl(), logo: `${siteUrl()}/apple-icon.png` },
+    { "@type": "WebSite", name: BRAND.name, url: siteUrl(), inLanguage: "zh-Hant-TW", publisher: { "@id": `${siteUrl()}/#organization` } },
+  ],
+};
 
 export default function HomePage() {
   return (
-    <>
-      <a
-        href="#main"
-        className="btn btn-primary sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-3 focus:z-10 focus:h-10 focus:px-4"
-      >
-        跳到主要內容
-      </a>
-
-      <header className="border-line-soft border-b">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-5 py-3">
-          <Link href="/" className="h-display text-xl">
-            {BRAND.name}
-          </Link>
-          <nav aria-label="主要導覽" className="flex items-center gap-1 sm:gap-2">
-            <a href="#features" className="btn btn-ghost btn-sm hidden md:inline-flex">
-              可以做什麼
-            </a>
-            <a href="#plans" className="btn btn-ghost btn-sm hidden md:inline-flex">
-              方案
-            </a>
-            <a href="#faq" className="btn btn-ghost btn-sm hidden md:inline-flex">
-              常見問題
-            </a>
-            <Link href="/login" className="btn btn-ghost btn-sm">
-              登入
-            </Link>
-            <Link href="/signup" className="btn btn-primary btn-sm">
+    <SiteShell>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ABOUT).replace(/</g, "\\u003c") }} />
+      <section className={`${WRAP} grid gap-10 pt-10 pb-14 md:grid-cols-[1.15fr_1fr] md:items-center md:gap-14 md:pt-14 md:pb-20`}>
+        <div>
+          <h1 className="h-display text-[2.5rem] md:text-[3.5rem]">
+            {hero.title[0]}
+            <br />
+            {hero.title[1]}
+          </h1>
+          <p className="mt-5 max-w-[32em] text-[1.05rem] leading-[1.8]">{hero.body(BRAND.name)}</p>
+          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Link href="/signup" className="btn btn-primary h-11 px-6 text-base">
               免費註冊
             </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main id="main" className="flex-1">
-        <section className="mx-auto grid w-full max-w-5xl gap-10 px-5 pt-12 pb-14 md:grid-cols-[1.15fr_1fr] md:items-center md:gap-14 md:pt-20 md:pb-24">
-          <div>
-            <h1 className="h-display text-[2.5rem] md:text-[3.5rem]">
-              {hero.title[0]}
-              <br />
-              {hero.title[1]}
-            </h1>
-            <p className="muted mt-5 max-w-[32em] text-[1.05rem]">
-              {hero.body(BRAND.name)}
-            </p>
-            <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <Link href="/signup" className="btn btn-primary h-11 px-6 text-base">
-                免費註冊
-              </Link>
-              <a href="#use-cases" className={TEXT_LINK}>
-                {hero.useCases}
-              </a>
-            </div>
-            <p className="faint mt-5 max-w-[36em] text-[0.86rem]">
-              {hero.note}
-            </p>
-          </div>
-
-          <DemoThread
-            steps={HERO_THREAD}
-            caption={hero.demoCaption}
-            animate
-            className="w-full max-w-md md:justify-self-end"
-          />
-        </section>
-
-        <div className="border-line-soft border-t">
-          <section id="features" aria-labelledby="features-title" className={SECTION}>
-            <h2 id="features-title" className={SECTION_TITLE}>
-              可以做什麼
-            </h2>
-            <p className="muted mt-2 mb-8 max-w-[40em]">{site.featuresIntro}</p>
-            <Features />
-          </section>
-        </div>
-
-        <div className="border-line-soft border-t">
-          <section id="use-cases" aria-labelledby="use-cases-title" className={SECTION}>
-            <h2 id="use-cases-title" className={SECTION_TITLE}>
-              {site.useCasesTitle}
-            </h2>
-            <p className="muted mt-2 mb-8 max-w-[40em]">右邊是顧客那一端實際會看到的對話。螢光筆標起來的字，是你設定的口令。</p>
-            <UseCases />
-          </section>
-        </div>
-
-        <div className="border-line-soft border-t">
-          <section id="plans" aria-labelledby="plans-title" className={SECTION}>
-            <h2 id="plans-title" className={SECTION_TITLE}>
-              方案
-            </h2>
-            <p className="muted mt-2 mb-8 max-w-[40em]">
-              方案的差別在可連結的帳號數、啟用中的活動數與每月額度。以下是暫定價格，正式收費前可能調整。
-            </p>
-            <PlanTable />
-          </section>
-        </div>
-
-        <div className="border-line-soft border-t">
-          <section id="faq" aria-labelledby="faq-title" className={SECTION}>
-            <h2 id="faq-title" className={`${SECTION_TITLE} mb-8`}>
-              常見問題
-            </h2>
-            <Faq />
-          </section>
-        </div>
-
-        <div className="border-line-soft border-t">
-          <section aria-labelledby="start-title" className={SECTION}>
-            <h2 id="start-title" className={SECTION_TITLE}>
-              {site.start.title}
-            </h2>
-            <p className="muted mt-2 max-w-[40em]">{site.start.body}</p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <Link href="/signup" className="btn btn-primary h-11 px-6 text-base">
-                免費註冊
-              </Link>
-              <Link href="/login" className={TEXT_LINK}>
-                已經有帳號，登入
-              </Link>
-            </div>
-          </section>
-        </div>
-      </main>
-
-      <footer className="border-line border-t">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-start justify-between gap-x-10 gap-y-4 px-5 py-8 text-[0.88rem]">
-          <div>
-            <p className="h-display text-lg">{BRAND.name}</p>
-            <p className="muted mt-1 max-w-[40em]">{BRAND.description}</p>
-          </div>
-          <nav aria-label="頁尾導覽" className="flex flex-wrap gap-x-5 gap-y-2">
-            <a href="#features" className="muted underline-offset-4 hover:text-ink hover:underline">
-              可以做什麼
-            </a>
-            <a href="#plans" className="muted underline-offset-4 hover:text-ink hover:underline">
-              方案
-            </a>
-            <a href="#faq" className="muted underline-offset-4 hover:text-ink hover:underline">
-              常見問題
-            </a>
-            <Link href="/login" className="muted underline-offset-4 hover:text-ink hover:underline">
-              登入
+            <Link href="/pricing" className={TEXT_LINK}>
+              {hero.pricing}
             </Link>
-            <Link href="/signup" className="muted underline-offset-4 hover:text-ink hover:underline">
-              免費註冊
-            </Link>
-            {LEGAL_LINKS.map((link) => (
-              <Link key={link.href} href={link.href} className="muted underline-offset-4 hover:text-ink hover:underline">
-                {link.label}
-              </Link>
+          </div>
+        </div>
+        <TryPhone demo={{ kind: "quiz", theme: "leaf" }} caption={hero.demo} />
+      </section>
+
+      <section className="border-line-soft border-t bg-surface" aria-labelledby="kinds-title">
+        <div className={BLOCK}>
+          <h2 id="kinds-title" className={TITLE}>
+            {kinds.title}
+          </h2>
+          <p className="muted mt-2 mb-6 max-w-[40em]">{kinds.body}</p>
+          <OtherKinds />
+        </div>
+      </section>
+
+      <section className="border-line-soft border-t" aria-labelledby="after-title">
+        <div className={BLOCK}>
+          <h2 id="after-title" className={TITLE}>
+            {after.title}
+          </h2>
+          <p className="muted mt-2 max-w-[40em]">{after.body}</p>
+          <dl className="mt-8 grid gap-x-14 gap-y-8 md:grid-cols-2">
+            {after.items.map((item) => (
+              <div key={item.title}>
+                <dt className="section-title">{item.title}</dt>
+                <dd className="muted mt-1 max-w-[34em]">{item.body}</dd>
+              </div>
             ))}
-          </nav>
+          </dl>
         </div>
-      </footer>
-    </>
+      </section>
+
+      <section className="border-line-soft border-t" aria-labelledby="comments-title">
+        <div className={BLOCK}>
+          <h2 id="comments-title" className={TITLE}>
+            {comments.title}
+          </h2>
+          <p className="muted mt-2 mb-8 max-w-[40em]">{comments.body}</p>
+          <UseCases />
+        </div>
+      </section>
+
+      <section className="border-line-soft border-t bg-surface" aria-labelledby="faq-title">
+        <div className={BLOCK}>
+          <h2 id="faq-title" className={TITLE}>
+            常見問題
+          </h2>
+          <dl className="mt-8 grid gap-x-14 gap-y-7 md:grid-cols-2">
+            {site.faq.map((item) => (
+              <div key={item.q}>
+                <dt className="font-bold">{item.q}</dt>
+                <dd className="muted mt-1">{item.a}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+      <SignUpBand title={site.start.title} body={site.start.body} />
+    </SiteShell>
   );
 }

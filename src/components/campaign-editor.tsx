@@ -1,8 +1,9 @@
 "use client";
 
+import { DEFAULT_REPLY, promisesDm } from "@/lib/reply-promise";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { deleteCampaignAction, saveCampaignAction, setCampaignStatusAction, type CampaignInput } from "@/app/actions/campaigns";
 import { fillVariables } from "@/lib/flow/runner";
 import type { FlowDefinition } from "@/lib/flow/types";
@@ -12,7 +13,7 @@ import { platformLabel } from "./page";
 import { PostPicker } from "./post-picker";
 import { TagInput } from "./tag-input";
 
-// 留言回覆編輯器：左邊照「有人留言 → 公開回覆 → 私訊」的順序設定，右邊即時預覽顧客會看到的對話。
+// 留言回覆編輯器：左邊照「有人留言 → 公開回覆 → 私訊」的順序設定，右邊即時預覽粉絲會看到的對話。
 
 export type EditorChannel = { id: string; name: string; platform: string; mode: string };
 export type EditorPage = { id: string; title: string; locale: PageLocale; open: boolean };
@@ -91,17 +92,24 @@ export function CampaignEditor({
   const [feedback, setFeedback] = useState<{ tone: "info" | "error"; text: string } | null>(notice ? { tone: "info", text: notice } : null);
   // 切到別頁後 Next.js 會保留這一頁的狀態。新活動存好後要還原，下次「建立留言回覆」才不會改到剛剛那個。
   const created = useRef<string | null>(null);
-  useLayoutEffect(
-    () => () => {
-      if (!created.current) return;
-      created.current = null;
-      setDraft(initial);
-      setPostIdsText(initial.postIds.join("\n"));
-      setFeedback(null);
-    },
-    [initial],
-  );
+  const restore = useEffectEvent(() => {
+    if (!created.current) return;
+    created.current = null;
+    setDraft(initial);
+    setPostIdsText(initial.postIds.join("\n"));
+    setFeedback(null);
+  });
+  // 只在離開這一頁時還原。儲存後伺服器會送來新的 initial，那時還原會把剛填的字清掉
+  useLayoutEffect(() => () => restore(), []);
   const set = <K extends keyof CampaignDraft>(key: K, value: CampaignDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+
+  // 換成送或不送私訊時，還沒改過的預設回覆一起換，才不會說已經私訊了卻沒有送
+  const sendDm = (dm: Pick<CampaignDraft, "pageId" | "flowId">) =>
+    setDraft((d) => {
+      const [from, to] = dm.pageId || dm.flowId ? [DEFAULT_REPLY.withoutDm, DEFAULT_REPLY.withDm] : [DEFAULT_REPLY.withDm, DEFAULT_REPLY.withoutDm];
+      return { ...d, ...dm, publicReplies: d.publicReplies.map((reply) => (reply === from ? to : reply)) };
+    });
+  const falsePromise = draft.publicReplyEnabled && !draft.pageId && !draft.flowId && draft.publicReplies.some(promisesDm);
 
   const channel = channels.find((c) => c.id === draft.channelId);
   const flow = flows.find((f) => f.id === draft.flowId);
@@ -162,7 +170,8 @@ export function CampaignEditor({
       }
       setDraft((d) => ({ ...d, id: saved.id!, status }));
       setFeedback({ tone: "info", text });
-      if (!draft.id) router.replace(`/app/campaigns/${saved.id}?saved=${status}`);
+      // 在「建立」這一頁存好的，換到它自己的編輯頁
+      if (created.current) router.replace(`/app/campaigns/${saved.id}?saved=${status}`);
       else router.refresh();
     });
   };
@@ -274,9 +283,9 @@ export function CampaignEditor({
             />
           ) : null}
 
-          <details className="border-line-soft rounded-md border px-4 py-3">
-            <summary className="cursor-pointer font-medium">進階條件</summary>
-            <div className="space-y-4 pt-4">
+          <details className="disclosure">
+            <summary>進階條件</summary>
+            <div className="space-y-4 pt-1">
               <TagInput
                 label="排除關鍵字"
                 value={draft.excludeKeywords}
@@ -299,6 +308,7 @@ export function CampaignEditor({
                     </option>
                   ))}
                 </select>
+                {draft.minMentions > 0 ? <p className="hint">Facebook 不允許把「標註朋友」當成抽獎的參加條件，Instagram 也不允許鼓勵大家標註沒有出現在照片裡的人。</p> : null}
               </div>
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-1" checked={draft.oncePerUser} onChange={(e) => set("oncePerUser", e.target.checked)} />
@@ -356,7 +366,7 @@ export function CampaignEditor({
                     rows={2}
                     maxLength={300}
                     value={reply}
-                    placeholder="例如：已私訊你囉，請查看訊息"
+                    placeholder={draft.pageId || draft.flowId ? `例如：${DEFAULT_REPLY.withDm}` : `例如：${DEFAULT_REPLY.withoutDm}`}
                     onChange={(e) => set("publicReplies", draft.publicReplies.map((r, i) => (i === index ? e.target.value : r)))}
                   />
                   <button
@@ -391,7 +401,7 @@ export function CampaignEditor({
                 className="mt-1"
                 checked={Boolean(draft.pageId)}
                 disabled={pages.length === 0}
-                onChange={() => setDraft((d) => ({ ...d, pageId: (pages.find((p) => p.open) ?? pages[0]).id, flowId: null }))}
+                onChange={() => sendDm({ pageId: (pages.find((p) => p.open) ?? pages[0]).id, flowId: null })}
               />
               <span>
                 活動頁
@@ -405,7 +415,7 @@ export function CampaignEditor({
                 className="mt-1"
                 checked={Boolean(draft.flowId)}
                 disabled={flows.length === 0}
-                onChange={() => setDraft((d) => ({ ...d, flowId: flows[0].id, pageId: null }))}
+                onChange={() => sendDm({ flowId: flows[0].id, pageId: null })}
               />
               <span>
                 私訊流程
@@ -413,10 +423,11 @@ export function CampaignEditor({
               </span>
             </label>
             <label className="flex items-start gap-2">
-              <input type="radio" name="dm-kind" className="mt-1" checked={!draft.pageId && !draft.flowId} onChange={() => setDraft((d) => ({ ...d, flowId: null, pageId: null }))} />
+              <input type="radio" name="dm-kind" className="mt-1" checked={!draft.pageId && !draft.flowId} onChange={() => sendDm({ flowId: null, pageId: null })} />
               不送私訊
             </label>
           </fieldset>
+          {falsePromise ? <p className="notice notice-warn">第 2 步的回覆說已經私訊了，但這裡沒有設定私訊，粉絲會收不到。選一種私訊，或改掉那句回覆。</p> : null}
           {pages.length === 0 || flows.length === 0 ? (
             <p className="hint">
               {pages.length === 0 ? (
@@ -491,12 +502,12 @@ export function CampaignEditor({
           ) : null}
         </Step>
 
-        {feedback ? (
-          <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice mb-4 ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
-            {feedback.text}
-          </p>
-        ) : null}
-        <div className="border-line flex flex-wrap items-center gap-2 border-t pt-5">
+        <div className="save-bar !justify-start">
+          {feedback ? (
+            <p role={feedback.tone === "error" ? "alert" : "status"} className={`notice basis-full ${feedback.tone === "error" ? "notice-error" : "notice-info"}`}>
+              {feedback.text}
+            </p>
+          ) : null}
           {draft.status === "active" ? (
             <>
               <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(false)}>
@@ -516,12 +527,12 @@ export function CampaignEditor({
               </button>
             </>
           )}
-          {draft.id ? (
-            <button type="button" className="btn btn-danger ml-auto" disabled={pending} onClick={remove}>
-              刪除
-            </button>
-          ) : null}
         </div>
+        {draft.id ? (
+          <button type="button" className="btn btn-ghost btn-sm btn-danger mt-6" disabled={pending} onClick={remove}>
+            刪除這組回覆
+          </button>
+        ) : null}
       </div>
 
       <aside className="lg:sticky lg:top-8 lg:self-start">

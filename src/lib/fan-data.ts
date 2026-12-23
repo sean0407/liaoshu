@@ -4,6 +4,7 @@ import { fanText } from "@/i18n/fan";
 import { appUrl } from "./app-url";
 import { BRAND } from "./brand";
 import { decryptSecret, encryptSecret } from "./crypto";
+import { flushErasedNow } from "./erased";
 import type { Db } from "./db/client";
 import { escapeHtml, type Email, type SendEmail } from "./email/send";
 import type { OutMessage } from "./flow/runner";
@@ -131,6 +132,7 @@ export async function changeFanData(db: Db, token: string, workspace: string, ch
   const args = { ...fan, p_workspace: workspace };
   const { data, error } = await (change.kind === "stop" ? db.rpc("fan_stop", args) : change.kind === "rename" ? db.rpc("fan_rename", { ...args, p_name: change.name }) : db.rpc("fan_erase", args));
   if (error) throw new Error(`無法處理粉絲的要求：${error.message}`);
+  if (data === "deleted") await flushErasedNow(db);
   // 已經停止或已經刪除時再按一次，結果一樣
   return data === "busy" ? "busy" : "done";
 }

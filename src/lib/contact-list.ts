@@ -1,4 +1,4 @@
-// 顧客名單的查詢條件與顯示名稱：名單頁、匯出與收件匣共用。
+// 粉絲名單的查詢條件與顯示名稱：名單頁、匯出與收件匣共用。
 // 這裡都是純函式，不碰資料庫，方便單獨測試。
 
 type SearchParamValue = string | string[] | undefined;
@@ -49,11 +49,11 @@ export type ContactNameFields = {
   external_user_id: string;
 };
 
-/** 顧客顯示名稱：名稱 → @帳號 → 「顧客」加平台 ID 末 4 碼 */
+/** 粉絲顯示名稱：名稱 → @帳號 → 「粉絲」加平台 ID 末 4 碼 */
 export function contactName(contact: ContactNameFields): string {
   if (contact.display_name) return contact.display_name;
   if (contact.username) return `@${contact.username}`;
-  return `顧客 ${contact.external_user_id.slice(-4)}`;
+  return `粉絲 ${contact.external_user_id.slice(-4)}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +62,7 @@ export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
 
-/** 組出顧客名單的網址（只帶有值的條件） */
+/** 組出粉絲名單的網址（只帶有值的條件） */
 export function contactsHref(base: string, filters: { q?: string; tag?: string; page?: number }): string {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);

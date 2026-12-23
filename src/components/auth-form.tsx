@@ -9,10 +9,12 @@ import {
   resendVerificationAction,
   signInAction,
   signUpAction,
+  twoStepAction,
   updatePasswordAction,
 } from "@/app/actions/auth";
 import type { ActionState } from "@/app/actions/types";
 import { prepareProof, takeProof } from "@/lib/proof-client";
+import { sourceOf } from "@/lib/source";
 import { ActionMessage, SubmitButton } from "./form-bits";
 
 const initial: ActionState = {};
@@ -21,6 +23,9 @@ const initial: ActionState = {};
 async function signUpWithProof(prev: ActionState, formData: FormData): Promise<ActionState> {
   // 拿不到題目時照樣送出，由伺服器說明要再按一次
   formData.set("proof", await takeProof("signup").catch(() => ""));
+  // 站內換頁不會重新載入，所以這裡還看得到最初打開的網址與前一頁，不必用 Cookie 記
+  const opened = performance.getEntriesByType("navigation")[0]?.name || location.href;
+  formData.set("source", sourceOf({ url: opened, referrer: document.referrer, userAgent: navigator.userAgent }));
   return signUpAction(prev, formData);
 }
 
@@ -112,6 +117,23 @@ export function CredentialsForm({ mode }: { mode: "login" | "signup" }) {
   return form;
 }
 
+/** 備用碼有英文字母，所以不能只開數字鍵盤 */
+export function TwoStepForm() {
+  const [state, action] = useActionState(twoStepAction, initial);
+  return (
+    <form action={action} className="space-y-4">
+      <div>
+        <label className="label" htmlFor="code">
+          6 位數或備用碼
+        </label>
+        <input id="code" name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={40} autoFocus className="field" />
+      </div>
+      <ActionMessage state={state} />
+      <SubmitButton className="btn btn-primary w-full">登入</SubmitButton>
+    </form>
+  );
+}
+
 export function WorkspaceForm() {
   const [state, action] = useActionState(createWorkspaceAction, initial);
   return (
@@ -149,7 +171,7 @@ function ResendVerificationRound({ email, onAgain }: { email: string; onAgain: (
     );
   }
   return (
-    <form action={action} className="rounded-md border border-line px-3 py-3 text-[0.9rem]">
+    <form action={action} className="subpanel px-3 py-3 text-[0.9rem]">
       <input type="hidden" name="email" value={email} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="muted">沒收到驗證信？</span>

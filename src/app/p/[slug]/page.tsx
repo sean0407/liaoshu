@@ -8,6 +8,7 @@ import { getPublicPage } from "@/lib/pages/entries";
 import { adminDb } from "@/lib/db/client";
 import { linkedFrom } from "@/lib/pages/contact-link";
 import { fromCookie } from "@/lib/session-cookie";
+import { NO_INDEX, officialUrl, publicMetadata } from "@/lib/site";
 
 // 粉絲打開的活動頁。草稿與不存在的網址要回 404，所以這一頁不能放 loading 或 Suspense：
 // 畫面開始傳送後，狀態碼就固定是 200 了。scripts/smoke.mjs 會檢查。
@@ -19,9 +20,15 @@ const load = cache(async (slug: string) => {
 export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
   const found = await load((await params).slug);
   if (!found) return { title: "404", robots: { index: false } };
-  const { title, intro, organizer } = found.page;
+  const { title, intro, organizer, theme, slug, locale } = found.page;
   const absolute = `${title}｜${organizer}`;
-  return { title: { absolute }, description: intro.slice(0, 120), openGraph: { title: absolute, description: intro.slice(0, 120) } };
+  const meta = publicMetadata({ path: `/p/${slug}`, title: absolute, description: intro.slice(0, 120), image: `activity-${theme}`, absolute: true });
+  // 商家打開收錄、而且正在進行的才開放；整站還沒開放收錄時一律不收錄。
+  return {
+    ...meta,
+    openGraph: { ...meta.openGraph, siteName: organizer, locale: locale === "en" ? "en" : "zh_TW" },
+    ...(found.listed && officialUrl() ? {} : { robots: NO_INDEX }),
+  };
 }
 
 export default async function ActivityPage({ params }: PageProps<"/p/[slug]">) {

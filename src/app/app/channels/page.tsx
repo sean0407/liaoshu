@@ -5,12 +5,14 @@ import { t } from "@/i18n/app";
 import { removeChannelAction } from "@/app/actions/channels";
 import { SimulatedChannelForm } from "@/components/channel-forms";
 import { ActionButton } from "@/components/form-bits";
+import { List, ListItem } from "@/components/list";
 import { ChannelName, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { requireContext } from "@/lib/auth";
 import { adminDb } from "@/lib/db/client";
+import { must } from "@/lib/db/must";
 import { metaConfigured } from "@/lib/meta/oauth";
 
-export const metadata: Metadata = { title: "社群帳號" };
+export const metadata: Metadata = { title: t.nav.channels };
 
 function ConnectResult({ params }: { params: Record<string, string | string[] | undefined> }) {
   const result = typeof params.meta === "string" ? params.meta : null;
@@ -38,11 +40,11 @@ function ConnectResult({ params }: { params: Record<string, string | string[] | 
 
 async function Content({ searchParams }: { searchParams: PageProps<"/app/channels">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
-  const { data: channels } = await ctx.db
+  const list = await ctx.db
     .from("channels")
     .select("id, name, username, platform, mode, status, status_detail, created_at")
-    .order("created_at", { ascending: true });
-  const list = channels ?? [];
+    .order("created_at", { ascending: true })
+    .then(must);
   const ready = { instagram: metaConfigured("instagram"), facebook: metaConfigured("facebook"), threads: metaConfigured("threads") };
   const configured = ready.instagram || ready.facebook;
   // 授權期限只有伺服器讀得到；上面的清單已經確認是自己工作區的帳號。
@@ -54,8 +56,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
   return (
     <>
       <PageHeader
-        title="社群帳號"
-        description="連結自己的帳號後，留言回覆、私訊流程和 AI 回覆才會對真實粉絲生效。"
+        title={t.nav.channels}
         actions={
             <>
               <Link href="/app/channels/line" className="btn btn-primary">
@@ -85,59 +86,61 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/channel
         <div className="notice notice-warn mb-6">
           <p className="font-medium">Instagram 和 Facebook 還沒開通</p>
           <p className="mt-1">
-            我們還在等 Meta 審查。在那之前，LINE 可以先連；留言回覆可以用下方的模擬帳號完整測試一遍，開通後設定可以直接沿用。
+            我們還在等 Meta 審查，LINE 現在就能連。留言回覆可以先用下面的模擬帳號設定好，開通後直接沿用。
           </p>
         </div>
       ) : null}
 
-      <section className="panel mb-8">
-        {list.length === 0 ? (
-          <p className="muted px-5 py-8 text-center">還沒有任何帳號。先建立一個模擬帳號試試看。</p>
-        ) : (
-          <ul className="divide-line-soft divide-y">
+      {list.length > 0 ? (
+        <div className="mb-8">
+          <List label={t.nav.channels}>
             {list.map((channel) => (
-              <li key={channel.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-5">
-                <div className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
-                  <ChannelName channel={channel} />
-                  <p className="faint text-[0.84rem]">
-                    {channel.username ? `@${channel.username}　` : ""}
-                    {formatDateTime(channel.created_at)} 加入
-                  </p>
-                  <p className={`mt-1 status ${channel.status === "connected" ? "status-on" : "status-alert"}`}>
+              <ListItem
+                key={channel.id}
+                title={<ChannelName channel={channel} />}
+                status={
+                  <span className={`status ${channel.status === "connected" ? "status-on" : "status-alert"}`}>
                     {channel.status === "connected" ? (channel.mode === "simulated" ? "可測試" : "已連結") : "還不能用"}
-                  </p>
-                  {channel.status === "connected" ? null : <p className="text-[0.92rem]">{channel.status_detail ?? "連結中斷，請重新連結。"}</p>}
-                  {expiring.has(channel.id) ? <p className="mt-1 text-[0.86rem] text-alert">授權 {formatDateTime(expiring.get(channel.id))} 到期，請再連結一次。</p> : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {channel.mode === "simulated" ? (
-                    <Link href={`/app/simulator?channel=${channel.id}`} className="btn btn-sm">
-                      {t.line.simulate}
-                    </Link>
-                  ) : null}
-                  {channel.platform === "line" && channel.mode === "live" ? (
-                    <Link href={`/app/channels/line?id=${channel.id}`} className="btn btn-sm">
-                      {t.line.fix}
-                    </Link>
-                  ) : null}
-                  <ActionButton
-                    action={removeChannelAction.bind(null, channel.id)}
-                    confirm={channel.platform === "line" ? t.line.removeConfirm(channel.name) : channel.platform === "threads" ? t.threads.removeConfirm(channel.name) : `確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
-                    className="btn btn-sm btn-danger"
-                  >
-                    移除
-                  </ActionButton>
-                </div>
-              </li>
+                  </span>
+                }
+                actions={
+                  <>
+                    {channel.mode === "simulated" ? (
+                      <Link href={`/app/simulator?channel=${channel.id}`} className="btn btn-sm">
+                        {t.line.simulate}
+                      </Link>
+                    ) : null}
+                    {channel.platform === "line" && channel.mode === "live" ? (
+                      <Link href={`/app/channels/line?id=${channel.id}`} className="btn btn-sm">
+                        {t.line.fix}
+                      </Link>
+                    ) : null}
+                    <ActionButton
+                      action={removeChannelAction.bind(null, channel.id)}
+                      confirm={channel.platform === "line" ? t.line.removeConfirm(channel.name) : channel.platform === "threads" ? t.threads.removeConfirm(channel.name) : `確定要移除「${channel.name}」嗎？這個帳號的留言回覆、私訊名單與對話紀錄會一起刪除，無法復原。`}
+                      className="btn btn-sm btn-danger"
+                    >
+                      移除
+                    </ActionButton>
+                  </>
+                }
+              >
+                {channel.status === "connected" ? null : <p>{channel.status_detail ?? "連結中斷，請重新連結。"}</p>}
+                {expiring.has(channel.id) ? <p className="text-alert">授權 {formatDateTime(expiring.get(channel.id))} 到期，請再連結一次。</p> : null}
+                <p className="muted flex flex-wrap gap-x-4">
+                  {channel.username ? <span>@{channel.username}</span> : null}
+                  <span>{formatDateTime(channel.created_at)} 加入</span>
+                </p>
+              </ListItem>
             ))}
-          </ul>
-        )}
-      </section>
+          </List>
+        </div>
+      ) : null}
 
       <section className="panel p-5">
         <h2 className="section-title">建立模擬帳號</h2>
         <p className="muted mt-1 mb-4 text-[0.9rem]">
-          模擬帳號不會連到真實的平台，用來在「模擬測試」頁扮演顧客留言、傳訊，確認留言回覆與流程的效果。不佔方案的帳號額度。
+          用來在「模擬測試」扮演粉絲，不會連到真實的平台，也不佔方案的額度。
         </p>
         <SimulatedChannelForm />
       </section>

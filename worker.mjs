@@ -1,11 +1,31 @@
 // Cloudflare Workers 的進入點：網頁交給 Next.js（OpenNext 產生的 handler），排程呼叫同一個 cron 網址。
 import handler from "./.open-next/worker.js";
+import { visitSource } from "./src/lib/source.ts";
 
 /** 事件與訊息一次做不完時，最多連續做幾輪；剩下的等下一次排程 */
 const MAX_ROUNDS = 10;
 
+/** 記一筆到 Analytics Engine。只有種類與分類，不含網址、IP 或裝置；讀法見 src/lib/analytics.ts */
+const record = (env, kind, value = "") => env.EVENTS?.writeDataPoint({ indexes: [kind], blobs: [kind, value], doubles: [1] });
+
+/** 監控與排程自己的呼叫不算網站出錯，它們各自有紀錄 */
+const INTERNAL = /^\/api\/(health|status|cron)(\/|$)/;
+
 const worker = {
-  fetch: handler.fetch,
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    let response;
+    try {
+      response = await handler.fetch(request, env, ctx);
+    } catch (err) {
+      record(env, "error");
+      throw err;
+    }
+    if (response.status >= 500 && !INTERNAL.test(pathname)) record(env, "error");
+    const source = response.status === 200 ? visitSource(request) : null;
+    if (source) record(env, "visit", source);
+    return response;
+  },
 
   async scheduled(_event, env) {
     // 第一次部署到設定完成之間還沒有這些值
@@ -27,6 +47,7 @@ const worker = {
         }
       }
     }
+    record(env, "cron", failures.length > 0 ? "failed" : "ok");
     // 丟出錯誤，Cloudflare 的排程紀錄才會顯示失敗。
     if (failures.length > 0) throw new Error(`排程失敗：${failures.join("；")}`);
   },

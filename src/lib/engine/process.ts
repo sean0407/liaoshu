@@ -48,6 +48,8 @@ export type Outcome = {
   contactId?: string;
   /** 這則留言符合的留言自動回覆（顯示在留言紀錄） */
   campaignId?: string;
+  /** 這個社群帳號不在系統裡，事件整筆刪掉 */
+  unknown?: boolean;
 };
 
 type ChannelRow = {
@@ -85,14 +87,14 @@ type ContactRow = {
   person_id: string | null;
 };
 
-/** 顧客的流程狀態在處理途中被另一則訊息更新了：重新讀取最新狀態再處理一次 */
+/** 粉絲的流程狀態在處理途中被另一則訊息更新了：重新讀取最新狀態再處理一次 */
 class StaleContactError extends Error {}
 
 /** 寫入 jsonb 欄位用：物件一定不是 null */
 const json = (value: unknown) => value as NonNullable<Json>;
 
 const FLOW_STATE_TTL_MS = 24 * 3600 * 1000;
-/** 平台規定：顧客最後一次傳訊後 24 小時內才能回覆 */
+/** 平台規定：粉絲最後一次傳訊後 24 小時內才能回覆 */
 export const REPLY_WINDOW_MS = 24 * 3600 * 1000;
 /** 平台規定：留言後 7 天內才能公開回覆或私訊 */
 const COMMENT_WINDOW_MS = 7 * 24 * 3600 * 1000;
@@ -160,7 +162,8 @@ export async function processEvent(db: Db, eventId: string, deps: EngineDeps = {
   let outcome: Outcome;
   try {
     outcome = await handle(db, row.payload as unknown as InboundEvent, row.created_at, deps);
-    const finish = () => finishEvent(db, row.id, outcome);
+    // 帳號已經移除或刪除：連傳訊息的人是誰都不留
+    const finish = () => (outcome.unknown ? db.from("webhook_events").delete().eq("id", row.id) : finishEvent(db, row.id, outcome));
     // 狀態沒寫成功就再寫一次。還是失敗的話事件會停在處理中，5 分鐘後由排程重新領取；
     // 重跑時留言靠觸發紀錄、私訊靠「這則已回覆過」的檢查，不會重複回覆。
     if ((await finish()).error) await finish();
@@ -204,7 +207,8 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
     .maybeSingle();
   // 讀取失敗要當成錯誤，事件才會重試；當成「找不到」的話這則就永遠沒人回了。以下幾處相同。
   if (channelError) throw new Error(`無法讀取社群帳號：${channelError.message}`);
-  if (!channel || !channelActive(channel)) return ignored("找不到已連結的社群帳號");
+  if (!channel) return { ...ignored("找不到已連結的社群帳號"), unknown: true };
+  if (!channelActive(channel)) return ignored("找不到已連結的社群帳號");
   if (channel.workspaces.suspended_at) return ignored("這個帳號已經停用");
   // 帳號移除後又被別的工作區連結：之前收到的事件不是給現在這個工作區的。
   if (Date.parse(receivedAt) < Date.parse(channel.created_at)) return ignored("事件是在連結這個帳號之前收到的");
@@ -227,7 +231,7 @@ async function handle(db: Db, event: InboundEvent, receivedAt: string, deps: Eng
       return outcome;
     } catch (err) {
       await discard(db, batch).catch(() => undefined);
-      // 同一位顧客的另一則訊息搶先更新了流程狀態：用最新的狀態重新處理，最多重來兩次。
+      // 同一位粉絲的另一則訊息搶先更新了流程狀態：用最新的狀態重新處理，最多重來兩次。
       if (!(err instanceof StaleContactError) || attempt >= 2) throw err;
     }
   }
@@ -249,7 +253,7 @@ async function upsertContact(db: Db, channel: ChannelRow, event: InboundEvent): 
     .upsert(base, { onConflict: "channel_id,external_user_id" })
     .select(columns)
     .single();
-  if (error || !data) throw new Error(`無法建立顧客資料：${error?.message ?? "unknown"}`);
+  if (error || !data) throw new Error(`無法建立粉絲資料：${error?.message ?? "unknown"}`);
   return data as ContactRow;
 }
 
@@ -355,7 +359,7 @@ async function markHandoff(db: Db, contact: ContactRow): Promise<void> {
     .eq("flow_version", contact.flow_version)
     .select("id");
   if (error) throw new Error(`無法標記轉真人：${error.message}`);
-  if (!data || data.length === 0) throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+  if (!data || data.length === 0) throw new StaleContactError("粉絲的流程狀態已被另一則訊息更新");
 }
 
 /**
@@ -370,13 +374,13 @@ async function clearFlowState(db: Db, contact: ContactRow): Promise<ContactRow> 
     .eq("id", contact.id)
     .eq("flow_version", contact.flow_version)
     .select("id");
-  if (error) throw new Error(`無法更新顧客資料：${error.message}`);
-  if (!data || data.length === 0) throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+  if (error) throw new Error(`無法更新粉絲資料：${error.message}`);
+  if (!data || data.length === 0) throw new StaleContactError("粉絲的流程狀態已被另一則訊息更新");
   return { ...contact, flow_state: null, flow_version: next };
 }
 
 /**
- * 記錄顧客傳進來的留言或訊息。同一則（平台的訊息 ID 相同）只記一次，
+ * 記錄粉絲傳進來的留言或訊息。同一則（平台的訊息 ID 相同）只記一次，
  * 事件重試時不會在對話紀錄裡重複出現。回傳 false 代表這則之前已經記錄過。
  */
 async function recordInbound(db: Db, row: Database["public"]["Tables"]["messages"]["Insert"]): Promise<boolean> {
@@ -385,7 +389,7 @@ async function recordInbound(db: Db, row: Database["public"]["Tables"]["messages
   return !error;
 }
 
-/** 把流程執行結果寫回：更新顧客資料與流程狀態，並把訊息排進佇列 */
+/** 把流程執行結果寫回：更新粉絲資料與流程狀態，並把訊息排進佇列 */
 async function applyRun(
   db: Db,
   batch: Batch,
@@ -394,7 +398,7 @@ async function applyRun(
   now: Date,
   options: { first?: { kind: "private_reply"; commentId: string }; campaignId?: string | null; replyTo?: string } = {},
 ): Promise<string[]> {
-  // 先排訊息再更新顧客狀態；狀態沒寫成功就把訊息撤回，兩者要嘛都生效、要嘛都不生效。
+  // 先排訊息再更新粉絲狀態；狀態沒寫成功就把訊息撤回，兩者要嘛都生效、要嘛都不生效。
   const queued = await queue(
     db,
     batch,
@@ -417,7 +421,7 @@ async function applyRun(
   if (result.patch.phone) update.phone = result.patch.phone;
   if (result.patch.fields) update.fields = result.patch.fields;
   if (result.needsHuman) Object.assign(update, { needs_human: true }, contact.needs_human ? {} : waitingForHuman(contact));
-  // 只在版本號沒變時才寫入：同一位顧客的另一則訊息已經先更新流程狀態的話，這次就整個重來。
+  // 只在版本號沒變時才寫入：同一位粉絲的另一則訊息已經先更新流程狀態的話，這次就整個重來。
   const { data: updated, error } = await db
     .from("contacts")
     .update(update)
@@ -426,8 +430,8 @@ async function applyRun(
     .select("id");
   if (error || !updated || updated.length === 0) {
     await unqueue(db, queued);
-    if (error) throw new Error(`無法更新顧客資料：${error.message}`);
-    throw new StaleContactError("顧客的流程狀態已被另一則訊息更新");
+    if (error) throw new Error(`無法更新粉絲資料：${error.message}`);
+    throw new StaleContactError("粉絲的流程狀態已被另一則訊息更新");
   }
   return queued;
 }
@@ -480,7 +484,7 @@ async function handleComment(
   if (channel.platform === "threads") {
     if (!(Date.parse(contact.last_inbound_at ?? "") > sentAt.getTime())) {
       const { error } = await db.from("contacts").update({ last_inbound_at: sentAt.toISOString() }).eq("id", contact.id);
-      if (error) throw new Error(`無法更新顧客資料：${error.message}`);
+      if (error) throw new Error(`無法更新粉絲資料：${error.message}`);
     }
     const { error } = await db.rpc("mark_waiting", { p_contact: contact.id, p_reason: "message", p_at: now.toISOString() });
     if (error) throw new Error(`無法排進等你回覆：${error.message}`);
@@ -531,7 +535,7 @@ async function handleComment(
   if (hitError || !hit) {
     if (hitError?.code !== "23505") throw new Error(`無法記錄觸發：${hitError?.message ?? "unknown"}`);
     // 已經有觸發紀錄。如果是這則留言自己上次處理到一半就中斷（例如逾時）留下的，接手把它做完；
-    // 否則就是同一位顧客觸發過了。
+    // 否則就是同一位粉絲觸發過了。
     const { data: existing, error: existingError } = await db
       .from("campaign_hits")
       .select("id, comment_id, completed_at, usage_charged")
@@ -624,7 +628,7 @@ async function handleComment(
     } else if (campaign.flow_id) {
       const flow = await loadFlow(db, channel.workspace_id, campaign.flow_id);
       if (flow) {
-        // 留言觸發的私訊只能送一則，之後要等顧客回應。
+        // 留言觸發的私訊只能送一則，之後要等粉絲回應。
         const result = startFlow(flow.id, flow.def, toView(contact), { singleMessage: true, now });
         await applyRun(db, batch, contact, result, new Date(now.getTime() + 10), {
           first: { kind: "private_reply", commentId: event.commentId },
@@ -768,17 +772,17 @@ async function handleMessage(
   // 要查看或刪除自己的資料：不論設定了什麼規則、有沒有轉真人，都給連結
   if (event.kind === "message" && asksForMyData(text)) {
     await queue(db, batch, contact, [{ kind: "dm", message: myDataReply(contact.id, /[\u4e00-\u9fff]/.test(text) ? "zh-TW" : "en"), source: "system" }], replyAt, replyTo);
-    return processed(contact.id, "給顧客查看與刪除資料的連結");
+    return processed(contact.id, "給粉絲查看與刪除資料的連結");
   }
 
-  // 1. 顧客點了按鈕或快速回覆：接到該選項指向的步驟
+  // 1. 粉絲點了按鈕或快速回覆：接到該選項指向的步驟
   const target = decodePayload(payload);
   if (target) {
     const flow = await loadFlow(db, channel.workspace_id, target.flowId);
     if (flow) {
       if (usesFollowerCheck(flow.def)) contact = await refreshProfile(db, channel, contact, deps);
       const result = resumeAtNode(flow.id, flow.def, target.nodeId, toView(contact), { now });
-      // 按鈕指向的步驟已經被刪掉時不接續，往下交給關鍵字規則或 AI，顧客才不會石沉大海。
+      // 按鈕指向的步驟已經被刪掉時不接續，往下交給關鍵字規則或 AI，粉絲才不會石沉大海。
       if (!result.unmatched) {
         await applyRun(db, batch, contact, result, replyAt, { replyTo });
         return processed(contact.id, "接續流程（按鈕）");
@@ -786,11 +790,11 @@ async function handleMessage(
     }
   }
 
-  // 已轉給真人客服：顧客打字進來的訊息不再自動回覆（流程、關鍵字規則、AI 都暫停），等商家在收件匣處理。
-  // 只有顧客自己點按鈕（上一步）時照常接續，那是顧客明確選的。
+  // 已轉給真人客服：粉絲打字進來的訊息不再自動回覆（流程、關鍵字規則、AI 都暫停），等商家在收件匣處理。
+  // 只有粉絲自己點按鈕（上一步）時照常接續，那是粉絲明確選的。
   if (contact.needs_human) return wait("等待真人客服回覆", "human");
 
-  // 2. 顧客正在流程中：把這則文字交給流程
+  // 2. 粉絲正在流程中：把這則文字交給流程
   const state = parseFlowState(contact.flow_state);
   const stateFresh = state !== null && now.getTime() - Date.parse(state.started_at) < FLOW_STATE_TTL_MS;
   if (state && !stateFresh) contact = await clearFlowState(db, contact);
@@ -841,11 +845,11 @@ async function handleMessage(
   const handoff = async () => {
     await queue(db, batch, contact, [{ kind: "dm", message: { text: chatText(text).handoff, buttons: [], quickReplies: [] }, source: "system" }], replyAt, replyTo);
     await markHandoff(db, contact);
-    return processed(contact.id, "顧客要求真人客服");
+    return processed(contact.id, "粉絲要求真人客服");
   };
   const human = asksForHuman(text) || (channel.ai_enabled && matchKeywords("contains_any", channel.ai_handoff_keywords, text));
   // 沒有用 AI 的時候不替商家說話，流程與關鍵字規則也照常，只排進等你回覆並通知。
-  if (!aiOn) return wait(human ? "顧客要求真人客服" : channel.ai_enabled ? "AI 已全部暫停" : "沒有符合的規則", human ? "human" : "message");
+  if (!aiOn) return wait(human ? "粉絲要求真人客服" : channel.ai_enabled ? "AI 已全部暫停" : "沒有符合的規則", human ? "human" : "message");
   if (human) return handoff();
 
   const plan = getPlan(workspace.plan);
@@ -857,13 +861,13 @@ async function handleMessage(
     .order("created_at", { ascending: false })
     .limit(12);
   const recent = latestFirst ?? [];
-  // 顧客連傳好幾則時，由最後一則一起回答，前面的不各回各的。
+  // 粉絲連傳好幾則時，由最後一則一起回答，前面的不各回各的。
   const stopWaiting = () => db.from("contacts").update({ waiting_since: null, waiting_reason: null, waiting_notified_at: null }).eq("id", contact.id).eq("waiting_reason", "message");
   const superseded = async (rows: RecentRow[]) => {
     const mine = recent.find((m) => m.external_id === replyTo)?.created_at ?? now.toISOString();
     const newer = rows.find((m) => m.direction === "in" && m.kind !== "comment" && m.external_id !== replyTo && Date.parse(m.created_at) > Date.parse(mine));
     if (!newer) return null;
-    const reason = "顧客又傳了新訊息，併到後面那則一起回";
+    const reason = "粉絲又傳了新訊息，併到後面那則一起回";
     if (rows.some((m) => m.direction === "out" && m.created_at > newer.created_at)) return ignored(reason, contact.id);
     // 後面那則可能正在處理：先排進清單但晚一點才通知，再看一次是不是已經回了，兩邊同時做完也不會留在清單上。
     const outcome = await wait(reason, "message", 90);
@@ -944,7 +948,7 @@ async function handleMessage(
   };
   try {
     if (reply.handoff) return await handoff();
-    // AI 想的時候，商家可能剛回覆、按了暫停或轉真人，顧客也可能又傳了新訊息：用最新的狀態決定。
+    // AI 想的時候，商家可能剛回覆、按了暫停或轉真人，粉絲也可能又傳了新訊息：用最新的狀態決定。
     const { data: latest, error: latestError } = await db
       .from("contacts")
       .select(`needs_human, ai_drafts (id), channels!inner (ai_enabled, ai_auto), workspaces!inner (ai_paused), messages (${RECENT_COLUMNS})`)
@@ -973,7 +977,7 @@ async function handleMessage(
     const texts = [text, ...recent.filter((m) => m.direction === "in" && within(m, NEW_CHAT_MS)).map((m) => m.body), reply.text];
     const topic = texts.map(sensitiveTopic).find(Boolean) ?? (reply.topic === "general" || reply.topic === "closing" ? null : reply.topic);
     if (reply.topic === "closing" && !topic) {
-      return harmlessClosing(text) ? ignored("顧客只是道謝或結束對話，不用回覆", contact.id) : await wait("顧客結束對話，請看一下");
+      return harmlessClosing(text) ? ignored("粉絲只是道謝或結束對話，不用回覆", contact.id) : await wait("粉絲結束對話，請看一下");
     }
 
     const reason: DraftReason | null = topic

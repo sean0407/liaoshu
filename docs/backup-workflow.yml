@@ -1,0 +1,51 @@
+# 每日備份。這個檔案放在「不公開」的另一個 repo 的 .github/workflows/backup.yml，不能放在公開的 repo：
+# 公開 repo 的執行紀錄與產出檔誰都看得到。設定步驟見 docs/deploy.md「備份」。
+#
+# 備份檔先加密才上傳，放 14 天後由 GitHub 自動刪除。失敗時 GitHub 會寄信；整個停掉時，網站的排程會寄信。
+name: 每日備份
+
+on:
+  schedule:
+    - cron: "23 19 * * *" # 台北時間凌晨 3:23
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 這個 repo 必須是不公開的
+        run: '[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true ] || { echo "::error::這個 repo 是公開的，不備份"; exit 1; }'
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: 程式碼必須固定在一個完整的 commit 編號
+        run: '[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Variables 的 SOURCE_COMMIT 沒有設定，或不是 40 碼的 commit 編號"; exit 1; }'
+        env:
+          SOURCE_COMMIT: ${{ vars.SOURCE_COMMIT }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.SOURCE_REPO }} # 聊熟的程式碼，例如 owner/liaoshu
+          ref: ${{ vars.SOURCE_COMMIT }} # 固定在看過的版本：這份程式碼拿得到正式資料庫，不能跟著公開的 repo 自動更新
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node scripts/backup.mjs backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_RECIPIENT: ${{ vars.BACKUP_RECIPIENT }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backup-${{ github.run_id }}
+          path: backup/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: 記下這次成功
+        run: node scripts/backup.mjs --done
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

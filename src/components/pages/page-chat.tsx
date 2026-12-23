@@ -48,7 +48,15 @@ export function FanShell({
       </header>
       <div className="fan-column fan-talk">{children}</div>
       <footer className="fan-column fan-foot">
-        {text.poweredBy(BRAND.name)}
+        {preview ? (
+          text.poweredBy(BRAND.name)
+        ) : (
+          // 一般連結：重新載入才算得到有人從活動頁過來（src/lib/source.ts）。驗證頁不送出前一頁的網址，所以直接標明來源
+          // eslint-disable-next-line @next/next/no-html-link-for-pages
+          <a href="/?utm_source=activity" className="underline-offset-2 hover:underline">
+            {text.poweredBy(BRAND.name)}
+          </a>
+        )}
         {preview ? null : (
           <a href="/me" className="ml-4 underline underline-offset-2">
             {text.mine.link}
@@ -96,11 +104,14 @@ export function DrawJoined({ page, thanks }: { page: PublicPage; thanks: string 
     <Host fresh>
       <p className="whitespace-pre-wrap">{thanks}</p>
       <p className="mt-2">{text.draw.joined(page.endsAt && deadlineText(page.endsAt, page.locale))}</p>
-      <p className="mt-2">
-        <a href={`/p/${page.slug}/draw`} target="_blank" rel="noopener" className="underline underline-offset-2">
-          {text.proof.later}
-        </a>
-      </p>
+      {/* 官網上的示範沒有真的活動 */}
+      {page.slug ? (
+        <p className="mt-2">
+          <a href={`/p/${page.slug}/draw`} target="_blank" rel="noopener" className="underline underline-offset-2">
+            {text.proof.later}
+          </a>
+        </p>
+      ) : null}
     </Host>
   );
 }

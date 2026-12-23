@@ -19,6 +19,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
   const [kind, setKind] = useState<PageKind>("claim");
   const [topic, setTopic] = useState("");
   const [gift, setGift] = useState("");
+  const [giftUrl, setGiftUrl] = useState("");
   const [state, setState] = useState<CreateState & { from?: "ai" | "template" }>({});
   const [running, setRunning] = useState<"ai" | "template" | null>(null);
   const [pending, startTransition] = useTransition();
@@ -32,6 +33,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
       setWish("");
       setTopic("");
       setGift("");
+      setGiftUrl("");
       setState({});
     },
     [],
@@ -103,7 +105,7 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
         className="panel p-4 sm:p-5"
         onSubmit={(event) => {
           event.preventDefault();
-          create("template", () => fromTemplateAction({ kind, topic, gift }));
+          create("template", () => fromTemplateAction({ kind, topic, gift, giftUrl: kind === "draw" ? "" : giftUrl }));
         }}
       >
         <h2 className="section-title">{text.templateTitle}</h2>
@@ -133,6 +135,17 @@ export function PageStart({ ai, limits }: { ai: { ready: boolean; left: number; 
             </label>
             <input id={`${id}-gift`} className="field" maxLength={limits.gift} placeholder={text.giftPlaceholder[kind]} value={gift} readOnly={pending} onChange={(e) => setGift(e.target.value)} />
           </div>
+          {kind === "draw" ? null : (
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor={`${id}-gift-url`}>
+                {text.giftLink}
+              </label>
+              <input id={`${id}-gift-url`} type="url" inputMode="url" className="field" maxLength={500} placeholder="https://" value={giftUrl} readOnly={pending} aria-describedby={`${id}-gift-url-hint`} onChange={(e) => setGiftUrl(e.target.value)} />
+              <p id={`${id}-gift-url-hint`} className="hint">
+                {text.giftLinkHint}
+              </p>
+            </div>
+          )}
         </div>
         <button type="submit" className={`btn mt-5 ${canAsk ? "" : "btn-primary"}`} disabled={pending || !ready}>
           {pending && running === "template" ? text.creating : text.useTemplate}

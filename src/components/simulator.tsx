@@ -17,7 +17,7 @@ import { t } from "@/i18n/app";
 import { platformLabel } from "./page";
 import { MessageBubble } from "./thread";
 
-// 模擬測試：扮演顧客在貼文留言、傳私訊、點按鈕，看系統實際會怎麼回。
+// 模擬測試：扮演粉絲在貼文留言、傳私訊、點按鈕，看系統實際會怎麼回。
 // 事件走的是和正式環境同一套處理流程，只是不會真的送出去。
 
 export type SimChannelOption = { id: string; name: string; platform: string };
@@ -50,7 +50,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
     });
   }, []);
 
-  // 換帳號或換顧客時，載入那一組的對話紀錄。
+  // 換帳號或換粉絲時，載入那一組的對話紀錄。
   useEffect(() => {
     let cancelled = false;
     simLoadAction(channelId, userId)
@@ -118,7 +118,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
         </div>
 
         <fieldset>
-          <legend className="label">扮演哪位顧客</legend>
+          <legend className="label">扮演哪位粉絲</legend>
           <div className="space-y-1">
             {SIM_USERS.map((u) => (
               <label key={u.id} className="flex items-center gap-2">
@@ -131,7 +131,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
         </fieldset>
 
         <div className="border-line-soft space-y-2 border-t pt-4 text-[0.9rem]">
-          <p className="label">這位顧客目前的狀態</p>
+          <p className="label">這位粉絲目前的狀態</p>
           {threads ? null : channel.platform !== "facebook" ? (
             <label className="flex items-center gap-2">
               <input
@@ -167,7 +167,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
             <span className="muted">電話：</span>
             {contact?.phone ?? <span className="faint">還沒留</span>}
           </p>
-          {contact?.needsHuman ? <p className="status status-alert">待真人回覆，自動回覆已暫停</p> : null}
+          {contact?.needsHuman ? <p className="status status-alert">等真人回覆，自動回覆已暫停</p> : null}
           <button
             type="button"
             className="btn btn-sm mt-1"
@@ -185,7 +185,7 @@ export function Simulator({ channels, initial }: { channels: SimChannelOption[];
           <Link href="/app/campaigns" className="underline underline-offset-2">
             啟用中的留言回覆
           </Link>
-          會被觸發。開啟「每人只觸發一次」時，同一位顧客在同一篇貼文再留言不會重複回覆，換貼文或清除紀錄可以再測。
+          會被觸發。開啟「每人只觸發一次」時，同一位粉絲在同一篇貼文再留言不會重複回覆，換貼文或清除紀錄可以再測。
         </p>}
       </aside>
 

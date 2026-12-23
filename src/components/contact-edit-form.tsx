@@ -10,7 +10,7 @@ const initial: ActionState = {};
 
 type Values = { tags: string; email: string; phone: string };
 
-/** 顧客詳情頁的資料表單：標籤（逗號分隔）、Email、電話 */
+/** 粉絲詳情頁的資料表單：標籤（逗號分隔）、Email、電話 */
 export function ContactEditForm({ id, tags, email, phone }: { id: string; tags: string[]; email: string | null; phone: string | null }) {
   const router = useRouter();
   const saved: Values = { tags: tags.join(", "), email: email ?? "", phone: phone ?? "" };

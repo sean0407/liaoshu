@@ -3,7 +3,9 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireContext } from "@/lib/auth";
+import { t } from "@/i18n/app";
+import { flushErasedNow } from "@/lib/erased";
+import { requireContext, type AppContext } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { unsubscribeAccount } from "@/lib/meta/oauth";
 import { MAX_SIMULATED_CHANNELS } from "@/lib/plans";
@@ -15,30 +17,50 @@ const simulated = z.object({
   name: z.string().trim().min(1, "請輸入帳號名稱").max(60, "名稱最多 60 字"),
 });
 
-export async function createSimulatedChannelAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const parsed = simulated.safeParse({ platform: formData.get("platform"), name: formData.get("name") });
-  if (!parsed.success) return fail(parsed.error.issues[0].message);
-  const ctx = await requireContext();
-
+/** 建立一個模擬帳號；沒成功時回傳原因 */
+async function addSimulated(ctx: AppContext, platform: z.infer<typeof simulated>["platform"], name: string): Promise<string | null> {
   const { count, error: countError } = await ctx.db
     .from("channels")
     .select("id", { count: "exact", head: true })
     .eq("workspace_id", ctx.workspace.id)
     .eq("mode", "simulated");
-  if (countError || count === null) return fail("無法建立模擬帳號，請稍後再試。");
-  if (count >= MAX_SIMULATED_CHANNELS) return fail(`模擬帳號最多 ${MAX_SIMULATED_CHANNELS} 個，請先移除不用的。`);
+  if (countError || count === null) return "無法建立模擬帳號，請稍後再試。";
+  if (count >= MAX_SIMULATED_CHANNELS) return `模擬帳號最多 ${MAX_SIMULATED_CHANNELS} 個，請先移除不用的。`;
 
   const { error } = await adminDb().from("channels").insert({
     workspace_id: ctx.workspace.id,
-    platform: parsed.data.platform,
+    platform,
     mode: "simulated",
     external_id: `sim_${randomUUID()}`,
-    name: parsed.data.name,
-    username: parsed.data.platform === "instagram" ? "demo_shop" : null,
+    name,
+    username: platform === "instagram" ? "demo_shop" : null,
   });
-  if (error) return fail("無法建立模擬帳號，請稍後再試。");
+  if (error) return "無法建立模擬帳號，請稍後再試。";
+  return null;
+}
+
+export async function createSimulatedChannelAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = simulated.safeParse({ platform: formData.get("platform"), name: formData.get("name") });
+  if (!parsed.success) return fail(parsed.error.issues[0].message);
+  const ctx = await requireContext();
+
+  const problem = await addSimulated(ctx, parsed.data.platform, parsed.data.name);
+  if (problem) return fail(problem);
   revalidatePath("/app", "layout");
   return done("已建立模擬帳號。");
+}
+
+/** 還沒有帳號的人一鍵開始：已經有模擬的 Instagram 或 Facebook 就直接沿用 */
+export async function createTryOutChannelAction(): Promise<ActionState> {
+  const ctx = await requireContext();
+  const { data, error } = await ctx.db.from("channels").select("id").eq("workspace_id", ctx.workspace.id).eq("mode", "simulated").in("platform", ["instagram", "facebook"]).limit(1);
+  if (error) return fail("無法建立模擬帳號，請稍後再試。");
+  if (data.length === 0) {
+    const problem = await addSimulated(ctx, "instagram", t.tryOut.accountName(ctx.workspace.name.slice(0, 50)));
+    if (problem) return fail(problem);
+  }
+  revalidatePath("/app", "layout");
+  return done();
 }
 
 export async function removeChannelAction(channelId: string): Promise<ActionState> {
@@ -65,6 +87,7 @@ export async function removeChannelAction(channelId: string): Promise<ActionStat
   }
   const { error } = await db.from("channels").delete().eq("id", channel.id).eq("workspace_id", ctx.workspace.id);
   if (error) return fail("無法移除帳號，請稍後再試。");
+  await flushErasedNow(db);
   revalidatePath("/app", "layout");
   return done("已移除帳號。");
 }

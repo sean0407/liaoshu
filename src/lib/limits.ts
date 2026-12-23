@@ -39,7 +39,7 @@ export async function notifyLimits(db: Db, now = new Date()): Promise<number> {
   let sent = 0;
   for (const { workspace_id, kind, owners } of data) {
     const { subject, body } = t.limits.mail(kind as keyof typeof t.limits.what);
-    const url = `${appUrl()}/app/settings`;
+    const url = `${appUrl()}/app/settings/plan`;
     const results = await Promise.allSettled(
       owners.slice(0, 2).map((to) => sendEmail({ to, fromName: BRAND.name, subject, text: `${body}\n\n${url}`, html: `<p>${escapeHtml(body)}</p><p><a href="${url}">${t.limits.see}</a></p>` })),
     );

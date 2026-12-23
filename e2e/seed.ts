@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { FLOW_TEMPLATES } from "../src/lib/flow/templates";
-import { newEmail, sql } from "./helpers";
+import { SOURCES } from "../src/lib/source";
+import { newEmail, sql, turnOnTwoStep } from "./helpers";
 
 // 塞大量假資料的商家：長名字、長文字、很多按鈕，用來檢查版面。
 
@@ -42,6 +43,9 @@ export async function seedHeavyWorkspace() {
     const ws = await insert("public.workspaces", { name: LONG, created_by: userId });
     await insert("public.workspace_members", { workspace_id: ws, user_id: userId, role: "owner" });
     await insert("public.platform_admins", { user_id: userId }).catch(() => "");
+    await turnOnTwoStep(db, userId);
+    // 平台管理的來源清單：每一種來源都有、數字很大
+    await db.query("insert into accounts.signups (day, source, count) select (now() at time zone 'Asia/Taipei')::date, s, 123456 from unnest($1::text[]) s on conflict do nothing", [Object.keys(SOURCES)]);
 
     const channel = await insert("public.channels", { workspace_id: ws, platform: "instagram", mode: "simulated", external_id: `sim_${randomUUID()}`, name: LONG, username: WORD.slice(0, 40).toLowerCase() });
     await db.query("update public.channels set ai_enabled = true, ai_auto = true, ai_knowledge = $2, ai_persona = $3 where id = $1", [channel, `${LONG}。\n`.repeat(20), LONG]);

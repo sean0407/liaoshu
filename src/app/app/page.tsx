@@ -4,8 +4,12 @@ import { Suspense } from "react";
 import { formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
 import { FanHarvest, type FanSummary } from "@/components/pages/fan-harvest";
 import { t } from "@/i18n/app";
+import { List, ListItem } from "@/components/list";
+import { NextSteps } from "@/components/next-steps";
 import { requireContext } from "@/lib/auth";
+import { must, mustCount } from "@/lib/db/must";
 import { pageRoom } from "@/lib/limits";
+import { metaConfigured } from "@/lib/meta/oauth";
 import { countOpenPages } from "@/lib/pages/lists";
 import { monthStartIso, PAGE_AI_MONTHLY, weekStartIso, withinLimit } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
@@ -36,7 +40,7 @@ async function Content() {
   const ctx = await requireContext();
   const since = monthStartIso();
   const db = ctx.db;
-  const count = (query: PromiseLike<{ count: number | null }>) => query.then((r) => r.count ?? 0);
+  const count = (query: PromiseLike<{ count: number | null; error: { message: string } | null }>) => query.then(mustCount);
 
   const [setup, activeCampaigns, triggers, publicReplies, dms, usage, newContacts, waiting, recent, fans, pages, livePages, emails, room] = await Promise.all([
     db.rpc("setup_steps", { p_workspace: ctx.workspace.id }).single(),
@@ -70,33 +74,35 @@ async function Content() {
       .select("id, created_at, campaigns (id, name), contacts (username, display_name)")
       .order("created_at", { ascending: false })
       .limit(8)
-      .then((r) => r.data ?? []),
+      .then(must),
     db.rpc("fan_summary", { p_workspace: ctx.workspace.id, p_since: weekStartIso() }),
     count(db.from("activity_pages").select("id", { count: "exact", head: true }).eq("workspace_id", ctx.workspace.id)),
     countOpenPages(db, ctx.workspace.id),
-    db.rpc("monthly_emails", { p_workspace: ctx.workspace.id, p_since: since }).then((r) => r.data ?? 0),
+    db.rpc("monthly_emails", { p_workspace: ctx.workspace.id, p_since: since }).then(must),
     pageRoom(db, ctx.workspace.id),
   ]);
 
   // 讀不到進度時不顯示步驟，免得把做完的說成沒做
   const steps = setup.data
     ? [
-        { ...t.home.steps.activity, done: setup.data.activity, href: pages > 0 ? "/app/pages" : "/app/pages/new" },
+        { ...(pages > 0 ? t.home.steps.publish : t.home.steps.activity), done: setup.data.activity, href: pages > 0 ? "/app/pages" : "/app/pages/new" },
         { ...t.home.steps.fan, done: setup.data.fan, href: "/app/pages" },
         { ...t.home.steps.channel, done: setup.data.channel, href: "/app/channels" },
-        { ...t.home.steps.autoReply, done: setup.data.auto_reply, href: "/app/campaigns" },
+        // Instagram 與 Facebook 還沒開通時做不到，不要讓它一直掛著
+        ...(setup.data.auto_reply || metaConfigured("instagram") || metaConfigured("facebook") ? [{ ...t.home.steps.autoReply, done: setup.data.auto_reply, href: "/app/campaigns" }] : []),
       ]
     : [];
-  const setupDone = steps.every((s) => s.done);
   // 還沒用到的功能不放一整排 0：沒設定過自動回覆就不顯示它的數字，剛開始時連用量也不顯示，只給下一步
   const autoReply = !setup.data || setup.data.auto_reply || triggers > 0 || newContacts > 0 || recent.length > 0;
   const fresh = !autoReply && !setup.data?.activity && !setup.data?.fan;
 
+  const hasFans = !fans.error && (fans.data as FanSummary).total > 0;
+
   const figures = [
-    { label: "留言觸發", value: triggers },
+    { label: "符合的留言", value: triggers },
     { label: "公開回覆", value: publicReplies },
     { label: "私訊送出", value: dms },
-    { label: "新增顧客", value: newContacts },
+    { label: "新互動的粉絲", value: newContacts },
   ];
 
   return (
@@ -105,10 +111,18 @@ async function Content() {
         title={t.overview}
         description={ctx.workspace.name}
         actions={
-          pages > 0 ? (
-            <Link href="/app/pages/new" className="btn btn-primary">
-              {t.home.newPage}
-            </Link>
+          pages > 0 || hasFans ? (
+            <>
+              {/* 還有步驟沒做完時，主要按鈕留給下一步 */}
+              <Link href="/app/pages/new" className={steps.every((s) => s.done) ? "btn btn-primary" : "btn"}>
+                {t.home.newPage}
+              </Link>
+              {hasFans ? (
+                <Link href="/app/broadcasts/new" className="btn">
+                  {t.home.writeBroadcast}
+                </Link>
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -117,15 +131,7 @@ async function Content() {
         <p role="alert" className="notice notice-error mb-8">
           {t.home.error}
         </p>
-      ) : pages === 0 && (fans.data as FanSummary).total === 0 ? (
-        <section className="panel mb-8 p-5 sm:p-7">
-          <h2 className="h-display text-[1.6rem] text-balance sm:text-[2rem]">{t.home.startTitle}</h2>
-          <p className="muted mt-1.5 max-w-[36em]">{t.home.startBody}</p>
-          <Link href="/app/pages/new" className="btn btn-primary mt-5">
-            {t.home.startCta}
-          </Link>
-        </section>
-      ) : (
+      ) : pages === 0 && !hasFans ? null : (
         <FanHarvest summary={fans.data as FanSummary} />
       )}
 
@@ -141,31 +147,7 @@ async function Content() {
         </Link>
       ) : null}
 
-      {!setupDone ? (
-        <section className="panel mb-8 p-5">
-          <h2 className="section-title">{t.home.stepsTitle}</h2>
-          <ol className="mt-3 space-y-2.5">
-            {steps.map((step, index) => (
-              <li key={step.label} className="flex items-start gap-3">
-                <span
-                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[0.8rem] font-medium ${
-                    step.done ? "bg-jade text-white" : "border-line border bg-surface text-ink-soft"
-                  }`}
-                  aria-hidden="true"
-                >
-                  {step.done ? "✓" : index + 1}
-                </span>
-                <span>
-                  <Link href={step.href} className={`font-medium underline-offset-2 hover:underline ${step.done ? "text-ink-soft line-through" : ""}`}>
-                    {step.label}
-                  </Link>
-                  <span className="muted block text-[0.86rem]">{step.hint}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      ) : null}
+      {fans.error ? null : <NextSteps steps={steps} large={pages === 0} />}
 
       {autoReply ? (
         <section className="mb-8">
@@ -185,30 +167,25 @@ async function Content() {
         <div className={`grid gap-6 ${autoReply ? "md:grid-cols-[1.6fr_1fr]" : ""}`}>
           {autoReply ? (
             <section>
-              <h2 className="section-title mb-2">最近觸發的留言</h2>
-              <div className="panel relative overflow-x-auto">
-                {recent.length === 0 ? (
-                  <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有回覆過留言。</p>
-                ) : (
-                  <table className="table">
-                    <tbody>
-                      {recent.map((hit) => (
-                        <tr key={hit.id}>
-                          <td className="font-medium">{hit.contacts?.display_name || hit.contacts?.username || "顧客"}</td>
-                          <td>
-                            {hit.campaigns ? (
-                              <Link href={`/app/campaigns/${hit.campaigns.id}`} className="underline-offset-2 hover:underline">
-                                {hit.campaigns.name}
-                              </Link>
-                            ) : null}
-                          </td>
-                          <td className="muted text-right whitespace-nowrap">{formatDateTime(hit.created_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
+              <h2 className="section-title mb-2">{t.home.recent}</h2>
+              {recent.length === 0 ? (
+                <p className="panel muted px-5 py-8 text-center text-[0.93rem]">{t.home.noRecent}</p>
+              ) : (
+                <List label={t.home.recent}>
+                  {recent.map((hit) => (
+                    <ListItem key={hit.id} title={hit.contacts?.display_name || hit.contacts?.username || t.inbox.someone}>
+                      <p className="muted flex flex-wrap gap-x-4">
+                        {hit.campaigns ? (
+                          <Link href={`/app/campaigns/${hit.campaigns.id}`} className="underline-offset-2 hover:underline">
+                            {hit.campaigns.name}
+                          </Link>
+                        ) : null}
+                        <span>{formatDateTime(hit.created_at)}</span>
+                      </p>
+                    </ListItem>
+                  ))}
+                </List>
+              )}
             </section>
           ) : null}
 
@@ -224,8 +201,8 @@ async function Content() {
               <Usage label={t.limits.usage.ai} used={usage.aiLive} limit={ctx.plan.monthlyAiReplies} />
               <Usage label={t.limits.usage.pageAi} used={usage.pageAi} limit={PAGE_AI_MONTHLY} />
               <p className="muted text-[0.86rem]">{t.limits.note}</p>
-              <Link href="/app/settings" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
-                查看方案
+              <Link href="/app/settings/plan" className="inline-block text-[0.88rem] font-medium text-jade-deep underline underline-offset-2">
+                {t.home.plan}
               </Link>
             </div>
           </section>

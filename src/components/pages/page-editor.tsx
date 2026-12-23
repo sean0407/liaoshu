@@ -29,6 +29,8 @@ export type PageDraft = {
   url: string;
   /** 用哪個 LINE 官方帳號，空字串就是只用 Email */
   lineChannelId: string;
+  /** 給搜尋引擎收錄 */
+  searchListed: boolean;
 };
 
 export type LineChannel = { id: string; name: string; ready: boolean };
@@ -64,8 +66,8 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽。blocked：被平台停用，不能再上線 */
-export function PageEditor({ initial, lineChannels = [], fresh = false, blocked = false }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean; blocked?: boolean }) {
+/** fresh：剛從「做一個活動」建立好，先帶客戶看預覽。blocked：被平台停用，不能再上線。searchOpen：整站開放搜尋引擎收錄了沒 */
+export function PageEditor({ initial, lineChannels = [], fresh = false, blocked = false, searchOpen = true }: { initial: PageDraft; lineChannels?: LineChannel[]; fresh?: boolean; blocked?: boolean; searchOpen?: boolean }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(initial);
@@ -143,6 +145,7 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
             .map((s) => s.trim())
             .filter(Boolean),
           lineChannelId: draft.lineChannelId || null,
+          searchListed: draft.searchListed,
           endsAt: draft.endsAt ? `${draft.endsAt}:00+08:00` : null,
         });
         if (result.error) return setState(result);
@@ -495,6 +498,16 @@ export function PageEditor({ initial, lineChannels = [], fresh = false, blocked 
                 </select>
               )}
             </Field>
+            <div>
+              <label className="flex cursor-pointer items-start gap-2.5 py-2">
+                <input type="checkbox" className="mt-1" checked={draft.searchListed} aria-describedby={`${formId}-search`} onChange={(e) => set({ searchListed: e.target.checked })} />
+                <span>{text.searchListed}</span>
+              </label>
+              <p id={`${formId}-search`} className="hint">
+                {text.searchListedHint}
+                {searchOpen ? null : text.searchNotOpen}
+              </p>
+            </div>
           </Section>
         </form>
 

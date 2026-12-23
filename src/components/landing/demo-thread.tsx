@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 // 首頁用的對話串示意：只是畫面，不能操作。
-// 泡泡的樣式與左右位置跟後台的 MessageBubble 一致（顧客在左、商家在右）。
+// 泡泡的樣式與左右位置跟後台的 MessageBubble 一致（粉絲在左、商家在右）。
 
 export type DemoStep =
   | { type: "comment"; who: string; body: ReactNode }

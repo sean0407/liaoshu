@@ -33,10 +33,10 @@ export function PostPicker({ channelId, value, onChange }: { channelId: string; 
       {posts && posts.length > 0 ? (
         <fieldset>
           <legend className="label">選貼文（可以選好幾篇）</legend>
-          <div className="border-line divide-line-soft max-h-72 divide-y overflow-y-auto rounded-md border">
+          <div className="subpanel divide-line-soft max-h-72 divide-y overflow-y-auto">
             {posts.map((post) => (
               <label key={post.id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
-                <input type="checkbox" className="mt-1" checked={chosen.includes(post.id)} onChange={() => toggle(post.id)} />
+                <input type="checkbox" className="mt-0.5" checked={chosen.includes(post.id)} onChange={() => toggle(post.id)} />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   {post.text || "（沒有文字的貼文）"}
                   {post.at ? <span className="faint block text-[0.82rem]">{formatDateTime(post.at)}</span> : null}

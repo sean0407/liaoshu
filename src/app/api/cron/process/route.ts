@@ -1,12 +1,15 @@
-import { timingSafeEqual } from "node:crypto";
+import { hasBearer } from "@/lib/bearer";
 import { sendBroadcasts } from "@/lib/broadcast/send";
 import { retryPauseNotices } from "@/lib/email/events";
 import { deliverStale } from "@/lib/engine/deliver";
+import { eraseClosing } from "@/lib/closing";
+import { flushErased } from "@/lib/erased";
 import { purgeAccounts } from "@/lib/accounts";
 import { processFreshEvents, retryPendingEvents } from "@/lib/engine/process";
 import { notifyLimits } from "@/lib/limits";
 import { notifyWaiting } from "@/lib/notify";
 import { processPendingDeletions } from "@/lib/meta/deletion";
+import { checkOps } from "@/lib/ops";
 import { purgePageLeftovers } from "@/lib/pages/entries";
 import { purgeExpiredRecords } from "@/lib/retention";
 import { leftUnfinished, withSubrequests } from "@/lib/subrequests";
@@ -21,17 +24,9 @@ import { adminDb, type Db } from "@/lib/db/client";
 
 export const maxDuration = 60;
 
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const given = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret}`);
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
 const PARTS = {
   // 資料刪除請求最優先
-  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts, limits: (db: Db) => notifyLimits(db), threadsTokens: (db: Db) => refreshThreadsTokens(db) },
+  cleanup: { deletions: processPendingDeletions, purged: purgeExpiredRecords, pageEntries: purgePageLeftovers, accounts: purgeAccounts, closing: eraseClosing, erased: (db: Db) => flushErased(db, 5), limits: (db: Db) => notifyLimits(db), threadsTokens: (db: Db) => refreshThreadsTokens(db), ops: checkOps },
   events: { events: retryPendingEvents },
   messages: { messages: deliverStale, notices: notifyWaiting },
   broadcasts: { broadcasts: sendBroadcasts, pauseNotices: retryPauseNotices },
@@ -39,7 +34,7 @@ const PARTS = {
 };
 
 export async function GET(request: Request) {
-  if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
+  if (!hasBearer(request, process.env.CRON_SECRET)) return new Response("Unauthorized", { status: 401 });
   const part = new URL(request.url).searchParams.get("part");
   if (part !== null && !Object.hasOwn(PARTS, part)) return new Response("Bad request", { status: 400 });
   const steps = Object.entries(part ? PARTS[part as keyof typeof PARTS] : { ...PARTS.cleanup, ...PARTS.events, ...PARTS.messages, ...PARTS.broadcasts });

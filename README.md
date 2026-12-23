@@ -56,12 +56,22 @@ insert into public.platform_admins (user_id)
 select id from accounts.users where email = '你的登入 Email';
 ```
 
+第一次進 `/admin` 前，要先到後台「設定 → 一般」開啟兩步驟驗證。
+
+使用者的手機和備用碼都不見時，先確認是本人（請他用註冊的 Email 來信，並核對帳號裡的資料），再執行下面這行，他就能只用密碼登入：
+
+```sql
+delete from accounts.second_factors where user_id = (select id from accounts.users where email = '他的登入 Email');
+```
+
 ## 常用指令
 
 | 指令 | 用途 |
 | --- | --- |
 | `npm test` | 單元與整合測試（要先 `npm run setup`）。每次推上 GitHub，Actions 會自動跑全部檢查 |
 | `npm run e2e` | 真瀏覽器測試：主要流程，以及每一頁塞大量假資料後在 320、375 寬度的版面（要先 `npm run build`；加 `E2E_TARGET=cloudflare` 改在 Workers 的執行環境跑，要先 `npm run cf:build`）。截圖在 `e2e-results/screens` |
+| `SPEED=1 E2E_TARGET=cloudflare npx playwright test speed` | 對外頁面的速度與 SEO（Lighthouse 手機模式，每頁 3 次取中位數；要先 `npm run cf:build`）。加 `SPEED_RUNS=1` 只跑一次 |
+| `npm run launch:check` | 列出正式公開前還缺什麼，做法見 `docs/deploy.md`「開放搜尋收錄」 |
 | `npm run typecheck` | 型別檢查 |
 | `npm run lint` | ESLint |
 | `npm run build` | 正式版建置 |

@@ -186,7 +186,7 @@ export function AiSettingsForm({ channel }: { channel: AiChannel }) {
           rows={3}
           maxLength={2000}
           defaultValue={channel.ai_persona}
-          placeholder="例如：像熟客在聊天，親切、簡短，稱呼顧客「你」，不用太多驚嘆號。"
+          placeholder="例如：像熟客在聊天，親切、簡短，稱呼粉絲「你」，不用太多驚嘆號。"
           className="field"
           aria-describedby={id("persona-hint")}
         />
@@ -210,7 +210,7 @@ export function AiSettingsForm({ channel }: { channel: AiChannel }) {
           aria-describedby={id("handoff-hint")}
         />
         <p id={id("handoff-hint")} className="hint">
-          一行一個，或用逗號分隔，最多 20 個。顧客的私訊包含這些字時，AI 不回答，直接告訴顧客已通知真人，並標記為「待真人回覆」。顧客說要找真人時一定會轉，不用自己填。
+          一行一個，或用逗號分隔，最多 20 個。粉絲的私訊包含這些字時，AI 不回答，直接告訴粉絲已通知真人，並標記為「等真人回覆」。粉絲說要找真人時一定會轉，不用自己填。
         </p>
       </div>
 

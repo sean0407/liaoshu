@@ -72,6 +72,9 @@ export function DrawPanel({ pageId, proofUrl, winners, endsAt, ended, pool, draw
       <h2 id="draw-title" className="section-title">
         {text.title}
       </h2>
+      <a href="/help/draw" target="_blank" rel="noopener" className="muted text-[0.88rem] underline underline-offset-2">
+        {text.help}
+      </a>
       {!drawn ? <p className="mt-2">{text.pool(pool)}</p> : null}
       {!drawn ? <p className="muted">{ended ? (pool > 0 ? text.ready : text.none) : endsAt ? text.waiting(formatDateTime(endsAt)) : t.editor.drawNeedsEnd}</p> : null}
 

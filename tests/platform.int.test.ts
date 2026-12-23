@@ -144,3 +144,47 @@ it("改名字：馬上生效，空白不行，改不到別家的", async () => {
   mocks.ctx = { ...(b.ctx as object), workspace: { id: a.workspaceId } };
   expect((await rename("被改掉")).error).toBeTruthy();
 });
+
+describe("AC56：從註冊到第一位粉絲", () => {
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" });
+  const funnel = async (source: string, since = today) =>
+    (await admin.rpc("platform_funnel", { p_since: since })).data!.find((row) => row.source === source) ?? { source, signups: 0, verified: 0, activity: 0, live: 0, fan: 0 };
+  const signUp = (email: string, source?: string) => admin.rpc("account_sign_up", { p_email: email, p_password: "x", p_browser: "b", p_token: randomUUID(), p_source: source });
+
+  it("每一步的人數跟著做到的步驟增加，來源各自計算；重複註冊只算一次，沒驗證的帳號清掉後註冊數還在", async () => {
+    // 用測試專用的來源名稱，不受同時在跑的其他測試影響
+    const source = `t${randomUUID().replace(/[^a-f]/g, "")}xy`.slice(0, 20);
+    const emails = [1, 2, 3].map(() => `funnel-${randomUUID().slice(0, 12)}@test.local`);
+    for (const email of [...emails, emails[0]]) expect((await signUp(email, source)).error).toBeNull();
+    expect(await funnel(source)).toEqual({ source, signups: 3, verified: 0, activity: 0, live: 0, fan: 0 });
+
+    // 其中一位（用另一個測試帳號代替）走完全程
+    const who = await tenant("漏斗", "free");
+    await sql((db) => db.query("update accounts.users set source = $1 where id = $2", [source, who.userId]));
+    expect(await funnel(source)).toMatchObject({ verified: 1, activity: 0 });
+    await admin.from("activity_pages").insert({ workspace_id: who.workspaceId, slug: randomUUID().slice(0, 8), title: "草稿", content: {} });
+    expect(await funnel(source)).toMatchObject({ activity: 1, live: 0 });
+    const page = await newPage(who.workspaceId);
+    expect(await funnel(source)).toMatchObject({ activity: 1, live: 1, fan: 0 });
+    await join(page);
+    await join(page);
+    expect(await funnel(source)).toMatchObject({ signups: 3, verified: 1, activity: 1, live: 1, fan: 1 });
+
+    await sql((db) => db.query("delete from accounts.users where email = any($1)", [emails]));
+    expect(await funnel(source)).toMatchObject({ signups: 3 });
+    // 期間以外的不算
+    const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+    expect(await funnel(source, tomorrow)).toMatchObject({ signups: 0, verified: 0 });
+    await sql((db) => db.query("delete from accounts.signups where source = $1", [source]));
+    await removeTenant(who);
+  });
+
+  it("來源只能是短的分類，不能塞別的內容；一般使用者讀不到", async () => {
+    const email = `funnel-${randomUUID().slice(0, 12)}@test.local`;
+    expect((await signUp(email, "https://example.com/?email=a@b.c")).error).not.toBeNull();
+    expect((await a.client.rpc("platform_funnel", { p_since: today })).error).not.toBeNull();
+    // 上線交替時，舊版程式沒有帶來源也能註冊
+    expect((await signUp(email)).data).toBe("sent");
+    await sql((db) => db.query("delete from accounts.users where email = $1", [email]));
+  });
+});

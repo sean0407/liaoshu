@@ -47,6 +47,7 @@ const DRAFT: PageDraft = {
   endsAt: "",
   url: "https://liaoshu.test/p/abc",
   lineChannelId: "",
+  searchListed: false,
   content: {
     kind: "claim",
     theme: "leaf",
@@ -271,7 +272,7 @@ describe("做一個活動", () => {
     fireEvent.click(screen.getByRole("radio", { name: /抽獎/ }));
     type("獎品", "豆子");
     await click(t.start.useTemplate);
-    expect(calls.template).toHaveBeenCalledWith({ kind: "draw", topic: "", gift: "豆子" });
+    expect(calls.template).toHaveBeenCalledWith({ kind: "draw", topic: "", giftUrl: "", gift: "豆子" });
     expect(calls.push).toHaveBeenCalledWith("/app/pages/p2?done=made");
   });
 

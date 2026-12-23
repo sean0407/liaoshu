@@ -1,0 +1,37 @@
+name: 監控
+
+# 每 15 分鐘從 Cloudflare 以外的地方檢查網站，出事與恢復時用 issue 通知擁有者。說明見 docs/deploy.md「來訪數與監控」。
+# 還沒設定 MONITOR_URL（repo 的 Variables）之前不會做任何事。
+on:
+  schedule:
+    # 避開整點與半點，GitHub 在那些時間最忙
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 寄一次測試通知
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor
+
+jobs:
+  check:
+    if: vars.MONITOR_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: node scripts/monitor.mjs ${{ inputs.test && '--test' || '' }}
+        env:
+          MONITOR_URL: ${{ vars.MONITOR_URL }}
+          MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}

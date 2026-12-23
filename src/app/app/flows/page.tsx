@@ -3,59 +3,62 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { createFlowAction } from "@/app/actions/flows";
 import { SubmitButton } from "@/components/form-bits";
-import { formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
+import { List, ListItem } from "@/components/list";
+import { EmptyState, formatDateTime, PageHeader, PageSkeleton } from "@/components/page";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
+import { must } from "@/lib/db/must";
 import { FLOW_TEMPLATES } from "@/lib/flow/templates";
 import { parseFlowDefinition } from "@/lib/flow/types";
 
-export const metadata: Metadata = { title: "私訊流程" };
+export const metadata: Metadata = { title: t.nav.flows };
 
 async function FlowList({ searchParams }: { searchParams: PageProps<"/app/flows">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
-  const [{ data: flows }, { data: campaigns }, { data: rules }] = await Promise.all([
-    ctx.db.from("flows").select("id, name, definition, updated_at").order("updated_at", { ascending: false }).limit(200),
-    ctx.db.from("campaigns").select("flow_id").not("flow_id", "is", null).limit(1000),
-    ctx.db.from("dm_rules").select("flow_id").limit(1000),
+  const [list, campaigns, rules] = await Promise.all([
+    ctx.db.from("flows").select("id, name, definition, updated_at").order("updated_at", { ascending: false }).limit(200).then(must),
+    ctx.db.from("campaigns").select("flow_id").not("flow_id", "is", null).limit(1000).then(must),
+    ctx.db.from("dm_rules").select("flow_id").limit(1000).then(must),
   ]);
-  const list = flows ?? [];
   const usage = new Map<string, number>();
-  for (const row of [...(campaigns ?? []), ...(rules ?? [])]) {
+  for (const row of [...campaigns, ...rules]) {
     if (row.flow_id) usage.set(row.flow_id, (usage.get(row.flow_id) ?? 0) + 1);
   }
 
   return (
     <>
       {params.error === "create" ? <p className="notice notice-error mb-5">無法建立流程，請再試一次。</p> : null}
-      <section className="panel mb-9 overflow-x-auto">
-        {list.length === 0 ? (
-          <p className="muted px-5 py-8 text-center">還沒有私訊流程。從下面挑一個範本開始，再改成自己的文字與連結。</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>流程</th>
-                <th>步驟數</th>
-                <th>使用中</th>
-                <th>最後修改</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((flow) => (
-                <tr key={flow.id}>
-                  <td>
-                    <Link href={`/app/flows/${flow.id}`} className="font-medium underline-offset-2 hover:underline">
-                      {flow.name}
-                    </Link>
-                  </td>
-                  <td className="tabular-nums">{parseFlowDefinition(flow.definition).nodes.length}</td>
-                  <td className="muted">{usage.get(flow.id) ? `${usage.get(flow.id)} 組回覆或規則` : "尚未使用"}</td>
-                  <td className="muted whitespace-nowrap">{formatDateTime(flow.updated_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      {list.length > 0 ? (
+        <div className="mb-9">
+          <List label={t.nav.flows}>
+            {list.map((flow) => (
+              <ListItem
+                key={flow.id}
+                title={
+                  <Link href={`/app/flows/${flow.id}`} className="underline-offset-2 hover:underline">
+                    {flow.name}
+                  </Link>
+                }
+                actions={
+                  <Link href={`/app/flows/${flow.id}`} className="btn btn-sm">
+                    {t.pages.edit}
+                  </Link>
+                }
+              >
+                <p className="muted flex flex-wrap gap-x-4">
+                  <span>{parseFlowDefinition(flow.definition).nodes.length} 步</span>
+                  <span>{usage.get(flow.id) ? `${usage.get(flow.id)} 組回覆或規則在用` : "還沒有用到"}</span>
+                  <span>{formatDateTime(flow.updated_at)} 修改</span>
+                </p>
+              </ListItem>
+            ))}
+          </List>
+        </div>
+      ) : (
+        <div className="mb-9">
+          <EmptyState title="還沒有私訊流程">從下面挑一個範本開始，再改成自己的文字與連結。</EmptyState>
+        </div>
+      )}
     </>
   );
 }
@@ -64,8 +67,8 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
   return (
     <>
       <PageHeader
-        title="私訊流程"
-        description="流程決定私訊的內容與順序：先說什麼、給什麼按鈕、要不要收集 Email、什麼時候轉真人。留言回覆與私訊規則都會用到。"
+        title={t.nav.flows}
+        description="用按鈕一步一步帶粉絲往下走，可以收 Email，也可以轉給真人。"
       />
       <Suspense fallback={<PageSkeleton rows={3} />}>
         <FlowList searchParams={props.searchParams} />
@@ -73,10 +76,9 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
 
       <section>
         <h2 className="section-title">建立新流程</h2>
-        <p className="muted mt-1 mb-4 text-[0.9rem]">挑一個最接近的範本，建立後每一步都可以修改。</p>
-        <div className="border-line bg-surface divide-line-soft divide-y rounded-lg border">
+        <div className="panel divide-line-soft mt-3 divide-y">
           {FLOW_TEMPLATES.map((template) => (
-            <form key={template.id} action={createFlowAction} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
+            <form key={template.id} action={createFlowAction} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4 sm:px-5">
               <input type="hidden" name="template" value={template.id} />
               <div className="min-w-0 flex-1 basis-64">
                 <p className="font-medium">{template.name}</p>
@@ -85,7 +87,7 @@ export default function FlowsPage(props: PageProps<"/app/flows">) {
               <SubmitButton className="btn btn-sm">用這個範本</SubmitButton>
             </form>
           ))}
-          <form action={createFlowAction} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-4">
+          <form action={createFlowAction} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4 sm:px-5">
             <input type="hidden" name="template" value="" />
             <div className="min-w-0 flex-1 basis-64">
               <p className="font-medium">空白流程</p>

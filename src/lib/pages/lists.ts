@@ -56,14 +56,30 @@ export async function openPages(db: Db, workspaceId: string): Promise<{ title: s
 
 export type FanFilters = { q: string; tag: string; from: string; page: number };
 
+/** 符合篩選條件的粉絲 */
+function matchingFans(db: Db, workspaceId: string, { q, tag, from }: Omit<FanFilters, "page">) {
+  let query = db.rpc("search_people", { p_workspace: workspaceId, p_query: q }, { count: "exact" });
+  if (tag) query = query.contains("tags", tagArrayLiteral(tag));
+  if (from) query = query.eq("source_page_id", from);
+  return query;
+}
+
+/** 匯出用，一次一批，新的在前 */
+export async function fansToExport(db: Db, workspaceId: string, filters: Omit<FanFilters, "page">, offset: number, size: number) {
+  const { data, error } = await matchingFans(db, workspaceId, filters)
+    .select("id, display_name, tags, source, first_reachable_at, contact_points (kind, value, opted_out_at), contacts (display_name, username, channels (platform)), page_entries (answers, confirmed_at, activity_pages (title)), page:activity_pages (title)")
+    .order("first_reachable_at", { ascending: false })
+    .order("id")
+    .order("confirmed_at", { referencedTable: "page_entries", ascending: false })
+    .range(offset, offset + size - 1);
+  if (error?.code === OUT_OF_RANGE) return [];
+  if (error) throw new Error(`無法匯出粉絲名單：${error.message}`);
+  return data;
+}
+
 /** 粉絲名單的一頁。超過最後一頁時回傳空的 rows。 */
-export async function listFans(db: Db, workspaceId: string, { q, tag, from, page }: FanFilters) {
-  const people = () => {
-    let query = db.rpc("search_people", { p_workspace: workspaceId, p_query: q }, { count: "exact" });
-    if (tag) query = query.contains("tags", tagArrayLiteral(tag));
-    if (from) query = query.eq("source_page_id", from);
-    return query;
-  };
+export async function listFans(db: Db, workspaceId: string, { page, ...filters }: FanFilters) {
+  const people = () => matchingFans(db, workspaceId, filters);
   const { data, count, error } = await people()
     .select(
       "id, display_name, tags, source, first_reachable_at, contact_points (kind, value, opted_out_at, stop_reason), contacts (id, username, display_name, external_user_id, channels (platform)), page_entries (id, answers, confirmed_at, activity_pages (title)), page:activity_pages (title)",

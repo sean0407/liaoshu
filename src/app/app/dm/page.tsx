@@ -6,30 +6,32 @@ import { deleteAnswerAction } from "@/app/actions/channels";
 import { AiSwitch } from "@/components/ai-switch";
 import { t } from "@/i18n/app";
 import { AiSettingsForm, DmRuleForm } from "@/components/dm-forms";
+import { TryOutButton } from "@/components/channel-forms";
 import { ActionButton } from "@/components/form-bits";
+import { Keywords, List, ListItem } from "@/components/list";
 import { ChannelName, EmptyState, PageHeader, PageSkeleton } from "@/components/page";
 import { aiConfigured } from "@/lib/ai/claude";
 import { requireContext } from "@/lib/auth";
 import { SIMULATED_AI_MONTHLY } from "@/lib/plans";
 import { getMonthlyUsage } from "@/lib/usage";
 
-export const metadata: Metadata = { title: "私訊規則與 AI" };
+export const metadata: Metadata = { title: t.nav.dm };
 
 const MATCH_MODE_LABEL: Record<string, string> = { contains_any: "包含任一關鍵字", exact: "完全相符" };
 
-/** 顧客傳私訊進來時的處理順序（與 src/lib/engine/process.ts 的 handleMessage 一致） */
+/** 粉絲傳私訊進來時的處理順序（與 src/lib/engine/process.ts 的 handleMessage 一致） */
 function HandlingOrder() {
   return (
-    <section className="mb-8 max-w-2xl text-[0.93rem]" aria-labelledby="dm-order-title">
-      <p id="dm-order-title">顧客傳私訊進來時，會照下面的順序處理。前面的步驟處理了，就不會再往下。</p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5">
-        <li>顧客點了按鈕或快速回覆：接續那個流程的下一步。</li>
-        <li>顧客正在某個流程中（例如剛被問 Email）：把這則私訊交給流程。</li>
-        <li>私訊符合關鍵字規則：執行規則指定的流程。</li>
+    <details className="disclosure mt-4 max-w-2xl">
+      <summary>好幾條規則都符合時，會用哪一條？</summary>
+      <ol className="list-decimal space-y-1 pl-5">
+        <li>粉絲點了按鈕或快速回覆：接續那個流程的下一步。</li>
+        <li>粉絲正在某個流程中（例如剛被問 Email）：把這則私訊交給流程。</li>
+        <li>符合關鍵字規則：執行規則指定的流程。好幾條都符合時，用最早建立的那一條。</li>
         <li>都不符合，而且這個帳號有用 AI：AI 擬草稿，或在有把握時自動回。</li>
       </ol>
-      <p className="muted mt-2">顧客已標記「待真人回覆」時，AI 不會插話，等你到收件匣回覆。</p>
-    </section>
+      <p className="mt-2">粉絲在等真人回覆時，AI 不會插話，等你到收件匣回覆。</p>
+    </details>
   );
 }
 
@@ -117,7 +119,7 @@ async function Content() {
   const paused = pausedResult.data?.ai_paused ?? false;
   const aiUsed = usage.aiLive;
   const aiLimit = ctx.plan.monthlyAiReplies;
-  const header = <PageHeader title="私訊規則與 AI" description="設定顧客傳私訊進來時，哪些訊息要執行流程，哪些交給 AI 回覆。" />;
+  const header = <PageHeader title={t.nav.dm} />;
 
   // 任何一項沒載到就不顯示表單，避免把「讀取失敗」誤當成「還沒有資料」。
   if (channelsResult.error || flowsResult.error || rulesResult.error || answersResult.error || pausedResult.error) {
@@ -125,7 +127,7 @@ async function Content() {
       <>
         {header}
         <p role="alert" className="notice notice-error">
-          私訊規則與 AI 設定沒有載入成功。請重新整理頁面；如果還是一樣，稍後再試。
+          私訊與 AI 的設定沒有載入成功。請重新整理頁面；如果還是一樣，稍後再試。
         </p>
       </>
     );
@@ -134,28 +136,21 @@ async function Content() {
   return (
     <>
       {header}
-      <HandlingOrder />
 
       {channels.length === 0 ? (
         <EmptyState
-          title="先加入一個社群帳號"
-          action={
-            <Link href="/app/channels" className="btn btn-primary">
-              前往社群帳號
-            </Link>
-          }
+          title={t.tryOut.title}
+          action={<TryOutButton next="/app/dm" />}
         >
-          私訊規則與 AI 回覆都是跟著社群帳號設定的。還沒開通真實帳號時，可以先建立模擬帳號來試。
+          {t.tryOut.dm}
         </EmptyState>
       ) : (
         <>
           <section className="mb-10" aria-labelledby="dm-rules-title">
             <h2 id="dm-rules-title" className="section-title">
-              私訊關鍵字規則
+              關鍵字規則
             </h2>
-            <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">
-              顧客的私訊符合關鍵字時，自動執行你指定的流程。同一個帳號有好幾條規則都符合時，執行排在前面（較早建立）的那一條。
-            </p>
+            <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">粉絲私訊裡有這些字，就自動執行你指定的流程。</p>
 
             {flows.length === 0 ? (
               <EmptyState
@@ -170,71 +165,49 @@ async function Content() {
               </EmptyState>
             ) : (
               <>
-                <div className="panel relative mb-5 overflow-x-auto">
-                  {rules.length === 0 ? (
-                    <p className="muted px-5 py-8 text-center text-[0.93rem]">還沒有私訊規則。用下方的表單新增第一條。</p>
-                  ) : (
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th>規則</th>
-                          <th>社群帳號</th>
-                          <th>關鍵字</th>
-                          <th>執行的流程</th>
-                          <th>狀態</th>
-                          <th>
-                            <span className="sr-only">操作</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rules.map((rule) => {
-                          const active = rule.status === "active";
-                          return (
-                            <tr key={rule.id}>
-                              <td className="min-w-24 font-medium">{rule.name}</td>
-                              <td className="min-w-36">{rule.channels ? <ChannelName channel={rule.channels} /> : <span className="faint">—</span>}</td>
-                              <td className="min-w-40">
-                                <span className="muted mb-1 block text-[0.82rem]">{MATCH_MODE_LABEL[rule.match_mode] ?? rule.match_mode}</span>
-                                <span className="flex flex-wrap gap-1.5">
-                                  {rule.keywords.map((keyword) => (
-                                    <span key={keyword} className="keyword">
-                                      {keyword}
-                                    </span>
-                                  ))}
-                                </span>
-                              </td>
-                              <td className="min-w-24">
-                                {rule.flows ? (
-                                  <Link href={`/app/flows/${rule.flows.id}`} className="underline-offset-2 hover:underline">
-                                    {rule.flows.name}
-                                  </Link>
-                                ) : (
-                                  <span className="faint">—</span>
-                                )}
-                              </td>
-                              <td>{active ? <span className="status status-on">啟用中</span> : <span className="status">已暫停</span>}</td>
-                              <td>
-                                <div className="flex items-start justify-end gap-2">
-                                  <ActionButton action={setDmRuleStatusAction.bind(null, rule.id, active ? "paused" : "active")}>
-                                    {active ? "暫停" : "啟用"}
-                                  </ActionButton>
-                                  <ActionButton
-                                    action={deleteDmRuleAction.bind(null, rule.id)}
-                                    confirm={`確定要刪除規則「${rule.name}」嗎？刪除後，符合這些關鍵字的私訊不會再執行流程，無法復原。`}
-                                    className="btn btn-sm btn-danger"
-                                  >
-                                    刪除
-                                  </ActionButton>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
+                {rules.length > 0 ? (
+                  <div className="mb-5">
+                    <List label="關鍵字規則">
+                      {rules.map((rule) => {
+                        const active = rule.status === "active";
+                        return (
+                          <ListItem
+                            key={rule.id}
+                            title={rule.name}
+                            status={active ? <span className="status status-on">啟用中</span> : <span className="status status-warn">已暫停</span>}
+                            actions={
+                              <>
+                                <ActionButton action={setDmRuleStatusAction.bind(null, rule.id, active ? "paused" : "active")}>{active ? "暫停" : "啟用"}</ActionButton>
+                                <ActionButton
+                                  action={deleteDmRuleAction.bind(null, rule.id)}
+                                  confirm={`確定要刪除規則「${rule.name}」嗎？刪除後，符合這些關鍵字的私訊不會再執行流程，無法復原。`}
+                                  className="btn btn-sm btn-danger"
+                                >
+                                  刪除
+                                </ActionButton>
+                              </>
+                            }
+                          >
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <Keywords words={rule.keywords} max={12} />
+                              <span className="muted">{MATCH_MODE_LABEL[rule.match_mode] ?? rule.match_mode}</span>
+                            </div>
+                            <p className="flex flex-wrap gap-x-4">
+                              {rule.flows ? (
+                                <Link href={`/app/flows/${rule.flows.id}`} className="text-jade-deep underline underline-offset-2">
+                                  執行「{rule.flows.name}」
+                                </Link>
+                              ) : (
+                                <span className="text-alert">流程已經刪除</span>
+                              )}
+                              {rule.channels ? <ChannelName channel={rule.channels} /> : null}
+                            </p>
+                          </ListItem>
+                        );
+                      })}
+                    </List>
+                  </div>
+                ) : null}
 
                 <div className="panel p-5">
                   <h3 className="section-title mb-4">新增規則</h3>
@@ -243,6 +216,7 @@ async function Content() {
                     flows={flows}
                   />
                 </div>
+                <HandlingOrder />
               </>
             )}
           </section>
@@ -252,7 +226,7 @@ async function Content() {
               AI 回覆
             </h2>
             <p className="muted mt-1 mb-4 max-w-2xl text-[0.9rem]">
-              AI 只根據你填的商家資料回答，資料裡沒寫的事不會自己編。答不了的先擬成草稿，放在收件匣等你確認。粉絲說要找真人時，AI 會停止回覆並通知你。
+              AI 只根據你填的商家資料回答，答不了的會放在收件匣等你。粉絲說要找真人時，AI 會停下來並通知你。
             </p>
 
             <AiUsage used={aiUsed} limit={aiLimit} planName={ctx.plan.name} />
@@ -260,7 +234,7 @@ async function Content() {
             {aiUsed >= aiLimit ? (
               <p className="notice notice-warn mb-4">
                 這個月的 AI 回覆額度用完了。真實帳號的 AI 會先停止回覆，下個月 1 日恢復；想現在繼續用，請升級方案。
-                <Link href="/app/settings" className="ml-1 font-medium underline underline-offset-2">
+                <Link href="/app/settings/plan" className="ml-1 font-medium underline underline-offset-2">
                   查看方案
                 </Link>
               </p>

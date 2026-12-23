@@ -20,7 +20,7 @@ import { emailKey, giftSchema, pageContentSchema, readLocale, resolveAnswers, to
 // 公開活動頁的讀取、送出與驗證。粉絲沒有登入，所以用伺服器連線查詢，
 // 每個函式只回傳粉絲可以看到的內容。
 
-const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content, blocked_at, workspace:workspaces (id, plan, suspended_at), line:channels!activity_pages_line_channel_fk (name, username, status)" as const;
+const PAGE_COLUMNS = "id, workspace_id, slug, title, locale, status, tags, ends_at, updated_at, content, blocked_at, search_listed, workspace:workspaces (id, plan, suspended_at), line:channels!activity_pages_line_channel_fk (name, username, status)" as const;
 const SLUG = /^[a-z0-9]{6,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -41,13 +41,29 @@ export async function loadPage(db: Db, column: "slug" | "id", value: string) {
 const isOpen = (page: { status: string; ends_at: string | null }, now: Date) =>
   page.status === "live" && (!page.ends_at || Date.parse(page.ends_at) > now.getTime());
 
-/** 給公開頁用。草稿與不存在都回傳 null；暫停或過期時 open 為 false；主辦人的額度用完時 full 為 true。 */
-export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean; full: boolean } | null> {
+/** 給公開頁用。草稿與不存在都回傳 null；暫停或過期時 open 為 false；主辦人的額度用完時 full 為 true；listed 是可不可以給搜尋引擎收錄。 */
+export async function getPublicPage(db: Db, slug: string, now = new Date()): Promise<{ page: PublicPage; open: boolean; full: boolean; listed: boolean } | null> {
   if (!SLUG.test(slug)) return null;
   const row = await loadPage(db, "slug", slug);
   if (!row) return null;
   const open = isOpen(row, now);
-  return { page: toPublicPage({ ...row, line: lineOf(row) !== null }), open, full: open && !(await hasEntryRoom(db, row.workspace, now)) };
+  return { page: toPublicPage({ ...row, line: lineOf(row) !== null }), open, full: open && !(await hasEntryRoom(db, row.workspace, now)), listed: open && row.search_listed };
+}
+
+/** 商家打開收錄、正在進行、沒有被停用的活動，給網站地圖用。最近更新的在前，最多 1,000 個 */
+export async function listedPages(db: Db, now = new Date()): Promise<{ slug: string; updated_at: string }[]> {
+  const { data, error } = await db
+    .from("activity_pages")
+    .select("slug, updated_at, workspace:workspaces!inner (id)")
+    .eq("search_listed", true)
+    .eq("status", "live")
+    .is("blocked_at", null)
+    .is("workspace.suspended_at", null)
+    .or(`ends_at.is.null,ends_at.gt.${now.toISOString()}`)
+    .order("updated_at", { ascending: false })
+    .limit(1000);
+  if (error) throw new Error(`無法讀取可收錄的活動：${error.message}`);
+  return data.map(({ slug, updated_at }) => ({ slug, updated_at }));
 }
 
 // ───────── 次數限制 ─────────

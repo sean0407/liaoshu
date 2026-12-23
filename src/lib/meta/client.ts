@@ -87,7 +87,7 @@ export async function sendOutgoing(account: { platform: MetaPlatform; externalId
 
   let res = await post(false);
   let degraded = false;
-  // 平台拒收按鈕或快速回覆時，改用純文字再送一次，至少讓顧客收到內容。
+  // 平台拒收按鈕或快速回覆時，改用純文字再送一次，至少讓粉絲收到內容。
   if (!res.ok && !res.error.transient && isRich(out.message)) {
     res = await post(true);
     degraded = res.ok;
@@ -98,7 +98,7 @@ export async function sendOutgoing(account: { platform: MetaPlatform; externalId
 export type Profile = { username: string | null; name: string | null; isFollower: boolean | null };
 
 /**
- * 查詢顧客資料。Instagram 只有在對方傳過訊息（或點過按鈕）之後才查得到，
+ * 查詢粉絲資料。Instagram 只有在對方傳過訊息（或點過按鈕）之後才查得到，
  * 只留過言的人會回「需要使用者同意」的錯誤，這時回傳 null。
  */
 export async function fetchProfile(platform: MetaPlatform, token: string, userId: string): Promise<Profile | null> {

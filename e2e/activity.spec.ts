@@ -93,26 +93,23 @@ for (const width of [320, 375]) {
 
     // 先逛回總覽，只看得到下一步，不會是一整排 0
     await page.goto("/app");
-    await expect(page.getByText("開始的四步")).toBeVisible();
+    await expect(page.getByText("開始的 3 步，先做這一步")).toBeVisible();
     await expect(page.getByText("本月用量")).toHaveCount(0);
     await shot("first-home");
-    await page.getByRole("link", { name: "做第一個活動" }).click();
+    await page.getByRole("link", { name: "做第一個活動", exact: true }).click();
 
     await page.getByText("限時領取", { exact: true }).click();
     await page.getByLabel("主題").fill("秋冬保養");
     await page.getByLabel("送什麼", { exact: true }).fill("保養順序整理表");
+    await page.getByLabel("禮物連結").fill("https://example.com/list");
     await page.getByRole("button", { name: "做出草稿" }).click();
     await expect(page.getByText("草稿做好了")).toBeVisible();
-    await page.getByText("還沒有禮物連結，點這裡加上").click();
-    const sheet = page.getByRole("dialog");
-    await sheet.getByRole("textbox").first().fill("https://example.com/list");
-    await sheet.getByRole("button", { name: "換上" }).click();
     await shot("first-ready");
-    await page.getByRole("button", { name: "儲存並上線" }).click();
+    await page.getByRole("button", { name: "上線", exact: true }).click();
     await expect(page.getByText(/上線了/)).toBeVisible();
     await shot("first-live");
     await page.goto("/app");
-    await expect(page.getByRole("link", { name: "把活動連結放出去" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "把活動連結放出去" })).toBeVisible();
     await expect(page.getByText("這個月的自動回覆")).toHaveCount(0);
     await shot("first-done");
   });

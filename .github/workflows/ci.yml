@@ -63,3 +63,44 @@ jobs:
           path: e2e-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  # 分開跑：和其他測試同時跑，速度會量不準
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3
+        with:
+          version: 3.4.0
+
+      - run: npm ci
+
+      - name: 啟動測試用資料庫並套用所有 migration
+        # 5562x 落在 Linux 隨機分配的埠號範圍，先保留起來，免得偶爾被別的連線占用。
+        # .env.local 由 setup 產生，裡面都是這次測試專用的亂數。
+        run: |
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=55620-55629
+          npm run setup
+
+      - run: npm run cf:build
+      - name: 對外頁面的速度與搜尋基本檢查（Lighthouse 手機模式，每頁 3 次取中位數）
+        env:
+          SPEED: "1"
+          E2E_TARGET: cloudflare
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npx playwright test speed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: speed
+          path: e2e-results/speed/
+          if-no-files-found: ignore
+          retention-days: 7

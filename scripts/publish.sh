@@ -9,7 +9,7 @@ remote=public
 ref=refs/heads/public
 # 只公開這些路徑。新增頂層檔案時要自己加進來，不會不小心送出去。
 allowed='^(\.claude/launch\.json|\.env\.example|\.github/|\.gitignore|\.dockerignore|AGENTS\.md|LICENSE|README\.md|THIRD_PARTY_NOTICES\.md|compose\.yaml|db/|docs/|e2e/|eslint\.config\.mjs|next\.config\.ts|open-next\.config\.ts|package(-lock)?\.json|playwright\.config\.ts|public/|scripts/|src/|tests/|tsconfig\.json|vitest\.config\.mts|worker\.mjs|wrangler\.jsonc)'
-secrets='sk-ant-[A-Za-z0-9_-]{20}|sb_secret_[A-Za-z0-9_-]{10}|EAA[A-Za-z0-9]{40}|gh[pousr]_[A-Za-z0-9]{30}|npg_[A-Za-z0-9]{10}|postgres(ql)?://[^ :/]+:[^ @]{12,}@|BEGIN [A-Z ]*PRIVATE KEY|"d": ?"[A-Za-z0-9_-]{40,}"|/Users/[a-z]+/'
+secrets='sk-ant-[A-Za-z0-9_-]{20}|sb_secret_[A-Za-z0-9_-]{10}|EAA[A-Za-z0-9]{40}|gh[pousr]_[A-Za-z0-9]{30}|npg_[A-Za-z0-9]{10}|AGE-SECRET-KEY-[A-Z0-9-]{20}|postgres(ql)?://[^ :/]+:[^ @]{12,}@|BEGIN [A-Z ]*PRIVATE KEY|"d": ?"[A-Za-z0-9_-]{40,}"|/Users/[a-z]+/'
 
 stop() { echo "$1" >&2; exit 1; }
 

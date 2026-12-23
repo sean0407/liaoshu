@@ -10,6 +10,7 @@ import { InboxReplyForm, type Draft } from "@/components/inbox-reply-form";
 import { EmptyState, formatDateTime, PageHeader, PageSkeleton, platformLabel } from "@/components/page";
 import { Thread } from "@/components/thread";
 import { requireContext } from "@/lib/auth";
+import { must, mustCount } from "@/lib/db/must";
 import { openPages } from "@/lib/pages/lists";
 import { contactName, isUuid, readParam } from "@/lib/contact-list";
 import { appUrl } from "@/lib/app-url";
@@ -31,7 +32,7 @@ function inboxHref({ all, c }: { all?: boolean; c?: string | null }): string {
 }
 
 /**
- * Meta 規定：只能在顧客最後一次傳訊後 24 小時內回覆（模擬帳號不受限）。LINE 沒有期限，但對方封鎖後就送不到。
+ * Meta 規定：只能在粉絲最後一次傳訊後 24 小時內回覆（模擬帳號不受限）。LINE 沒有期限，但對方封鎖後就送不到。
  * 回傳表單下方要顯示的說明；不能回覆時 blockedReason 有值。
  */
 function replyRule({ last_inbound_at: lastInboundAt, is_follower, channels }: { last_inbound_at: string | null; is_follower: boolean | null; channels: { platform: string; mode: string } | null }): { rule: string; blockedReason: string | null } {
@@ -42,25 +43,20 @@ function replyRule({ last_inbound_at: lastInboundAt, is_follower, channels }: { 
     const quiet = is_follower !== true && !(Date.now() - Date.parse(lastInboundAt ?? "") < 7 * WINDOW_MS);
     return { rule: quiet ? `${t.line.replyRule}${t.line.maybeNotFriend}` : t.line.replyRule, blockedReason: is_follower === false ? t.line.fanBlocked : null };
   }
-  const rule = "平台規定只能在顧客最後一次傳訊後 24 小時內回覆。";
+  const rule = "平台規定只能在粉絲最後一次傳訊後 24 小時內回覆。";
   const last = lastInboundAt ? Date.parse(lastInboundAt) : 0;
   if (!last) {
-    return { rule, blockedReason: "這位顧客還沒有傳過私訊，平台不允許主動傳訊息給他。等他傳訊進來就能回覆。" };
+    return { rule, blockedReason: "這位粉絲還沒有傳過私訊，平台不允許主動傳訊息給他。等他傳訊進來就能回覆。" };
   }
   if (simulated) return { rule: `${rule}這是模擬帳號，不受這個限制。`, blockedReason: null };
   if (Date.now() - last > WINDOW_MS) {
-    return { rule, blockedReason: "距離顧客上次傳訊已超過 24 小時，平台不允許再傳訊息給他。等他再傳訊進來就能回覆。" };
+    return { rule, blockedReason: "距離粉絲上次傳訊已超過 24 小時，平台不允許再傳訊息給他。等他再傳訊進來就能回覆。" };
   }
   return {
     rule: `${rule}這段對話可以回覆到 ${formatDateTime(new Date(last + WINDOW_MS).toISOString())}。`,
     blockedReason: null,
   };
 }
-
-const tabClass = (active: boolean) =>
-  `rounded-md px-3 py-1.5 text-[0.93rem] whitespace-nowrap ${
-    active ? "bg-jade-tint font-medium text-jade-deep" : "text-ink-soft hover:bg-line-soft hover:text-ink"
-  }`;
 
 async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">["searchParams"] }) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
@@ -81,25 +77,25 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
     listQuery
       .order("id", { ascending: true })
       .limit(LIST_LIMIT)
-      .then((r) => r.data ?? []),
+      .then(must),
     db
       .from("contacts")
       .select("id", { count: "exact", head: true })
       .not("waiting_since", "is", null)
-      .then((r) => r.count ?? 0),
+      .then(mustCount),
     db
       .from("contacts")
       .select("id")
       .not("last_inbound_at", "is", null)
       .limit(1)
-      .then((r) => (r.data ?? []).length > 0),
+      .then((r) => must(r).length > 0),
     selectedId
       ? db
           .from("contacts")
           .select("id, external_user_id, username, display_name, needs_human, is_follower, last_inbound_at, waiting_since, created_at, email, phone, tags, ai_drafts (id, body, question, reason, topic), channels (name, platform, mode)")
           .eq("id", selectedId)
           .maybeSingle()
-          .then((r) => r.data)
+          .then(must)
       : null,
     // 取最近的 200 則，再反過來變成由舊到新。
     selectedId
@@ -110,7 +106,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .limit(MESSAGE_LIMIT)
-          .then((r) => r.data ?? [])
+          .then(must)
       : [],
     db.from("channels").select("id", { count: "exact", head: true }).eq("ai_enabled", true).then((r) => r.count ?? 0),
     db.from("workspaces").select("ai_paused").eq("id", ctx.workspace.id).single().then((r) => r.data?.ai_paused ?? false),
@@ -119,7 +115,6 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
   const header = (
     <PageHeader
       title={t.inbox.title}
-      description={t.inbox.description}
       actions={
         pushPublicKey() ? (
           <Link href="/app/settings#notifications" className="btn btn-sm">
@@ -142,7 +137,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
             </Link>
           }
         >
-          顧客傳私訊進來後會出現在這裡。想先看看效果，可以到模擬測試扮演顧客傳訊。
+          {t.tryOut.inbox}
         </EmptyState>
       </>
     );
@@ -168,11 +163,11 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
         {/* 手機：選了對話就只顯示對話，沒選就只顯示清單 */}
         <section className={requested ? "hidden md:block" : ""} aria-label="對話清單">
           <nav aria-label="篩選對話" className="mb-3 flex gap-1">
-            <Link href={inboxHref({ c: selectedId })} aria-current={all ? undefined : "page"} className={tabClass(!all)}>
+            <Link href={inboxHref({ c: selectedId })} aria-current={all ? undefined : "page"} className="pill">
               {t.inbox.waiting}
               {waitingCount > 0 ? `（${waitingCount}）` : ""}
             </Link>
-            <Link href={inboxHref({ all: true, c: selectedId })} aria-current={all ? "page" : undefined} className={tabClass(all)}>
+            <Link href={inboxHref({ all: true, c: selectedId })} aria-current={all ? "page" : undefined} className="pill">
               {t.inbox.all}
             </Link>
           </nav>
@@ -180,7 +175,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
           <div className="panel overflow-hidden">
             {list.length === 0 ? (
               <div className="px-4 py-8 text-center text-[0.93rem]">
-                <p className="muted">{all ? "還沒有顧客傳私訊進來。" : t.inbox.none}</p>
+                <p className="muted">{all ? "還沒有粉絲傳私訊進來。" : t.inbox.none}</p>
                 {all ? null : (
                   <Link href={inboxHref({ all: true })} className="mt-1 inline-block underline underline-offset-2">
                     {t.inbox.showAll}
@@ -223,7 +218,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
           </div>
           {list.length >= LIST_LIMIT ? (
             <p className="faint mt-2 text-[0.82rem]">
-              {all ? `只列出最近傳訊的 ${LIST_LIMIT} 位顧客。` : `只列出等最久的 ${LIST_LIMIT} 位顧客。`}其他對話請到
+              {all ? `只列出最近傳訊的 ${LIST_LIMIT} 位粉絲。` : `只列出等最久的 ${LIST_LIMIT} 位粉絲。`}其他對話請到
               <Link href="/app/contacts" className="underline underline-offset-2">
                 {t.contacts.title}
               </Link>
@@ -246,12 +241,12 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
               {requested ? (
                 <>
                   <p className="section-title">找不到這段對話</p>
-                  <p className="muted mx-auto mt-1 max-w-md text-[0.93rem]">這位顧客可能已經被移除。請從清單重新選一段對話。</p>
+                  <p className="muted mx-auto mt-1 max-w-md text-[0.93rem]">這位粉絲可能已經被移除。請從清單重新選一段對話。</p>
                 </>
               ) : (
                 <>
                   <p className="section-title">選一段對話</p>
-                  <p className="muted mx-auto mt-1 max-w-md text-[0.93rem]">從左邊的清單點一位顧客，就能看到完整對話並回覆。</p>
+                  <p className="muted mx-auto mt-1 max-w-md text-[0.93rem]">從左邊的清單點一位粉絲，就能看到完整對話並回覆。</p>
                 </>
               )}
             </div>
@@ -260,7 +255,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
               <div className="border-line-soft flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b px-4 py-3">
                 <div className="min-w-0">
                   <h2 className="section-title truncate">
-                    <Link href={`/app/contacts/${selected.id}`} className="underline-offset-2 hover:underline" title="查看顧客資料">
+                    <Link href={`/app/contacts/${selected.id}`} className="underline-offset-2 hover:underline" title="查看粉絲資料">
                       {selectedName}
                     </Link>
                   </h2>
@@ -289,7 +284,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/app/inbox">
               </div>
 
               {messages.length === 0 ? (
-                <p className="muted px-4 py-10 text-center text-[0.93rem]">這位顧客還沒有任何對話紀錄。</p>
+                <p className="muted px-4 py-10 text-center text-[0.93rem]">這位粉絲還沒有任何對話紀錄。</p>
               ) : (
                 // flex-col-reverse 讓捲動位置一開始就停在最新的訊息
                 <div

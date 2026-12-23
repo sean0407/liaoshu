@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { retryCommentAction, setCampaignStatusAction } from "@/app/actions/campaigns";
+import { retryCommentAction, saveCampaignAction, setCampaignStatusAction, type CampaignInput } from "@/app/actions/campaigns";
 import { makeChallenge } from "@/lib/proof-of-work";
 import { claimLinkAction, submitEntryAction } from "@/app/actions/public-page";
 import { listComments } from "@/lib/comment-log";
@@ -198,6 +198,22 @@ describe("留言後私訊活動頁", () => {
     await admin.from("campaigns").update({ status: "active" }).eq("id", id);
     expect((await admin.from("activity_pages").delete().eq("id", page.id)).error).toBeNull();
     expect((await admin.from("campaigns").select("status, page_id").eq("id", id).single()).data).toEqual({ status: "paused", page_id: null });
+  });
+
+  it("啟用中的回覆不能存成「說已經私訊、實際沒有」；暫停中的可以先存", async () => {
+    const channel = await liveChannel(a.workspaceId);
+    const page = await newPage(a.workspaceId);
+    const id = await campaign(channel, { page_id: page.id });
+    const edit: CampaignInput = {
+      id, channelId: channel.id, name: "留言領取", postScope: "all", postIds: [], matchMode: "any", keywords: [], excludeKeywords: [], minMentions: 0,
+      publicReplyEnabled: true, publicReplies: ["已私訊你囉"], flowId: null, pageId: null, dmText: "", oncePerUser: true, startsAt: null, endsAt: null,
+    };
+    expect((await saveCampaignAction(edit)).error).toContain("沒有設定私訊");
+    expect((await admin.from("campaigns").select("page_id").eq("id", id).single()).data).toEqual({ page_id: page.id });
+    expect(await saveCampaignAction({ ...edit, publicReplies: ["謝謝你的留言"] })).toMatchObject({ ok: true });
+    await admin.from("campaigns").update({ status: "paused" }).eq("id", id);
+    expect(await saveCampaignAction(edit)).toMatchObject({ ok: true });
+    expect((await setCampaignStatusAction(id, "active")).error).toContain("沒有設定私訊");
   });
 
   it("不能連到別人工作區的活動，活動頁和流程也不能同時選", async () => {

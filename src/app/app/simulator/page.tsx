@@ -1,32 +1,31 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
+import { TryOutButton } from "@/components/channel-forms";
 import { EmptyState, PageHeader, PageSkeleton } from "@/components/page";
 import { Simulator } from "@/components/simulator";
+import { t } from "@/i18n/app";
 import { requireContext } from "@/lib/auth";
+import { must } from "@/lib/db/must";
 import { readParam } from "@/lib/contact-list";
 
-export const metadata: Metadata = { title: "模擬測試" };
+export const metadata: Metadata = { title: t.nav.simulator };
 
 async function Content({ searchParams }: Pick<PageProps<"/app/simulator">, "searchParams">) {
   const [ctx, params] = await Promise.all([requireContext(), searchParams]);
-  const { data: channels } = await ctx.db
+  const channels = await ctx.db
     .from("channels")
     .select("id, name, platform")
     .eq("mode", "simulated")
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .then(must);
 
-  if (!channels || channels.length === 0) {
+  if (channels.length === 0) {
     return (
       <EmptyState
-        title="先建立一個模擬帳號"
-        action={
-          <Link href="/app/channels" className="btn btn-primary">
-            前往社群帳號
-          </Link>
-        }
+        title={t.tryOut.title}
+        action={<TryOutButton next="/app/simulator" />}
       >
-        模擬帳號不會連到真實的平台，專門用來測試留言回覆與流程。
+        {t.tryOut.simulator}
       </EmptyState>
     );
   }
@@ -37,8 +36,8 @@ export default function SimulatorPage({ searchParams }: PageProps<"/app/simulato
   return (
     <>
       <PageHeader
-        title="模擬測試"
-        description="扮演顧客在貼文留言、傳私訊、點按鈕，確認留言回覆與流程的實際效果。這裡的訊息不會真的送出去。"
+        title={t.nav.simulator}
+        description="扮演粉絲試一次。這裡的訊息不會真的送出去。"
       />
       <Suspense fallback={<PageSkeleton />}>
         <Content searchParams={searchParams} />

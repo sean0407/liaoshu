@@ -1,9 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { createSimulatedChannelAction } from "@/app/actions/channels";
+import { createSimulatedChannelAction, createTryOutChannelAction } from "@/app/actions/channels";
 import type { ActionState } from "@/app/actions/types";
-import { ActionMessage, SubmitButton } from "./form-bits";
+import { t } from "@/i18n/app";
+import { ActionButton, ActionMessage, SubmitButton } from "./form-bits";
 
 const initial: ActionState = {};
 
@@ -33,5 +34,14 @@ export function SimulatedChannelForm() {
       </div>
       <ActionMessage state={state} />
     </form>
+  );
+}
+
+/** 還沒有帳號時，一鍵建立模擬帳號並直接往下走 */
+export function TryOutButton({ next }: { next: string }) {
+  return (
+    <ActionButton action={createTryOutChannelAction} redirectTo={next} className="btn btn-primary">
+      {t.tryOut.button}
+    </ActionButton>
   );
 }

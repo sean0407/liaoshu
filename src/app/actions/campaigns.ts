@@ -9,6 +9,7 @@ import { deliverQueued } from "@/lib/engine/deliver";
 import { processEvent } from "@/lib/engine/process";
 import { recentPosts, type Post } from "@/lib/meta/posts";
 import type { MetaPlatform } from "@/lib/platforms";
+import { promisesDm } from "@/lib/reply-promise";
 import { withSubrequests } from "@/lib/subrequests";
 import { t } from "@/i18n/app";
 import { done, fail, type ActionState } from "./types";
@@ -56,6 +57,10 @@ const campaignInput = z
 
 export type CampaignInput = z.input<typeof campaignInput>;
 
+const EMPTY_PROMISE = "公開回覆說已經私訊了，但這組沒有設定私訊，粉絲會收不到。請選要私訊什麼，或改掉那句回覆。";
+/** 說了會私訊，卻沒有設定要私訊什麼 */
+const emptyPromise = (v: { replies: string[]; on: boolean; flow: unknown; page: unknown }) => v.on && !v.flow && !v.page && v.replies.some(promisesDm);
+
 export async function saveCampaignAction(input: CampaignInput): Promise<ActionState & { id?: string }> {
   const parsed = campaignInput.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0].message);
@@ -82,11 +87,18 @@ export async function saveCampaignAction(input: CampaignInput): Promise<ActionSt
   };
 
   // 用登入者身分寫入：RLS 與複合外鍵會擋掉不屬於自己工作區的帳號與流程。
+  // 啟用中的不能存成「說已經私訊、實際沒有」。條件和更新放在同一次操作，剛好被別的分頁啟用也擋得住。
+  const empty = emptyPromise({ replies: v.publicReplies, on: v.publicReplyEnabled, flow: v.flowId, page: v.pageId });
+  const update = ctx.db.from("campaigns").update(row).eq("id", v.id ?? "");
   const query = v.id
-    ? ctx.db.from("campaigns").update(row).eq("id", v.id).select("id")
+    ? (empty ? update.neq("status", "active") : update).select("id")
     : ctx.db.from("campaigns").insert({ ...row, workspace_id: ctx.workspace.id }).select("id");
   const { data, error } = await query;
-  if (error || !data || data.length === 0) return fail("無法儲存，請確認社群帳號、活動與流程是否還存在。");
+  if (!error && data.length === 0 && empty) {
+    const { data: live } = await ctx.db.from("campaigns").select("id").eq("id", v.id ?? "").maybeSingle();
+    if (live) return fail(EMPTY_PROMISE);
+  }
+  if (error || data.length === 0) return fail("無法儲存，請確認社群帳號、活動與流程是否還存在。");
   revalidatePath("/app/campaigns");
   return { ok: true, message: "已儲存。", id: data[0].id };
 }
@@ -104,6 +116,7 @@ export async function setCampaignStatusAction(id: string, status: "active" | "pa
   if (status === "active") {
     const hasPublicReply = campaign.public_reply_enabled && campaign.public_replies.some((r) => r.trim());
     const { page } = campaign;
+    if (emptyPromise({ replies: campaign.public_replies, on: campaign.public_reply_enabled, flow: campaign.flow_id, page })) return fail(EMPTY_PROMISE);
     if (!hasPublicReply && !campaign.flow_id && !page) return fail("還沒有設定公開回覆或私訊，啟用後不會有任何回覆。");
     if (page && (page.status !== "live" || (page.ends_at && Date.parse(page.ends_at) <= Date.now()))) {
       return fail(`「${page.title}」還沒有上線或已經截止。先把活動上線，再啟用這組回覆。`);

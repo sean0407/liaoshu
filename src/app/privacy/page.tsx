@@ -1,11 +1,12 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
-import { ContactEmail, LegalPage, operatorName } from "@/components/legal-page";
+import { ContactEmail, operatorName } from "@/components/legal-page";
+import { LegalPage } from "@/components/site/legal-article";
 import { privacy, type LegalBlock } from "@/i18n/privacy";
 import { BRAND, LEGAL } from "@/lib/brand";
+import { publicMetadata } from "@/lib/site";
 
-export const metadata: Metadata = { title: privacy.title };
+export const metadata = publicMetadata({ path: "/privacy", title: privacy.title, description: "聊熟蒐集哪些商家與粉絲的資料、怎麼使用、和誰分享、保存多久，以及怎麼查詢或刪除。" });
 
 /** 把文字裡的記號換成粗體、聯絡信箱與連結 */
 function rich(text: string): ReactNode[] {

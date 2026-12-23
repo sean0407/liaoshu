@@ -39,8 +39,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: 開放搜尋收錄前，必要的項目都要做到
+        if: vars.OFFICIAL_URL != ''
+        run: node scripts/launch-check.mjs --gate
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          OFFICIAL_URL: ${{ vars.OFFICIAL_URL }}
+          MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
       - name: 建置
         run: node scripts/no-env-files.mjs && npm run cf:build
+        env:
+          # 建置時就決定要不要開放搜尋收錄。OFFICIAL_URL 沒設定就整站不收錄。
+          APP_URL: ${{ vars.APP_URL }}
+          OFFICIAL_URL: ${{ vars.OFFICIAL_URL }}
       - name: 套用 migration
         run: npm run db:deploy
         env:
